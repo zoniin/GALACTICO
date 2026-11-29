@@ -18,8 +18,8 @@ this declared order:
 2. *Shirts.* Among XIs level on 1, at the lowest shirt number held by exactly one of two XIs,
    the XI that holds it comes first.
 3. *Placement.* Among placements of the same eleven level on 1, the slots are walked in their
-   declared order (from the back, left to right); at the first slot where two differ, the lower
-   shirt number there comes first.
+   declared order (``formation_slots``: line by line from the back, each line left to right);
+   at the first slot where two differ, the lower shirt number there comes first.
 
 **How it is computed: exactly, in pure Python.** Each step is a maximum-weight assignment of
 slots to players (the Hungarian method, on whole numbers). The weights hold the declared order
@@ -38,7 +38,10 @@ slots left with no eligible player after the locks and the unavailable players, 
 those declarations whose removal leaves every slot a player (``declarations``), the smallest set
 of slots with fewer eligible players between them than slots (``short``, which names the gap
 when no single slot is empty), and the fewest declarations whose removal makes an XI possible
-(``freeing``).
+(``freeing``). Both repair sets are exact and follow one declared tie rule among as few: the
+fewest locks, then the earliest declaration in declared order (locks by slot order, then
+unavailable players by shirt number). Both searches are bounded: a set cover over at most
+eleven empty slots, and an assignment.
 """
 
 from __future__ import annotations
@@ -51,7 +54,8 @@ from ..studio import FORMATIONS
 from .criteria import CLASSES, Token, family_of, position_class
 
 __all__ = [
-    "Slot", "formation_slots", "Facts", "lists", "levels_for", "by_level",
+    "Slot", "LINE_SPAN", "formation_lines", "formation_slots",
+    "Facts", "lists", "levels_for", "by_level",
     "XI", "Pick", "Membership", "Declaration", "Conflict", "pick",
     "OBJECTIVE", "SHIRT_RULE", "PLACEMENT_RULE", "ALTERNATIVES_RULE",
 ]
@@ -60,8 +64,9 @@ OBJECTIVE = ("The XI that gives the most positions the first player on their lis
              "most their second, and so on.")
 SHIRT_RULE = ("Where XIs are level on that, the one holding the lower shirt numbers is shown: at "
               "the lowest shirt number only one of them holds, the XI that holds it.")
-PLACEMENT_RULE = ("For the same eleven, positions from the back and from left to right take the "
-                  "lower shirt numbers first, where every position keeps its level.")
+PLACEMENT_RULE = ("For the same eleven, the positions take the lower shirt numbers first line by "
+                  "line from the back, each line from left to right, where every position "
+                  "keeps its level.")
 ALTERNATIVES_RULE = "Other XIs level with it come in the same order, up to three."
 
 
@@ -71,12 +76,33 @@ class Slot:
     order: int       # the formation's slot order: from the back, left to right
 
 
+LINE_SPAN = 10
+"""Slots drawn within this many board units (the board is 100 deep) of a line's deepest slot
+stand in that line: a 4-3-3's holding midfielder with its two central midfielders, its striker
+with its wingers. On every formation of the menu a line spans at most 8 and lines stand at
+least 14 apart (a test holds both)."""
+
+
+def formation_lines(formation: str) -> tuple[tuple[str, ...], ...]:
+    """One of ``studio.FORMATIONS``' lines as the board draws them: from the back (the board
+    draws the opponent's goal at the top, so a larger ``y`` is further back), each line left
+    to right."""
+    lines: list[list[dict]] = []
+    for slot in sorted(FORMATIONS[formation], key=lambda slot: (-slot["y"], slot["x"])):
+        if lines and lines[-1][0]["y"] - slot["y"] <= LINE_SPAN:
+            lines[-1].append(slot)
+        else:
+            lines.append([slot])
+    return tuple(tuple(slot["role"] for slot in sorted(line, key=lambda s: (s["x"], -s["y"])))
+                 for line in lines)
+
+
 def formation_slots(formation: str) -> tuple[Slot, ...]:
-    """One of ``studio.FORMATIONS`` as slots in their declared order: from the back (the board
-    draws the opponent's goal at the top, so a larger ``y`` is further back), then left to
-    right."""
-    drawn = sorted(FORMATIONS[formation], key=lambda slot: (-slot["y"], slot["x"]))
-    return tuple(Slot(slot["role"], order) for order, slot in enumerate(drawn))
+    """One of ``studio.FORMATIONS`` as slots in their declared order: line by line from the
+    back, each line left to right (a 4-3-3 is GK; LB, LCB, RCB, RB; LCM, DM, RCM; LW, ST,
+    RW)."""
+    roles = [role for line in formation_lines(formation) for role in line]
+    return tuple(Slot(role, order) for order, role in enumerate(roles))
 
 
 # --- Lists (REC 3.1) ----------------------------------------------------------------------
@@ -178,7 +204,9 @@ class Membership:
 
 @dataclass(frozen=True)
 class Pick(XI):
-    _problem: _Problem = field(repr=False, compare=False)
+    """The XI ``pick`` returns. The solve it came from is held outside the dataclass's fields
+    (``pick`` sets it), so ``dataclasses.fields`` and ``asdict`` give the placement and the
+    vector only: nothing the solver works in can reach a reply that way."""
 
     def alternatives(self, k: int = 3) -> tuple[XI, ...]:
         """Up to ``k`` other XIs level with this one on step 1, the next ones in the declared
@@ -506,17 +534,32 @@ class _Problem:
 
     # Conflicts.
 
-    def _order(self, declaration: Declaration) -> tuple[int, int]:
-        """Declared order: locks by slot order, then unavailable players by shirt number."""
-        if declaration.kind == "lock":
-            return (0, self.at[declaration.slot])
-        return (1, self.shirts.get(declaration.player, 1 << 30))
+    def _declared(self) -> list[Declaration]:
+        """The reader's declarations in declared order: locks by slot order, then unavailable
+        players by shirt number (one no list names last, by id)."""
+        locks = [Declaration("lock", player, sid) for sid, player in self.locks.items()]
+        outs = [Declaration("out", player) for player in self.out]
+        return (sorted(locks, key=lambda declaration: self.at[declaration.slot])
+                + sorted(outs, key=lambda declaration: (declaration.player not in self.shirts,
+                                                        self.shirts.get(declaration.player, 0),
+                                                        declaration.player)))
 
-    def _rank_set(self, chosen: Collection[Declaration]) -> tuple:
-        """Fewest first, then fewest locks (the reader's explicit choices are kept where they
-        can be), then the declared order."""
-        keys = sorted(self._order(declaration) for declaration in chosen)
-        return (len(keys), sum(1 for key in keys if key[0] == 0), keys)
+    def _charges(self) -> dict[Declaration, int]:
+        """What dropping each declaration costs a repair: one whole number per declaration,
+        internal like the solver's weights and never served. Summed over a set, smaller comes
+        first, in this declared order: the fewest declarations; then the fewest locks (the
+        reader's locks are kept where as few will do); then the set holding the earliest
+        declaration, in declared order, that only one of two sets holds."""
+        declared = self._declared()
+        n = len(declared)
+        unit = 1 << n                 # above any sum of the declared-order bits
+        one = unit * (n + 2)          # above any count of locks with those bits
+        return {declaration: one + (unit if declaration.kind == "lock" else 0)
+                - (1 << (n - 1 - i)) for i, declaration in enumerate(declared)}
+
+    def _sorted(self, chosen: Collection[Declaration]) -> tuple[Declaration, ...]:
+        place = {declaration: i for i, declaration in enumerate(self._declared())}
+        return tuple(sorted(chosen, key=place.__getitem__))
 
     def avail(self, removed: Collection[Declaration] = ()) -> list[set[str]]:
         """Each slot's eligible players once the declarations in ``removed`` are dropped."""
@@ -534,87 +577,83 @@ class _Problem:
                               if player not in out and player not in locked})
         return found
 
-    def _repairs(self, t: int) -> list[frozenset[Declaration]]:
-        """The least ways to give empty slot ``t`` a player, each the declarations to drop:
-        a set that leaves the slot a player holds one of them (dropping declarations never
-        empties a slot)."""
-        sid = self.slots[t]
-
-        def freed(player: str) -> set[Declaration]:
-            need = set()
-            if player in self.out:
-                need.add(Declaration("out", player))
-            if player in self.locked and self.locked[player] != sid:
-                need.add(Declaration("lock", player, self.locked[player]))
-            return need
-
-        ways: set[frozenset[Declaration]] = set()
-        if sid in self.locks:
-            ways.add(frozenset({Declaration("out", self.locks[sid])}))
-            unlock = Declaration("lock", self.locks[sid], sid)
-            ways |= {frozenset({unlock} | freed(player)) for player in self.levels[sid]
-                     if player != self.locks[sid]}
-        else:
-            ways |= {frozenset(freed(player)) for player in self.levels[sid]}
-        least = [way for way in ways if way and not any(other < way for other in ways)]
-        return sorted(least, key=self._rank_set)
-
-    def _fewest_nonempty(self, empty: Sequence[int]) -> tuple[Declaration, ...]:
+    def _fewest_nonempty(self, holes: Sequence[int]) -> tuple[Declaration, ...]:
         """The fewest declarations whose removal leaves every slot an eligible player (PLAN
-        6.2); among as few, the first found taking the empty slots in slot order and each
-        slot's ways fewest first, then keeping locks, then in declared order. ``()`` where no
-        removal is enough."""
-        ways = {t: self._repairs(t) for t in empty}
-        if any(not found for found in ways.values()):
+        6.2's words), first in ``_charges``' order among as few; ``()`` where no removal is
+        enough.
+
+        Exact, and bounded: a set cover over the empty slots, at most eleven, so at most
+        2 ** 11 states. Dropping declarations only ever adds players to a slot, so a set works
+        when each empty slot gains one, in one of two ways: its locked player is made
+        available and the lock kept (one declaration); or a player eligible there, where no
+        one else is locked, is set free: made available and unlocked from wherever he is
+        locked, as his declarations require. Dropping a lock while its player stays
+        unavailable is never needed: making him available instead is as few, fills the same
+        slots and keeps the lock. The moves of a set share no declaration, so a set's charge
+        is the sum of its moves'."""
+        charge = self._charges()
+        bit = {t: 1 << i for i, t in enumerate(holes)}
+        moves: list[tuple[int, frozenset[Declaration]]] = []
+        for t in holes:
+            sid = self.slots[t]
+            if sid in self.locks:
+                moves.append((bit[t], frozenset({Declaration("out", self.locks[sid])})))
+        for player in self.players:
+            freed = set()
+            if player in self.out:
+                freed.add(Declaration("out", player))
+            if player in self.locked:
+                freed.add(Declaration("lock", player, self.locked[player]))
+            covers = 0
+            for t in holes:
+                sid = self.slots[t]
+                if player in self.levels[sid] and self.locks.get(sid, player) == player:
+                    covers |= bit[t]
+            if freed and covers:
+                moves.append((covers, frozenset(freed)))
+        priced = [(covers, sum(charge[d] for d in chosen), chosen) for covers, chosen in moves]
+        full = (1 << len(holes)) - 1
+        best: list[tuple[int, int, int] | None] = [None] * (full + 1)   # (charge, from, move)
+        best[0] = (0, 0, -1)
+        for mask in range(full):
+            here = best[mask]
+            if here is None:
+                continue
+            for index, (covers, cost, _) in enumerate(priced):
+                after = mask | covers
+                if after != mask and (best[after] is None
+                                      or here[0] + cost < best[after][0]):
+                    best[after] = (here[0] + cost, mask, index)
+        if best[full] is None:
             return ()
-        best: list[frozenset[Declaration] | None] = [None]
-        seen: set[frozenset[Declaration]] = set()
-
-        def bound(removed: frozenset[Declaration], todo: Sequence[int]) -> int:
-            """At least this many more: slots whose possible declarations do not overlap."""
-            taken: set[Declaration] = set()
-            count = 0
-            for t in todo:
-                could = set().union(*ways[t]) - removed
-                if not could & taken:
-                    taken |= could
-                    count += 1
-            return count
-
-        def walk(removed: frozenset[Declaration], todo: Sequence[int]) -> None:
-            if removed in seen:
-                return
-            seen.add(removed)
-            todo = [t for t in todo if not any(way <= removed for way in ways[t])]
-            if not todo:
-                if best[0] is None or len(removed) < len(best[0]):
-                    best[0] = removed
-                return
-            if best[0] is not None and len(removed) + bound(removed, todo) >= len(best[0]):
-                return
-            for way in ways[todo[0]]:
-                walk(removed | way, todo)
-
-        walk(frozenset(), list(empty))
-        return tuple(sorted(best[0], key=self._order)) if best[0] else ()
+        chosen: set[Declaration] = set()
+        mask = full
+        while mask:
+            _, mask, index = best[mask]
+            chosen |= priced[index][2]
+        return self._sorted(chosen)
 
     def _fewest_freeing(self) -> tuple[Declaration, ...]:
-        """The fewest declarations whose removal makes an XI possible; among as few, those
-        keeping the most locks. Exact: a minimum-cost assignment where giving slot ``t`` a
-        player costs one for dropping ``t``'s lock to someone else and one for making him
-        available. A lock is charged only at its slot, which every XI fills, so each dropped
-        declaration is counted once. ``()`` where no removal is enough."""
-        cols = list(self.players)
-        weight_of_lock = self.size + 1
+        """The fewest declarations whose removal makes an XI possible, first in ``_charges``'
+        order among as few; ``()`` where no removal is enough. Exact: a minimum-charge
+        assignment where giving slot ``t`` a player charges ``t``'s lock where someone else
+        is locked there, and his unavailability where he has it. A lock is charged only at
+        its slot, which every XI fills, and a player at the one slot he takes, so each
+        dropped declaration is charged once."""
+        charge = self._charges()
 
         def weight(t: int, player: str) -> int | None:
             sid = self.slots[t]
             if player not in self.levels[sid]:
                 return None
-            unlock = int(sid in self.locks and self.locks[sid] != player)
-            return -((unlock + int(player in self.out)) * weight_of_lock + unlock)
+            cost = 0
+            if sid in self.locks and self.locks[sid] != player:
+                cost += charge[Declaration("lock", self.locks[sid], sid)]
+            if player in self.out:
+                cost += charge[Declaration("out", player)]
+            return -cost
 
-        placed = _best(self.size, cols, weight)
+        placed = _best(self.size, list(self.players), weight)
         if placed is None:
             return ()
         dropped = set()
@@ -624,7 +663,7 @@ class _Problem:
                 dropped.add(Declaration("lock", self.locks[sid], sid))
             if player in self.out:
                 dropped.add(Declaration("out", player))
-        return tuple(sorted(dropped, key=self._order))
+        return self._sorted(dropped)
 
     def conflict(self) -> Conflict | None:
         avail = self.avail()
@@ -664,4 +703,6 @@ def pick(slots: Sequence[Slot],
     first = problem.first()
     assert first is not None
     xi = problem.xi(first)
-    return Pick(xi.placement, xi.vector, problem)
+    found = Pick(xi.placement, xi.vector)
+    object.__setattr__(found, "_problem", problem)   # not a field (Pick's docstring)
+    return found

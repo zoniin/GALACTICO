@@ -539,11 +539,13 @@ def _conflict_check(conflict, inst, truth) -> str | None:
     if len(named) != len(conflict.declarations):
         return f"declarations: repeated in {conflict.declarations!r}"
     reason = _repair_check(named, literal, "declarations")
-    if reason or not hasattr(conflict, "freeing"):
+    if reason:
         return reason
+    # Root step L1 added ``freeing``, ``short`` and ``pool`` to 6.2's contract (ROOT-DECISIONS,
+    # "Wave L1 root step"), so they are required here, no longer checked only where present.
     freeing = frozenset(_declaration(d, inst) for d in conflict.freeing)
     reason = _repair_check(freeing, truth.repairs, "freeing")
-    if reason or not hasattr(conflict, "short"):
+    if reason:
         return reason
     short, pool = frozenset(conflict.short), frozenset(conflict.pool)
     if not short or not oracle.starved(inst.slots, inst.levels, inst.locks, inst.out, short):
@@ -681,3 +683,25 @@ def test_raising_a_level_keeps_him_in_some_tied_xi_through_the_solver(seeded) ->
             failures.append((inst.seed, f"tied: {player} raised on {slot_id} is in no tied XI"))
     assert not failures, _report(failures)
     assert probed >= FLOOR, probed
+
+
+def test_the_solvers_membership_is_the_oracles_necessary_and_possible_players(seeded) -> None:
+    # Root step L1 (REC 3.4): ``Pick.membership()`` against the oracle's full list of tied XIs,
+    # on every feasible seeded instance: "in every XI that ties" is ``necessary`` and "in some"
+    # is ``possible`` less it. L3-B's ``/ties`` serves these two lists.
+    assign = _assign()
+    failures = []
+    checked = some = 0
+    for inst, truth in seeded:
+        if not truth.feasible:
+            continue
+        found = _call(assign, inst).membership()
+        every, others = set(found.every), set(found.some)
+        if every != set(oracle.necessary(truth)) or every | others != set(oracle.possible(truth)):
+            failures.append((inst.seed, f"membership: {sorted(every)} and {sorted(others)}"))
+        elif every & others:
+            failures.append((inst.seed, f"membership: {sorted(every & others)} in both"))
+        checked += 1
+        some += bool(others)
+    assert not failures, _report(failures)
+    assert checked >= 1000 and some >= FLOOR, (checked, some)

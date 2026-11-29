@@ -24,7 +24,7 @@ from __future__ import annotations
 import itertools
 import random
 import time
-from dataclasses import fields, is_dataclass
+from dataclasses import asdict, fields, is_dataclass
 
 import pytest
 
@@ -365,6 +365,83 @@ def test_a_conflict_with_disjoint_lists_is_found_at_once():
     assert len(result.short) == 1 and result.pool == ()
 
 
+def overlapping_conflict(seed: int):
+    """A full-size conflict built to be hard for a search: thirty players, each slot open to
+    twelve of them, every player unavailable and most slots locked (root step L1 found one
+    such link that took 24 s before the set cover)."""
+    rng = random.Random(seed)
+    slots = a.formation_slots("4-3-3")
+    players = [f"p{n}" for n in range(30)]
+    shirts = {p: n + 1 for n, p in enumerate(players)}
+    levels = {s.id: {p: rng.randint(1, 8) for p in rng.sample(players, 12)} for s in slots}
+    locks: dict[str, str] = {}
+    for s in rng.sample(slots, rng.randint(6, 11)):
+        free = [p for p in sorted(levels[s.id]) if p not in locks.values()]
+        if free:
+            locks[s.id] = rng.choice(free)
+    return slots, levels, shirts, locks, frozenset(players)
+
+
+def test_an_overlapping_full_size_conflict_is_found_at_once_and_each_member_is_needed():
+    slowest = 0.0
+    for seed in range(40):
+        slots, levels, shirts, locks, out = overlapping_conflict(seed)
+        started = time.perf_counter()
+        result = a.pick(slots, levels, shirts, locks, out)
+        slowest = max(slowest, time.perf_counter() - started)
+        assert isinstance(result, a.Conflict) and len(result.slots) == 11
+
+        def now(removed, slots=slots, levels=levels, locks=locks, out=out):
+            return eligible_now(slots, levels, *kept(locks, out, removed))
+
+        named = set(result.declarations)
+        assert named and all(now(named).values())
+        assert not any(all(now(named - {d}).values()) for d in named)
+        freeing = set(result.freeing)
+        assert every_xi_exists(slots, levels, *kept(locks, out, freeing))
+        assert not any(every_xi_exists(slots, levels, *kept(locks, out, freeing - {d}))
+                       for d in freeing)
+    assert slowest < 0.25, slowest
+
+
+def every_xi_exists(slots, levels, locks, out) -> bool:
+    """Whether some XI fills every slot (a plain augmenting-path matching, for the test)."""
+    holder: dict[str, str] = {}
+    now = eligible_now(slots, levels, locks, out)
+
+    def place(sid, seen):
+        for p in sorted(now[sid]):
+            if p not in seen:
+                seen.add(p)
+                if p not in holder or place(holder[p], seen):
+                    holder[p] = sid
+                    return True
+        return False
+
+    return all(place(s.id, set()) for s in slots)
+
+
+def test_among_as_few_repairs_locks_are_kept_then_the_lower_shirt_is_named():
+    slots = slots_of("LB", "RB")
+    levels = {"LB": {"a": 1, "b": 1, "c": 1}, "RB": {"a": 1, "b": 1, "c": 1}}
+    shirts = {"a": 3, "b": 12, "c": 20}
+    # a locked at LB and unavailable, b and c unavailable: RB is empty. Making b or c
+    # available, or a, mends it in one; the lowest shirt among them is named.
+    result = a.pick(slots, levels, shirts, {"LB": "a"}, frozenset({"a", "b", "c"}))
+    assert result.slots == ("LB", "RB")
+    # LB needs a back (one), RB one more of b or c: two, the lock kept, b before c.
+    assert result.declarations == (a.Declaration("out", "a"), a.Declaration("out", "b"))
+    assert result.freeing == (a.Declaration("out", "a"), a.Declaration("out", "b"))
+    # p is locked at S1 and q, the only other S2 player, unavailable: S2 is empty. Unlocking
+    # p (r takes S1) or making q available each mend it alone; the lock is kept, although a
+    # lock comes before every unavailable player in declared order.
+    slots = slots_of("S1", "S2")
+    levels = {"S1": {"p": 1, "r": 1}, "S2": {"p": 1, "q": 1}}
+    result = a.pick(slots, levels, {"p": 4, "q": 30, "r": 8}, {"S1": "p"}, frozenset({"q"}))
+    assert result.slots == ("S2",)
+    assert result.declarations == result.freeing == (a.Declaration("out", "q"),)
+
+
 def test_a_conflict_with_no_empty_slot_names_the_slots_that_are_short():
     """Four defenders' slots, three defenders available: no slot is empty, the four slots
     share three players, and making one more available is the repair."""
@@ -498,16 +575,30 @@ def test_levels_for_keeps_an_unavailable_player_where_a_conflict_can_name_him():
 
 # --- Formations ---------------------------------------------------------------------------
 
-def test_a_formations_slots_run_from_the_back_left_to_right():
+def test_a_formations_slots_run_line_by_line_from_the_back_each_left_to_right():
+    """Root step L1: the slot order reads the board's lines (a 3-5-2's back three left to
+    right, a 4-3-3's front three left to right), not the raw depth of each drawn slot."""
     for formation, drawn in studio.FORMATIONS.items():
         slots = a.formation_slots(formation)
         assert sorted(s.id for s in slots) == sorted(d["role"] for d in drawn)
-        at = {d["role"]: (d["y"], d["x"]) for d in drawn}
-        ys = [at[s.id] for s in slots]
-        assert ys == sorted(ys, key=lambda yx: (-yx[0], yx[1]))
         assert [s.order for s in slots] == list(range(11))
-    assert [s.id for s in a.formation_slots("4-3-3")] == [
-        "GK", "LCB", "RCB", "LB", "RB", "DM", "LCM", "RCM", "LW", "RW", "ST"]
+        at = {d["role"]: d for d in drawn}
+        lines = a.formation_lines(formation)
+        assert [sid for line in lines for sid in line] == [s.id for s in slots]
+        depth = [[at[sid]["y"] for sid in line] for line in lines]
+        # The grouping is unambiguous: every line is narrower than the span, every gap wider.
+        assert all(max(ys) - min(ys) <= 8 < a.LINE_SPAN for ys in depth)
+        assert all(min(back) - max(front) >= 14 > a.LINE_SPAN
+                   for back, front in itertools.pairwise(depth))
+        for line in lines:
+            xs = [at[sid]["x"] for sid in line]
+            assert xs == sorted(xs)
+    assert {f: [s.id for s in a.formation_slots(f)] for f in studio.FORMATIONS} == {
+        "4-3-3": ["GK", "LB", "LCB", "RCB", "RB", "LCM", "DM", "RCM", "LW", "ST", "RW"],
+        "4-2-3-1": ["GK", "LB", "LCB", "RCB", "RB", "LDM", "RDM", "LAM", "AM", "RAM", "ST"],
+        "4-4-2": ["GK", "LB", "LCB", "RCB", "RB", "LM", "LCM", "RCM", "RM", "LS", "RS"],
+        "3-5-2": ["GK", "LCB", "CB", "RCB", "LWB", "DM", "RWB", "LCM", "RCM", "LS", "RS"],
+    }
 
 
 SQUAD = (
@@ -622,6 +713,11 @@ def test_no_number_per_player_leaves_the_solver():
     assert set(shape) == {"placement", "vector"}
     assert all(isinstance(v, str) for v in shape["placement"].values())
     assert sum(shape["vector"]) == 11
+    # The solve is not a field, so the plain dataclass tools give the same two keys.
+    assert [f.name for f in fields(result)] == ["placement", "vector"]
+    assert set(asdict(result)) == {"placement", "vector"}
+    assert asdict(result) == {"placement": dict(result.placement),
+                              "vector": tuple(result.vector)}
 
 
 # --- Performance --------------------------------------------------------------------------
