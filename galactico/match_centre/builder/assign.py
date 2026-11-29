@@ -435,21 +435,23 @@ class _Problem:
     # Ties.
 
     def _parts(self, members: frozenset[str], forced_in: frozenset[str],
-               forced_out: frozenset[str], depth: int) -> list[tuple]:
-        """The parts of a part that hold the sets after ``members`` in step 2's order: for
-        each member from ``depth`` on, the sets that agree with ``members`` on every lower
-        shirt number and leave him out. In ascending order, so the last holds the next sets."""
+               forced_out: frozenset[str], start: int) -> list[tuple]:
+        """The parts of a part that hold the sets after ``members`` in step 2's order. The part
+        has decided every player below rank ``start``; for each member from ``start`` on, one
+        part holds the sets that agree with ``members`` on every lower shirt number and leave
+        him out. Each part's sets all come after the next part's, so they are returned in
+        ascending order and the last holds the next sets (a lexicographic search)."""
         parts = []
         ranks = sorted(self.rank[player] for player in members)
         for r in ranks:
-            if r < depth:
+            if r < start:
                 continue
             player = self.players[r]
             if player in self.locked:
                 continue
-            kept = forced_in | {self.players[q] for q in ranks if depth <= q < r}
+            kept = forced_in | {self.players[q] for q in ranks if start <= q < r}
             dropped = (forced_out | {player}
-                       | {self.players[q] for q in range(depth, r)
+                       | {self.players[q] for q in range(start, r)
                           if self.players[q] not in members})
             later = sum(1 for q in range(r + 1, self.count)
                         if self.players[q] not in self.out)
@@ -464,12 +466,12 @@ class _Problem:
         found: list[XI] = []
         stack = self._parts(frozenset(first), frozenset(), frozenset(), 0)
         while stack and len(found) < k:
-            forced_in, forced_out, depth = stack.pop()
+            forced_in, forced_out, start = stack.pop()
             members = self.best_in(forced_in, forced_out)
             if members is None:
                 continue
             found.append(self.xi(members))
-            stack.extend(self._parts(members, forced_in, forced_out, depth))
+            stack.extend(self._parts(members, forced_in, forced_out, start))
         return tuple(found)
 
     def membership(self) -> Membership:

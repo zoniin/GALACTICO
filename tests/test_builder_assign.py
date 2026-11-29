@@ -283,6 +283,27 @@ def test_raising_a_player_in_one_list_never_takes_him_out_of_every_tied_xi():
     assert raised >= 300 and moved >= 50
 
 
+def kept(locks, out, removed):
+    """The locks and unavailable players left once ``removed`` declarations are dropped."""
+    return ({s: p for s, p in locks.items() if a.Declaration("lock", p, s) not in removed},
+            frozenset(p for p in out if a.Declaration("out", p) not in removed))
+
+
+def eligible_now(slots, levels, locks, out) -> dict[str, set[str]]:
+    """Each slot's eligible players after the locks and the unavailable players (6.2)."""
+    taken = set(locks.values())
+    return {s.id: ({locks[s.id]} - set(out) if s.id in locks else
+                   {p for p in levels[s.id] if p not in out and p not in taken})
+            for s in slots}
+
+
+def fewest(declared, works) -> int | None:
+    for size in range(len(declared) + 1):
+        if any(works(set(chosen)) for chosen in itertools.combinations(declared, size)):
+            return size
+    return None
+
+
 def test_a_conflict_names_the_fewest_declarations_and_each_one_is_needed():
     rng = random.Random(17)
     checked = with_declarations = without_empty = 0
@@ -296,45 +317,38 @@ def test_a_conflict_names_the_fewest_declarations_and_each_one_is_needed():
         checked += 1
         declared = ([a.Declaration("lock", p, s) for s, p in locks.items()]
                     + [a.Declaration("out", p) for p in out])
+        now = eligible_now(slots, levels, locks, out)
+        assert result.slots == tuple(s.id for s in sorted(slots, key=lambda s: s.order)
+                                     if not now[s.id])
 
-        def without(removed):
-            kept_locks = {s: p for s, p in locks.items()
-                          if a.Declaration("lock", p, s) not in removed}
-            kept_out = frozenset(p for p in out if a.Declaration("out", p) not in removed)
-            return kept_locks, kept_out
+        def every_slot_has_one(removed, slots=slots, levels=levels, locks=locks, out=out):
+            return all(eligible_now(slots, levels, *kept(locks, out, removed)).values())
 
-        def every_slot_has_one(removed):
-            kept_locks, kept_out = without(removed)
-            taken = set(kept_locks.values())
-            return all((kept_locks[s.id] not in kept_out) if s.id in kept_locks else
-                       any(p not in kept_out and p not in taken for p in levels[s.id])
-                       for s in slots)
+        def an_xi_exists(removed, slots=slots, levels=levels, shirts=shirts, locks=locks,
+                         out=out):
+            return bool(every_xi(slots, levels, shirts, *kept(locks, out, removed)))
 
-        def an_xi_exists(removed):
-            kept_locks, kept_out = without(removed)
-            return bool(every_xi(slots, levels, shirts, kept_locks, kept_out))
-
-        def fewest(test):
-            for size in range(len(declared) + 1):
-                if any(test(set(chosen)) for chosen in itertools.combinations(declared, size)):
-                    return size
-            return None
-
-        for named, test, empty_only in ((result.declarations, every_slot_has_one, True),
-                                        (result.freeing, an_xi_exists, False)):
-            size = fewest(test) if (result.slots or not empty_only) else 0
+        for named, works, needs_empty in ((result.declarations, every_slot_has_one, True),
+                                          (result.freeing, an_xi_exists, False)):
+            size = fewest(declared, works) if (result.slots or not needs_empty) else 0
             if size is None:
                 assert named == ()
                 continue
-            assert len(named) == size and test(set(named))
+            assert len(named) == size and works(set(named))
             for member in named:
-                assert not test(set(named) - {member})
+                assert not works(set(named) - {member})
+        # The smallest set of slots with fewer eligible players between them than slots.
+        def short(chosen, now=now):
+            return len(set().union(*(now[sid] for sid in chosen))) < len(chosen)
+
+        ids = [s.id for s in slots]
+        assert short(result.short)
+        assert result.pool == tuple(sorted(set().union(*(now[sid] for sid in result.short)),
+                                           key=shirts.get))
+        assert not any(short(fewer) for size in range(1, len(result.short))
+                       for fewer in itertools.combinations(ids, size))
         with_declarations += bool(result.declarations)
         without_empty += not result.slots
-        assert len(result.pool) < len(result.short)
-        assert result.short and all(
-            len(set().union(*(set(levels[s]) for s in fewer))) >= 0
-            for fewer in itertools.combinations(result.short, len(result.short) - 1))
     assert checked >= 500 and with_declarations >= 200 and without_empty >= 50
 
 
