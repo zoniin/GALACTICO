@@ -75,6 +75,9 @@ __all__ = [
     "footer_markup",
     "head_markup",
     "header_markup",
+    "search_markup",
+    "SEARCH_LABEL",
+    "SEARCH_PATH",
     "nav_markup",
     "not_found",
     "page",
@@ -417,9 +420,40 @@ def subnav_markup(spec: Page, routes: Collection[str], *, today: date | None = N
             f'<div class="site-frame site-subnav-inner ui-strip">{links}</div></nav>')
 
 
+SEARCH_PATH = "/search"
+SEARCH_LABEL = "Search clubs, players and leagues"
+"""The header search's accessible name (PR 3.2), a visually hidden label, never a placeholder
+alone; the Search page's field has the same (a test holds them equal)."""
+SEARCH_LIMIT = 60
+"""The longest search the Search page reads (its address keeps 60 characters at most)."""
+_MAGNIFIER = ('<svg class="site-search-icon" viewBox="0 0 20 20" aria-hidden="true" '
+              'focusable="false"><circle cx="8.6" cy="8.6" r="5.6"/><path d="M12.8 12.8 17 17"/>'
+              '</svg>')
+
+
+def search_markup(spec: Page, routes: Collection[str]) -> str:
+    """The header's search (PR 3.2), where the app serves the Search page and the page shown
+    is not it (its own field is the page's): a GET form to ``/search`` (it works without
+    script) with a visible magnifier and a visually hidden label, and the icon button that
+    opens ``/search`` where the header has no room for the field (960 to 1279 px, and a
+    phone). The sheet shows one or the other by width."""
+    if SEARCH_PATH not in routes or spec.path == SEARCH_PATH:
+        return ""
+    return (
+        f'<form class="site-search" role="search" action="{SEARCH_PATH}" method="get" '
+        'data-search-suggest><label class="sr-only" for="site-search-q">'
+        f'{_e(SEARCH_LABEL)}</label><span class="site-search-field">{_MAGNIFIER}'
+        '<input class="site-search-input" id="site-search-q" type="search" name="q" '
+        f'maxlength="{SEARCH_LIMIT}" autocomplete="off" spellcheck="false" '
+        'enterkeyhint="search" placeholder="Search"></span></form>'
+        f'<a class="site-search-link" href="{SEARCH_PATH}">{_MAGNIFIER}'
+        f'<span class="sr-only">{_e(SEARCH_LABEL)}</span></a>'
+    )
+
+
 def header_markup(spec: Page, routes: Collection[str], *, today: date | None = None) -> str:
-    """The skip link, the header (wordmark, navigation, season chip and theme switch) and,
-    under it, the sub-navigation of the destination shown."""
+    """The skip link, the header (wordmark, navigation, search, season chip and theme switch)
+    and, under it, the sub-navigation of the destination shown."""
     today = today or datetime.now(UTC).date()
     home = "/" if "/" in routes else next(
         (href for item in NAV if (href := _link(item, routes))), "/")
@@ -434,7 +468,7 @@ def header_markup(spec: Page, routes: Collection[str], *, today: date | None = N
         f'<a class="wordmark" href="{_e(home)}"><span class="wordmark-g" aria-hidden="true">G'
         f'</span><span class="wordmark-text">{_e(BRAND)}</span></a>'
         f'{nav_markup(spec.nav, routes, spec.key)}'
-        f'<div class="site-tools">{chip}'
+        f'<div class="site-tools">{search_markup(spec, routes)}{chip}'
         '<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false" '
         f'title="Dark theme" hidden>{_THEME_ICON}<span class="sr-only">Dark theme</span>'
         '</button></div></div></header>'

@@ -1,0 +1,754 @@
+/* Player (player.html, PRODUCT 6.6): the parts the component sheet does not draw
+   (season-components.css draws the cards, the rows, the plates, the hero card, the fact list
+   and the next-match card). In the page layer, above the components; every value a role of
+   tokens.css, no text under 12 px, no club colour, no photo. Gold is the selected subject's
+   alone, and nothing on this page is selected: nothing here paints gold.
+
+   Its own components (PLAN P3-A):
+
+     .ui-person-head   the player's broadcast card (.pl-hero): his number or position mark
+                       in display type (.pl-mark), his club, his facts, Follow and "Copy
+                       link", and the season's figures (.pl-tiles), each the Season table's
+                       last row
+
+   And the page's parts (.pl-*): the tabs; the Season tables (by competition, then cards) with
+   their source captions and the bars of goals over appearances; the Matches list with his
+   goals in each; the Goals list, a match a row, its minutes on a 90-minute track; the rail's
+   squad list. */
+@layer page {
+  /* ------------------------------------------------------------ the frame */
+
+  .season-page[data-season-page="player"] .page-actions:empty {
+    display: none;
+  }
+
+  .pl-tabs {
+    margin: 0 0 var(--space-4);
+  }
+
+  .pl-panel {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .pl-panel > * {
+    margin: 0;
+    min-width: 0;
+  }
+
+  @media (min-width: 1100px) {
+    .season-page[data-season-page="player"] .season-layout-rail {
+      grid-template-areas: "primary primary" "tabs rail";
+    }
+
+    .season-page[data-season-page="player"] .season-rail:not(:empty) {
+      grid-row: auto;
+      position: sticky;
+      top: calc(var(--header-height) + var(--space-4));
+    }
+  }
+
+  /* ------------------------------------------------------------ the person head */
+
+  .pl-hero {
+    --hero-circle: 150px;
+    --hero-x: 86%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-4) var(--space-5);
+  }
+
+  /* His number (or his position) where a club has its crest: a tile in the display face on
+     the hero's light plate (P-D10), the number's weight carrying the card. */
+  .pl-mark {
+    display: grid;
+    place-items: center;
+    width: 112px;
+    height: 112px;
+    border: 1px solid var(--border-control);
+    border-radius: 28%;
+    background: var(--plate-hero-bg);
+    color: var(--plate-hero-text);
+    font: var(--weight-bold) 72px / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+    box-shadow: var(--shadow-2);
+  }
+
+  .pl-mark[data-kind="position"] {
+    font-size: 44px;
+    letter-spacing: 0.02em;
+  }
+
+  .pl-head {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .pl-head > * {
+    margin: 0;
+  }
+
+  .pl-hero .season-hero-name {
+    font-size: var(--text-3xl);
+    line-height: 1;
+  }
+
+  .pl-club {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    color: var(--on-hero);
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-club .ui-club-name {
+    color: var(--on-hero);
+    font-size: var(--text-md);
+    text-decoration: none;
+  }
+
+  .pl-club a.ui-club-name:hover {
+    text-decoration: underline;
+  }
+
+  .pl-club-none {
+    color: var(--on-hero-muted);
+    font-weight: var(--weight-medium);
+  }
+
+  /* The facts as one row of labelled cells on the card, a hairline between them. */
+  .pl-hero .ui-fact-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) 0;
+    margin-top: var(--space-1);
+  }
+
+  .pl-hero .ui-fact {
+    display: grid;
+    grid-template-columns: none;
+    gap: 2px;
+    padding: 0 var(--space-4) 0 0;
+    margin-right: var(--space-4);
+    border: 0;
+    border-right: 1px solid var(--header-line);
+  }
+
+  .pl-hero .ui-fact:last-child {
+    border-right: 0;
+  }
+
+  .pl-hero .ui-fact > dt {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+
+  .pl-hero .ui-fact > dd {
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-hero .season-hero-actions {
+    grid-column: auto;
+    margin-top: var(--space-2);
+  }
+
+  /* The season's figures: big numbers in the display face, each the table's last row. */
+  .pl-tiles-wrap {
+    display: grid;
+    gap: var(--space-2);
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .pl-tiles-scope {
+    margin: 0;
+    color: var(--on-hero-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-tiles {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pl-tile {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--header-line);
+    border-radius: var(--radius-chip);
+    background: var(--hero-from);
+  }
+
+  .pl-tile-num {
+    color: var(--on-hero);
+    font: var(--weight-bold) 44px / 0.9 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pl-tile-label {
+    color: var(--on-hero-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* From 900 px the figures stand at the card's right, beside his words. */
+  @media (min-width: 900px) {
+    .pl-hero {
+      grid-template-columns: auto minmax(0, 1fr) minmax(220px, auto);
+      align-items: center;
+      padding: var(--space-6);
+    }
+
+    .pl-tiles-wrap {
+      grid-column: 3;
+      align-self: center;
+    }
+
+    .pl-tiles {
+      grid-auto-columns: minmax(104px, 1fr);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .pl-hero {
+      column-gap: var(--space-4);
+    }
+
+    .pl-mark {
+      width: 72px;
+      height: 72px;
+      font-size: 46px;
+    }
+
+    .pl-mark[data-kind="position"] {
+      font-size: 28px;
+    }
+
+    .pl-hero .season-hero-name {
+      font-size: var(--text-2xl);
+    }
+
+    .pl-hero .ui-fact-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3) var(--space-4);
+    }
+
+    .pl-hero .ui-fact {
+      padding: 0;
+      margin: 0;
+      border: 0;
+    }
+
+    .pl-head > :is(.ui-fact-list, .season-hero-actions) {
+      grid-column: 1 / -1;
+    }
+
+    .pl-hero .season-hero-actions > .ui-btn {
+      min-height: var(--target-touch);
+    }
+
+    .pl-tile-num {
+      font-size: 36px;
+    }
+  }
+
+  /* A phone: the facts and actions run under the mark and the name. */
+  @media (max-width: 640px) {
+    .pl-hero {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .pl-head {
+      display: contents;
+    }
+
+    .pl-mark {
+      grid-row: span 3;
+      align-self: center;
+    }
+
+    .pl-head > .season-eyebrow,
+    .pl-head > .season-hero-name,
+    .pl-head > .pl-club {
+      grid-column: 2;
+    }
+
+    .pl-head > :is(.ui-fact-list, .season-hero-actions) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* ------------------------------------------------------------ the season tab */
+
+  .pl-season {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .pl-caption {
+    padding: var(--space-3) var(--space-4) var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    line-height: var(--leading-snug);
+  }
+
+  .pl-table thead th {
+    background: var(--surface-1);
+    border-bottom-color: var(--border);
+  }
+
+  .pl-table :is(td, th)[data-col]:not([data-col="comp"]) {
+    width: 64px;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .pl-table td[data-col] {
+    font: var(--weight-semibold) var(--text-md) / 1.2 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pl-table td[data-col="goals"] {
+    color: var(--accent-strong);
+    font-weight: var(--weight-bold);
+  }
+
+  .pl-table th[data-col="comp"] {
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-table th[data-col="comp"] a {
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .pl-table th[data-col="comp"] a:hover {
+    color: var(--link);
+    text-decoration: underline;
+  }
+
+  .pl-table abbr {
+    text-decoration: none;
+  }
+
+  .pl-table tfoot :is(th, td) {
+    border-top: 2px solid var(--border-control);
+    border-bottom: 0;
+    background: var(--surface-2);
+    font-weight: var(--weight-bold);
+  }
+
+  .season-card .pl-table tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  /* Goals over appearances by competition: a block a match, the goals laid over them. */
+  .pl-bars {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
+
+  .pl-bar-legend {
+    display: flex;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    list-style: none;
+  }
+
+  .pl-bar-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .pl-bar-legend li::before {
+    content: "";
+    width: 12px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+
+  .pl-bar-legend li[data-kind="goals"]::before {
+    background: var(--accent);
+  }
+
+  .pl-bar-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pl-bar {
+    display: grid;
+    grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr) 4.5rem;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .pl-bar-name {
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pl-bar-track {
+    position: relative;
+    height: 14px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+  }
+
+  .pl-bar-apps,
+  .pl-bar-goals {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--n) / var(--of) * 100%);
+    border-radius: var(--radius-pill);
+  }
+
+  .pl-bar-apps {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+
+  .pl-bar-goals {
+    inset: 3px auto 3px 0;
+    background: var(--accent);
+  }
+
+  .pl-bar-nums {
+    color: var(--text);
+    font: var(--weight-semibold) var(--text-sm) / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .pl-note,
+  .pl-summary {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .season-card > .pl-note {
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    border-top: 1px solid var(--border);
+  }
+
+  @media (min-width: 1100px) {
+    .pl-season {
+      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+      align-items: start;
+    }
+
+    .pl-season > .pl-season-card:only-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* ------------------------------------------------------------ the matches tab */
+
+  .pl-subtitle {
+    max-width: 62ch;
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+
+  .pl-fixtures {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pl-fixture + .pl-fixture {
+    border-top: 1px solid var(--border);
+  }
+
+  .pl-fixture .ui-match-row {
+    border: 0;
+  }
+
+  .pl-fixture-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: var(--space-2) var(--space-4) 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-fixture-day {
+    color: var(--text);
+  }
+
+  .pl-scored {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    margin-left: auto;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-scored:not([data-goals="0"], [data-goals="unknown"]) {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  /* ------------------------------------------------------------ the goals tab */
+
+  .pl-goal-matches {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pl-goal-match {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-1);
+  }
+
+  .pl-goal-head {
+    display: grid;
+    gap: var(--space-2);
+    min-height: var(--target-touch);
+    padding: var(--space-3) var(--space-4);
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  a.pl-goal-head:hover {
+    background: var(--surface-2);
+  }
+
+  .pl-goal-when {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .pl-goal-when .pl-fixture-day {
+    color: var(--text);
+  }
+
+  .pl-goal-opp {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .pl-goal-v {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .pl-goal-name {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pl-goal-venue {
+    padding: 1px var(--space-2);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .pl-goal-result {
+    margin-left: auto;
+    font: var(--weight-bold) var(--text-lg) / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pl-goal-body {
+    display: grid;
+    gap: var(--space-3);
+    padding: 0 var(--space-4) var(--space-4);
+  }
+
+  /* The match's 90 minutes, half-time marked, a dot at each of his goals. */
+  .pl-track {
+    position: relative;
+    display: block;
+    height: 6px;
+    margin: var(--space-2) 0;
+    border-radius: var(--radius-pill);
+    background: var(--surface-3);
+  }
+
+  .pl-track-half {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    left: 50%;
+    width: 1px;
+    background: var(--border-control);
+  }
+
+  .pl-track-goal {
+    position: absolute;
+    top: 50%;
+    left: var(--at);
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--surface-1);
+    border-radius: 50%;
+    background: var(--accent);
+    transform: translate(-50%, -50%);
+  }
+
+  .pl-track-goal[data-penalty] {
+    border-radius: 3px;
+  }
+
+  .pl-goal-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pl-goal {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 32px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .pl-minute {
+    font: var(--weight-bold) var(--text-md) / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pl-pen {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* ------------------------------------------------------------ the rail */
+
+  .pl-next .season-card-body {
+    padding: var(--space-3);
+  }
+
+  .pl-mates {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pl-mate {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 48px;
+    padding: var(--space-1) var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .pl-mate-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border-control);
+    border-radius: 50%;
+    background: var(--surface-2);
+    font: var(--weight-bold) 15px / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pl-mate-name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  a.pl-mate-name:hover {
+    color: var(--link);
+    text-decoration: underline;
+  }
+
+  .pl-squad-card > .ui-order {
+    margin: 0;
+    padding: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  @media (forced-colors: active) {
+    .pl-mark,
+    .pl-tile,
+    .pl-track-goal {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+    }
+
+    .pl-bar-apps,
+    .pl-bar-goals,
+    .pl-track-goal {
+      background: CanvasText;
+    }
+  }
+}

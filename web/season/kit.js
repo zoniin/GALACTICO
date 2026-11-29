@@ -31,12 +31,15 @@
 
    Following. Kit.follow(type, id) follows or unfollows a club ("team"), a player or a match on
    this device (localStorage "galactico.following"). With nothing stored the list is Real
-   Madrid alone (PRODUCT 3.5); the old Matches board's saved fixtures join it on the first read.
+   Madrid alone (PRODUCT 3.5); the old Matches board's saved fixtures join it on the first read
+   (its private feed's own ids, digits alone, are not carried over).
    Every star (markup.follow_button: data-follow, data-follow-id) for that club, player or match
    on the page follows suit (aria-pressed, and "Follow" or "Following" where the button shows
    words), a match row of a club or a match followed carries data-followed, and the page hears
-   "kit:following". Kit.followingQuery() is the following panel's query (PRODUCT 3.5): each
-   kind's ids in one canonical order, the cache key, capped at 30.
+   "kit:following" (a change made in another tab of the site too). A list holds 30 of each
+   kind at most: a 31st is refused, with a line, and nothing is dropped to make room.
+   Kit.followingQuery() is the following panel's query (PRODUCT 3.5): each kind's ids in one
+   canonical order, the cache key, capped at 30.
 
    Moving between pages. Where the browser can (cross-document view transitions), a match row
    opened grows its two plates into the match header, and a club's plate into its page's hero;
@@ -55,6 +58,7 @@
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov',
     'Dec'];
   var FAILED = 'This part of the page can’t be loaded right now.';
+  var FULL = 'This device’s list holds 30 of these at most. Unfollow one to add another.';
   var LOADING = 'Loading';
   var PANEL = /^\/api\/season\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/panel$/;
   var LIVE = /^\/api\/season\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/(?:panel|live)$/;
@@ -408,8 +412,11 @@
       return { teams: ids(kept.teams, true), players: ids(kept.players, true),
         matches: ids(kept.matches, false) };
     }
-    // First read on this device: Real Madrid, and the old board's saved matches.
-    var list = { teams: [MADRID], players: [], matches: ids(store(SAVED), false) };
+    // First read on this device: Real Madrid, and the old board's saved matches. An id of
+    // digits alone was the private feed's own match (the board kept those too): it names no
+    // match of these pages, so it is not carried over.
+    var saved = ids(store(SAVED), false).filter(function (id) { return !/^\d+$/.test(id); });
+    var list = { teams: [MADRID], players: [], matches: saved };
     store(FOLLOWING, list);
     return list;
   }
@@ -428,13 +435,28 @@
     var item = kind === 'matches' ? String(id) : Number(id);
     var at = list[kind].indexOf(item);
     var want = on === undefined ? at < 0 : Boolean(on);
-    if (want && at < 0) list[kind] = list[kind].concat([item]).slice(-CAP);
+    if (want && at < 0 && list[kind].length >= CAP) {
+      // The list holds 30 of a kind at most (the panel's cap): nothing is dropped to make
+      // room, and the reader is told.
+      if (window.Site && window.Site.toast) window.Site.toast(FULL);
+      stars(document);
+      return false;
+    }
+    if (want && at < 0) list[kind] = list[kind].concat([item]);
     if (!want && at >= 0) list[kind].splice(at, 1);
     store(FOLLOWING, list);
     stars(document);
     document.dispatchEvent(new CustomEvent('kit:following', { detail: list }));
     return want;
   }
+
+  // A list changed in another tab of this site: the stars here follow it, and the page hears
+  // "kit:following" as it would for a change made here.
+  window.addEventListener('storage', function (event) {
+    if (event.key !== FOLLOWING) return;
+    stars(document);
+    document.dispatchEvent(new CustomEvent('kit:following', { detail: following() }));
+  });
 
   // The query a following panel is asked with: each kind's ids in one canonical order
   // (ascending, the cache key of PRODUCT 3.5), capped at 30. An order of ids in an address is

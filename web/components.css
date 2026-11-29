@@ -224,6 +224,117 @@
     transform-origin: center;
   }
 
+  /* The header's search (PRODUCT 3.2): a field with a visible magnifier and a hidden label,
+     a GET form to /search. Where the header has no room for it (960 to 1279 px, beside the
+     five destinations, and a phone) the 44 px magnifier button opens /search instead. */
+  .site-search {
+    display: flex;
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .site-search-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .site-search-icon {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .site-search-field > .site-search-icon {
+    position: absolute;
+    left: 12px;
+    color: var(--header-muted);
+    pointer-events: none;
+  }
+
+  .site-search-input {
+    width: 232px;
+    min-height: 40px;
+    margin: 0;
+    padding: 0 var(--space-3) 0 38px;
+    border: 1px solid var(--header-line);
+    border-radius: var(--radius-pill);
+    background: var(--hero-from);
+    color: var(--header-text);
+    font: var(--weight-medium) var(--text-sm) / 1.2 var(--font-sans);
+    letter-spacing: normal;
+    appearance: none;
+    transition: border-color var(--duration-fast) var(--ease),
+      width var(--duration-base) var(--ease);
+  }
+
+  .site-search-input::placeholder {
+    color: var(--header-muted);
+    opacity: 1;
+  }
+
+  .site-search-input:hover {
+    border-color: var(--header-muted);
+  }
+
+  .site-search-input:focus {
+    border-color: var(--header-text);
+  }
+
+  .site-search-input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .site-search-link {
+    display: none;
+    flex: none;
+    place-items: center;
+    width: var(--target-touch);
+    height: var(--target-touch);
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
+    color: var(--header-text);
+    text-decoration: none;
+  }
+
+  .site-search-link:hover {
+    border-color: var(--header-muted);
+  }
+
+  .site-search-link > .site-search-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  @media (min-width: 961px) and (max-width: 1279px), (max-width: 640px) {
+    .site-search {
+      display: none;
+    }
+
+    .site-search-link {
+      display: inline-grid;
+    }
+  }
+
+  @media (min-width: 641px) and (max-width: 960px) {
+    .site-search-input {
+      width: 220px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .site-search-input {
+      border-color: CanvasText;
+    }
+  }
+
   /* The pages of the destination shown, when it has more than one: a row of tabs under the
      header, each page named with its season. It stays in the flow on a phone. */
   .site-subnav {
