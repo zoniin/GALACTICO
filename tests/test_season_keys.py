@@ -172,3 +172,69 @@ def test_model_keys_pass_the_reply_key_guard():
     for samples in SAMPLES.values():
         for cls, obj in samples.items():
             assert banned_key_paths(to_json(obj), parts=BANNED_KEY_PARTS) == [], cls.__name__
+
+
+# ------------------------------------------------------------------ every /api/season/* reply
+
+SEASON_SECRET = "a-long-random-test-secret"
+SEASON_REPLIES: dict[str, tuple[str, dict[str, str]]] = {
+    "/api/season/warm": ("/api/season/warm", {"authorization": f"Bearer {SEASON_SECRET}"}),
+}
+"""Each ``/api/season/*`` GET route -> (an address of it, the headers it needs). A wave that
+adds a season API adds its route here, or the test below fails and says which."""
+
+
+def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
+    """B5 (PLAN P0-A): every ``/api/season/*`` route the apps register answers JSON whose keys
+    ``banned_key_paths`` with ``BANNED_KEY_PARTS`` accepts, on a keyed app (football-data.org's
+    invented world) and a keyless one. A route with no sample fails the test."""
+    import httpx
+    import season_v4 as v4
+    from fastapi.testclient import TestClient
+
+    from galactico.match_centre.public import create_centre
+    from galactico.match_centre.season.budget import Budget
+    from galactico.match_centre.season.football_data import FootballData
+    from galactico.match_centre.season.infobox import Infoboxes
+    from galactico.match_centre.season.revisions import Revisions
+    from galactico.match_centre.season.wiki_season import MadridSeason
+    from galactico.match_centre.season.wikidata import Wikidata
+
+    async def refused(self, request):
+        raise AssertionError(f"a request left the process: {request.url.host}")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refused)
+    monkeypatch.setenv("SEASON_WARM_SECRET", SEASON_SECRET)
+    world = v4.sample_world()
+    world.available = 1000
+    nothing = httpx.MockTransport(lambda request: httpx.Response(404))
+    keyed = create_centre("Stub", football=FootballData(
+        "test-only", transport=world.transport(), budget=Budget(per_minute=1000, reserve=0)))
+    for app in (keyed, create_centre("Hosted")):
+        catalog = app.state.catalog
+        catalog.madrid_season = MadridSeason(transport=nothing)
+        catalog.wikidata = Wikidata(transport=nothing)
+        catalog.infoboxes = Infoboxes(transport=nothing)
+        catalog.revisions = Revisions(transport=nothing)
+
+        def leaves(routes):
+            for route in routes:
+                inner = getattr(route, "original_router", None)
+                if inner is not None:
+                    yield from leaves(inner.routes)
+                elif getattr(route, "path", "").startswith("/api/season/"):
+                    yield route
+
+        found = sorted({route.path for route in leaves(app.routes)
+                        if "GET" in getattr(route, "methods", ())})
+        assert found, "the season router is included"
+        missing = [path for path in found if path not in SEASON_REPLIES]
+        assert missing == [], f"add a sample address for {missing} to SEASON_REPLIES"
+        with TestClient(app) as client:
+            for path in found:
+                address, headers = SEASON_REPLIES[path]
+                reply = client.get(address, headers=headers)
+                assert reply.status_code == 200, (path, reply.status_code)
+                assert reply.headers["x-robots-tag"] == "noindex", path
+                if reply.headers["content-type"].startswith("application/json"):
+                    assert banned_key_paths(reply.json(), parts=BANNED_KEY_PARTS) == [], path

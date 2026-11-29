@@ -172,6 +172,11 @@
     --header-text: var(--c-white);
     --header-muted: var(--c-mist-300);
     --brand-mark: var(--c-lime-300);
+    /* The club plate on the hero card (the match header, a team's hero), which is dark in
+       both themes: a light tile with dark letters, so a plate reads at a glance there as it
+       does on a page surface (P-D10). */
+    --plate-hero-bg: var(--c-white);
+    --plate-hero-text: var(--c-navy-900);
     --shadow-1: 0 1px 2px rgb(21 25 55 / 0.06), 0 1px 1px rgb(21 25 55 / 0.04);
     --shadow-2: 0 6px 20px rgb(21 25 55 / 0.12), 0 2px 6px rgb(21 25 55 / 0.08);
   }
@@ -214,6 +219,8 @@
       --header-text: var(--c-white);
       --header-muted: var(--c-mist-300);
       --brand-mark: var(--c-lime-300);
+      --plate-hero-bg: var(--c-mist-100);
+      --plate-hero-text: var(--c-night-1);
       --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
       --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
     }
@@ -256,6 +263,8 @@
     --header-text: var(--c-white);
     --header-muted: var(--c-mist-300);
     --brand-mark: var(--c-lime-300);
+    --plate-hero-bg: var(--c-mist-100);
+    --plate-hero-text: var(--c-night-1);
     --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
   }

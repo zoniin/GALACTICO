@@ -1,0 +1,459 @@
+"""The stub hosted app for the season pages' browser tests (PLATFORM 7.2, PLAN P0-A).
+
+The hosted app exactly as it ships (``public.create_centre``), with every upstream replaced by
+invented data, so a browser test sees the server-rendered season pages without the network:
+
+- football-data.org is ``tests/season_v4.py``'s ``sample_world`` behind ``httpx.MockTransport``
+  (``FootballData("test-only", ...)``), with a budget no test exhausts;
+- OpenFootball's and OpenLigaDB's season reads are rows built from the same world;
+- Wikipedia and Wikidata (the season article, the infoboxes, Wikidata's claims) are
+  ``tests/season_wiki.py``'s builders behind one ``MockTransport``; the Lineup page's squad
+  list is the same article's;
+- the catalogue's and the client's wall clock stands at Friday 27 November 2026, 18:00 UTC
+  (19:00 in Madrid), the sample world's today: a La Liga match in play, a Champions League
+  match paused, Real Madrid at home to Norte the next evening;
+- any other request that would leave the process is refused (``httpx.ConnectError``).
+
+``GALACTICO_STUB_MODE=keyless`` builds it with no football-data.org client: the free feeds
+only, as the hosted app runs with no key (B10's screenshots come from this mode or the
+default one, never from a recorded reply).
+
+Never shipped: it lives under ``e2e/``, imports the test builders and is not in ``vercel.json``.
+
+**Addresses only the stub serves** (all under ``/__``, which no app route uses):
+
+- ``/__stub/health``: 200 once the app is up (Playwright's ``webServer.url``);
+- ``/__skeleton/<page key>``: each season page's template (``site_nav.PAGES``, ``season/…``)
+  through the shell with its slots empty; ``/__skeleton/`` lists them. The same template is
+  also served at the page's own address (``/competitions``, ``/teams/{key}``, …) until a view
+  answers it, so a spec can load a skeleton where the page will be;
+- ``/__gallery``: every shared component of ``season.markup`` drawn from the stub's catalogue,
+  in light and dark (the review page for the component sheet).
+
+Run it with ``python e2e/season_stub_app.py`` (port ``GALACTICO_STUB_PORT``, default 8112) or
+``python -m uvicorn e2e.season_stub_app:app --port <port>`` from the repository root.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import httpx
+
+ROOT = Path(__file__).resolve().parents[1]
+for path in (ROOT, ROOT / "tests"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import season_v4 as v4  # noqa: E402
+import season_wiki as wiki  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.responses import HTMLResponse, JSONResponse  # noqa: E402
+
+from galactico import site_nav  # noqa: E402
+from galactico.match_centre import routes as centre_routes  # noqa: E402
+from galactico.match_centre.feed import Snapshot  # noqa: E402
+from galactico.match_centre.kickoff import from_utc  # noqa: E402
+from galactico.match_centre.openfootball import OpenFootball  # noqa: E402
+from galactico.match_centre.openligadb import OpenLigaDB  # noqa: E402
+from galactico.match_centre.public import create_centre  # noqa: E402
+from galactico.match_centre.season import derive  # noqa: E402
+from galactico.match_centre.season import markup as ui  # noqa: E402
+from galactico.match_centre.season.budget import Budget  # noqa: E402
+from galactico.match_centre.season.catalog import PASSED_GATES, Catalog  # noqa: E402
+from galactico.match_centre.season.competitions import BY_SLUG  # noqa: E402
+from galactico.match_centre.season.football_data import FootballData  # noqa: E402
+from galactico.match_centre.season.infobox import Infoboxes  # noqa: E402
+from galactico.match_centre.season.keys import MADRID_KEY, fold  # noqa: E402
+from galactico.match_centre.season.routes import links_of  # noqa: E402
+from galactico.match_centre.season.wiki_season import MadridSeason  # noqa: E402
+from galactico.match_centre.season.wikidata import Wikidata  # noqa: E402
+from galactico.match_centre.studio import Studio, parse_roster  # noqa: E402
+
+NOW = datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
+"""The stub's wall clock: the sample world's today, 19:00 in Madrid."""
+TODAY = date(2026, 11, 27)
+MODE = (os.environ.get("GALACTICO_STUB_MODE") or "keyed").strip().lower()
+
+
+def clock() -> datetime:
+    return NOW
+
+
+# ------------------------------------------------------------------ nothing leaves the process
+
+
+async def _refused(self, request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError(f"the stub app makes no request: {request.url.host}")
+
+
+httpx.AsyncHTTPTransport.handle_async_request = _refused  # type: ignore[method-assign]
+httpx.HTTPTransport.handle_request = lambda self, request: (_ for _ in ()).throw(  # type: ignore
+    httpx.ConnectError(f"the stub app makes no request: {request.url.host}"))
+
+
+# ------------------------------------------------------------------ the free feeds, invented
+
+WORLD = v4.sample_world()
+WORLD.available = 1000
+
+OF_NAMES = {86: "Real Madrid CF", 90001: "A FC", 90002: "Norte CF",
+            90003: "Ribera Unión Deportiva"}
+"""OpenFootball's own names for the invented La Liga clubs."""
+OF_THROUGH = "2026-09-20"
+"""The free file's results stop here, as a volunteer file lags."""
+
+
+def of_rows(matches: list[dict]) -> list[dict]:
+    rows = []
+    for m in matches:
+        if m["homeTeam"]["id"] not in OF_NAMES or m["awayTeam"]["id"] not in OF_NAMES:
+            continue
+        local = from_utc(datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")), "CET")
+        row = {"round": f"Matchday {m['matchday']}", "date": local.date().isoformat(),
+               "time": f"{local:%H:%M}", "team1": OF_NAMES[m["homeTeam"]["id"]],
+               "team2": OF_NAMES[m["awayTeam"]["id"]]}
+        full = m["score"]["fullTime"]
+        if m["status"] == "FINISHED" and row["date"] <= OF_THROUGH:
+            row["score"] = {"ft": [full["home"], full["away"]]}
+        rows.append(row)
+    return rows
+
+
+OL_IDS = {"Real Madrid": 1, "Test Roma": 2, "Test Porto": 3, "Nord Kickers 1904": 4}
+
+
+def ol_goal(goal_id, home, away, minute, name, *, own=False, pen=False):
+    return {"goalID": goal_id, "scoreTeam1": home, "scoreTeam2": away, "matchMinute": minute,
+            "goalGetterID": goal_id + 100, "goalGetterName": name, "isPenalty": pen,
+            "isOwnGoal": own, "isOvertime": False}
+
+
+def ol_record(match_id, utc, home, away, matchday, result=None, goals=()):
+    return {"matchID": match_id, "matchDateTimeUTC": utc,
+            "group": {"groupName": f"{matchday}. Spieltag", "groupOrderID": matchday,
+                      "groupID": matchday},
+            "team1": {"teamId": OL_IDS[home], "teamName": home},
+            "team2": {"teamId": OL_IDS[away], "teamName": away},
+            "matchIsFinished": result is not None,
+            "matchResults": ([{"resultTypeID": 2, "pointsTeam1": result[0],
+                               "pointsTeam2": result[1]}] if result else []),
+            "goals": list(goals)}
+
+
+UCL = [
+    ol_record(11, "2026-09-16T19:00:00Z", "Real Madrid", "Test Roma", 1, (2, 0), [
+        ol_goal(1, 1, 0, 8, "K. Delantero"), ol_goal(2, 2, 0, 77, "N. Enlace")]),
+    ol_record(12, "2026-09-16T19:00:00Z", "Test Porto", "Nord Kickers 1904", 1, (1, 1), [
+        ol_goal(3, 1, 0, 10, "P. Uno"), ol_goal(4, 1, 1, 80, "")]),
+    ol_record(13, "2026-11-24T20:00:00Z", "Test Roma", "Real Madrid", 2, (1, 3), [
+        ol_goal(5, 1, 0, 20, "R. Uno"), ol_goal(6, 1, 1, 25, "K. Delantero"),
+        ol_goal(7, 1, 2, 51, "N. Enlace"), ol_goal(8, 1, 3, 88, "R. Dos", own=True)]),
+    ol_record(14, "2026-11-27T17:45:00Z", "Test Porto", "Test Roma", 2, None, [
+        ol_goal(9, 0, 1, 30, "R. Uno")]),
+]
+"""OpenLigaDB's invented Champions League: the world's matches, with goals."""
+
+
+async def of_season(self, code: str, year: int) -> Snapshot:
+    if code == "es.1" and year == 2026:
+        return Snapshot(of_rows(WORLD.matches["PD"]), NOW.isoformat())
+    return Snapshot([], NOW.isoformat())
+
+
+async def ol_season(self, shortcut: str, year: int) -> Snapshot:
+    return Snapshot(UCL if (shortcut, year) == ("ucl", 2026) else [], NOW.isoformat())
+
+
+OpenFootball.season = of_season  # type: ignore[method-assign]
+OpenLigaDB.season = ol_season  # type: ignore[method-assign]
+
+
+# ------------------------------------------------------------------ Wikipedia and Wikidata
+
+
+def _player(title: str) -> v4.Player | None:
+    return next((p for p in v4.SQUAD if p.wp_title and p.wp_title.replace("_", " ") == title),
+                None)
+
+
+def _fd(title: str) -> int:
+    player = _player(title)
+    return player.fd_id if player else 0
+
+
+def _infobox(title: str) -> str | None:
+    player = _player(title)
+    if player is None:
+        return None
+    born = tuple(int(n) for n in player.born.split("-"))
+    return wiki.infobox(name=player.wp_name, position="[[Forward (association football)|"
+                        "Forward]]", born=born)
+
+
+def mediawiki(request: httpx.Request) -> httpx.Response:
+    """MediaWiki and Wikidata, answered from ``season_wiki``'s builders."""
+    params = request.url.params
+    if request.url.host == "www.wikidata.org":
+        if params.get("props") == "claims":
+            ids = params["ids"].split("|")
+            return httpx.Response(200, json=wiki.entities_claims({
+                q: {"P2048": [wiki.height("+183")], "P19": [wiki.birthplace("Q900001")]}
+                if q == "Q870017" else {} for q in ids}))
+        return httpx.Response(200, json=wiki.entities_labels({"Q900001": "Villa Prueba"}))
+    if params.get("action") == "parse":
+        return httpx.Response(200, json=wiki.parse_reply(wiki.sample_article(),
+                                                         wiki.squad_html()))
+    if params.get("prop") == "pageprops":
+        titles = params["titles"].split("|")
+        return httpx.Response(200, json=wiki.pageprops_reply({
+            t: f"Q8{_fd(t) % 100000:05}" if _fd(t) else None for t in titles}))
+    if params.get("rvprop") in ("timestamp|ids", "ids"):
+        return httpx.Response(200, json=wiki.revision_stamp(1000020, "2026-11-25T22:52:44Z"))
+    if params.get("rvprop") == "content":
+        titles = params["titles"].split("|")
+        return httpx.Response(200, json=wiki.articles_reply({t: _infobox(t) for t in titles}))
+    return httpx.Response(404)
+
+
+WIKI = httpx.MockTransport(mediawiki)
+ROSTER = parse_roster(wiki.squad_html())
+
+
+async def stub_squad(self, day: date) -> Snapshot:
+    return Snapshot([dict(row) for row in ROSTER], NOW.isoformat())
+
+
+async def stub_positions(self, slugs: list[str]) -> dict[str, str]:
+    return {}
+
+
+async def stub_activity(self, slug: str) -> dict | None:
+    return None
+
+
+Studio.squad = stub_squad  # type: ignore[method-assign]
+Studio.positions = stub_positions  # type: ignore[method-assign]
+Studio.activity = stub_activity  # type: ignore[method-assign]
+
+
+def stub_catalog(public: OpenFootball, studio: Studio, football: FootballData | None) -> Catalog:
+    """The app's catalogue as ``routes.season_catalog`` builds it, on the stub's readers and
+    clock. No revision reader: the stub's Madrid season has no appearances by match."""
+    return Catalog(football=football, openfootball=public, studio=studio,
+                   madrid=MadridSeason(transport=WIKI, clock=clock),
+                   wikidata=Wikidata(transport=WIKI, clock=clock),
+                   infoboxes=Infoboxes(transport=WIKI), gates=PASSED_GATES, clock=clock)
+
+
+centre_routes.season_catalog = stub_catalog
+
+
+def football() -> FootballData | None:
+    if MODE == "keyless":
+        return None
+    return FootballData("test-only", transport=WORLD.transport(), now=clock, recheck=0,
+                        budget=Budget(per_minute=1000, reserve=0))
+
+
+# ------------------------------------------------------------------ the app
+
+
+def build() -> FastAPI:
+    app = create_centre("Stub", football=football())
+    _stub_routes(app)
+    return app
+
+
+SKELETONS = {key: spec for key, spec in site_nav.PAGES.items()
+             if spec.file.startswith("season/")}
+"""The season pages' templates the stub serves through the shell."""
+
+
+def _skeleton(request: Request, key: str) -> HTMLResponse:
+    if not (site_nav.WEB / SKELETONS[key].file).exists():
+        return HTMLResponse(f"<p>web/{SKELETONS[key].file} is not written yet.</p>", 404)
+    return HTMLResponse(site_nav.page(request, key))
+
+
+GALLERY = site_nav.Page("gallery", "", "/__gallery", None, "current", "Components",
+                        description="The season pages’ shared components, on invented data.")
+
+
+def _stub_routes(app: FastAPI) -> None:
+    @app.get("/__stub/health", include_in_schema=False)
+    def health() -> JSONResponse:
+        return JSONResponse({"mode": MODE, "today": TODAY.isoformat()})
+
+    @app.get("/__skeleton/", include_in_schema=False)
+    def skeletons() -> HTMLResponse:
+        items = "".join(f'<li><a href="/__skeleton/{key}">{key}</a> ({spec.file})</li>'
+                        for key, spec in SKELETONS.items())
+        return HTMLResponse(f"<!doctype html><title>Skeletons</title><ul>{items}</ul>")
+
+    @app.get("/__skeleton/{key}", include_in_schema=False)
+    def skeleton(request: Request, key: str) -> HTMLResponse:
+        if key not in SKELETONS:
+            return HTMLResponse("<p>No such season page.</p>", 404)
+        return _skeleton(request, key)
+
+    @app.get("/__gallery", include_in_schema=False)
+    async def gallery(request: Request) -> HTMLResponse:
+        return HTMLResponse(await _gallery(request))
+
+    # Each skeleton at its page's own address, until a view answers it (a view's route was
+    # registered first, so it wins once it exists).
+    served = {key: spec for key, spec in SKELETONS.items() if spec.path or spec.pattern}
+    for key, spec in served.items():
+        address = spec.pattern or spec.path
+        sample = address.replace("{key}", "1-a").replace("{slug}", "la-liga")
+        if any(route.matches({"type": "http", "method": "GET", "path": sample,
+                              "root_path": "", "query_string": b"", "headers": []})[0].name
+               == "FULL" for route in app.routes):
+            continue
+
+        def page(request: Request, _key: str = key) -> HTMLResponse:
+            return _skeleton(request, _key)
+
+        app.add_api_route(address, page, methods=["GET"], include_in_schema=False,
+                          response_class=HTMLResponse)
+
+
+# ------------------------------------------------------------------ the component gallery
+
+_GALLERY_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!--shell:head-->
+{sheets}
+</head>
+<body>
+<!--shell:header-->
+<main id="main" class="page-main season-gallery">
+<header class="page-header">
+<h1>Components</h1>
+<p class="page-answer">The season pages’ shared components, drawn by the server from the stub’s
+invented season on Friday 27 November 2026.</p>
+</header>
+{sections}
+</main>
+<!--shell:footer-->
+{scripts}
+</body>
+</html>
+"""
+
+
+def _section(title: str, body: str) -> str:
+    slug = ui.e(title.lower().replace(" ", "-"))
+    return (f'<section class="page-section" aria-labelledby="g-{slug}">'
+            f'<h2 id="g-{slug}">{ui.e(title)}</h2>{body}</section>')
+
+
+async def _gallery(request: Request) -> str:
+    catalog: Catalog = request.app.state.catalog
+    links = links_of(request.app)
+    day = await catalog.day(TODAY)
+    groups: dict[str, list] = {}
+    for match in day.value:
+        groups.setdefault(match.competition, []).append(match)
+    checked = day.freshness.checked
+    rows = "".join(
+        f'<section class="season-card"><div class="season-card-head"><h3>'
+        f'{ui.e(BY_SLUG[slug].name)}</h3></div>'
+        + ui.match_list(listed, checked=checked, followed=(MADRID_KEY,), links=links)
+        + "</section>"
+        for slug, listed in groups.items())
+    live = [m for m in day.value if m.status in ("IN_PLAY", "PAUSED")]
+    cards = ('<ul class="ui-match-strip ui-strip">'
+             + "".join(f"<li>{ui.match_card(m, checked=checked, links=links)}</li>"
+                       for m in live) + "</ul>")
+    season = await catalog.season_matches("la-liga")
+    every = {m.status: m for m in season.value}
+    cl = await catalog.season_matches("champions-league")
+    pl = await catalog.season_matches("premier-league")
+    for match in [*cl.value, *pl.value]:
+        every.setdefault(match.status, match)
+    shown = [every[s] for s in ("TIMED", "SCHEDULED", "IN_PLAY", "PAUSED", "FINISHED",
+                                "POSTPONED", "SUSPENDED", "CANCELLED", "AWARDED") if s in every]
+    statuses = ('<section class="season-card">'
+                + ui.match_list(shown, checked=checked, followed=(MADRID_KEY,), links=links)
+                + "</section>")
+    headers = "".join(f"<p>{ui.status(m, checked, header=True)}</p>"
+                      for m in [every[s] for s in ("TIMED", "IN_PLAY", "FINISHED",
+                                                   "POSTPONED") if s in every])
+    table = await catalog.table("la-liga")
+    full = ui.standings(table.value, highlight=(MADRID_KEY,), links=links,
+                        zones={1: "advance", 4: "relegation"},
+                        legend=(("advance", "Champions League places"),
+                                ("relegation", "Relegation")),
+                        caption="La Liga table")
+    cl_table = await catalog.table("champions-league")
+    snippet = ui.standings(cl_table.value, mode="snippet", highlight=(MADRID_KEY,),
+                           selected=cl_table.value.rows[-1].team.key if cl_table.value.rows
+                           else None, links=links, caption="Champions League table")
+    form = derive.form(MADRID_KEY, [*season.value, *cl.value], NOW)
+    upcoming = [m for m in season.value if m.status == "TIMED"
+                and (m.home.key == MADRID_KEY or m.away.key == MADRID_KEY)]
+    madrid = next((m.home if m.home.key == MADRID_KEY else m.away) for m in season.value
+                  if MADRID_KEY in (m.home.key, m.away.key))
+    nxt = ui.next_match(upcoming[0], team=madrid, links=links) if upcoming else ""
+    scorers = await catalog.scorers("la-liga")
+    # The declared order (catalog.SCORERS_ORDER): goals, then name.
+    ordered = sorted(scorers.value, key=lambda line: (-line.goals, fold(line.person.name)))
+    leaders = ui.leader_list(ordered, links=links, highlight=(MADRID_KEY,), limit=3,
+                             show_all="/__gallery#g-most-goals")
+    team = await catalog.team(MADRID_KEY)
+    facts = ui.fact_list([("Ground", team.value.ground), ("Founded", team.value.founded),
+                          ("Coach", team.value.coach.name if team.value.coach else None),
+                          ("Area", team.value.area)], label="Club facts")
+    plates = "".join(ui.club_plate(madrid, size) for size in ui.PLATE_SIZES)
+    hero = ('<div class="season-hero">' + ui.club_plate(madrid, 96, hero=True)
+            + f'<p class="season-hero-name">{ui.e(madrid.name)}</p></div>')
+    follows = (ui.follow_button("team", 86, "Real Madrid", pressed=True)
+               + ui.follow_button("team", 90001, "A FC")
+               + ui.follow_button("match", "x", "Real Madrid v Norte", icon=True))
+    sections = "".join([
+        _section("Plates", f'<div class="season-gallery-row">{plates}</div>{hero}'),
+        _section("In play now", cards),
+        _section("Match rows", rows),
+        _section("Every status", statuses + headers),
+        _section("Standings", full + snippet),
+        _section("Form", ui.form_strip(form)),
+        _section("Next match", nxt),
+        _section("Most goals", leaders),
+        _section("Facts", facts),
+        _section("Follow", f'<div class="season-gallery-row">{follows}</div>'),
+        _section("States", ui.empty("No matches in the competitions this site reads on "
+                                    "Tuesday 1 December.", href="/__gallery",
+                                    action="Next matches: Wednesday 2 December")
+                 + ui.unavailable("football-data.org")),
+        _section("Freshness", ui.freshness_line(day.freshness) + ui.attribution(day.credits)
+                 + ui.about(["Results are reported by the source.", table.value.order])),
+    ])
+    sheets = "".join(f'<link rel="stylesheet" href="{site_nav.asset_url(name)}">'
+                     for name in ("season/season-components.css",)
+                     if (site_nav.WEB / name).exists())
+    scripts = "".join(f'<script src="{site_nav.asset_url(name)}"></script>'
+                      for name in ("season/kit.js",) if (site_nav.WEB / name).exists())
+    markup = _GALLERY_PAGE.format(sheets=sheets, sections=sections, scripts=scripts)
+    return site_nav.render(markup, GALLERY, site_nav.served_paths(request.app), today=TODAY,
+                           versioned=True)
+
+
+app = build()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.environ.get("GALACTICO_STUB_PORT", "8112"))
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning",
+                timeout_keep_alive=3600)
+

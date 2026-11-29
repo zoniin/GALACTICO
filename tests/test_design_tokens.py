@@ -327,3 +327,139 @@ def test_the_guards_read_the_season_pages_folder_under_its_own_names(tmp_path):
     scripts = every_script(tmp_path)
     assert set(scripts) == {"kit.js", "season/kit.js", "season/team.html <script>"}
     assert "#abcdef" in scripts["season/kit.js"]
+
+
+# ------------------------------------------------------------------ the season pages (P0-B)
+
+SEASON = WEB / "season"
+SEASON_SCRIPTS = {name: script for name, script in SCRIPTS.items()
+                  if name.startswith("season/") and not name.endswith("<script>")}
+SEASON_SHEET = EVERY_SHEET["season/season-components.css"]
+SLOTS = ("scope", "title", "answer", "actions", "controls", "primary", "tabs", "rail",
+         "freshness", "about")
+"""The template's slots, in ADR-0034's order (the rail only where a page has one)."""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_plate_on_the_hero_card_is_legible_and_stands_off_the_card(theme):
+    # P-D10: the two roles of the plate on the dark hero card (the match header, a club's hero),
+    # in both themes. The card is the hero gradient over the header's navy, dark in both.
+    t = THEMES[theme]
+    assert {"--plate-hero-bg", "--plate-hero-text"} <= set(LIGHT) & set(DARK) & set(DARK_CHOSEN)
+    assert contrast(t["--plate-hero-text"], t["--plate-hero-bg"]) >= 4.5
+    card = (t["--hero-from"], t["--hero-mid"], t["--header-bg"])
+    for surface in card:
+        # The tile is told from the card by its own edge, 3:1 at least (a non-text part).
+        assert contrast(t["--plate-hero-bg"], surface) >= 3, (theme, surface)
+        # The card's words and the brand's tick before its competition line.
+        for ink in ("--on-hero", "--on-hero-muted"):
+            assert contrast(t[ink], surface) >= 4.5, (theme, ink, surface)
+        assert contrast(t["--brand-mark"], surface) >= 3, (theme, surface)
+        # Focus on the card: one of the ring's two colours (the card's own rule draws it in
+        # --focus-outer inside --on-hero).
+        assert max(contrast(t["--focus-outer"], surface), contrast(t["--on-hero"], surface)) >= 3
+    # The live pill on the card, the plate's edge and the zone marks on every page surface.
+    assert contrast(t["--live"], t["--live-soft"]) >= 4.5
+    for surface in ("--surface-1", "--surface-2", "--surface-3"):
+        for mark in ("--border-control", "--accent", "--danger"):
+            assert contrast(t[mark], t[surface]) >= 3, (theme, mark, surface)
+    assert GOLD not in (t["--plate-hero-bg"], t["--plate-hero-text"])
+
+
+def test_the_season_kit_sorts_nothing_and_writes_no_football_sentence():
+    # R10 and G-5, the existing guards (test_matches_table) made recursive: every script under
+    # web/season/, the kit and each page's own, leaves every order and every sentence about
+    # football to the server.
+    assert "season/kit.js" in SEASON_SCRIPTS
+    for name, script in SEASON_SCRIPTS.items():
+        code = re.sub(r"/\*.*?\*/|(?<![:'\"])//[^\n]*", "", script, flags=re.S)
+        assert not re.search(r"\.sort\(", code), name
+        for words in (" lead ", " points from ", " win over ", " defeat ", "results stop",
+                      " beat ", " drew ", " scored", " goals in "):
+            assert words not in code, (name, words)
+        strings = [text for text in re.findall(r"'([^'\n]{3,})'", code)
+                   if not re.fullmatch(r"[a-z0-9_.:\[\]=\"-]+", text)
+                   and not re.search(r"[(){}=;]|\w\.\w", text)]
+        from galactico.domain.labels import scan_labels
+        assert scan_labels(strings) == [], (name, scan_labels(strings))
+    kit = SEASON_SCRIPTS["season/kit.js"]
+    assert len([s for s in re.findall(r"'([^'\n]{3,})'", kit) if " " in s]) >= 4
+
+
+def test_the_kit_fetches_only_the_sites_own_season_fragments():
+    # PLATFORM 6.2: Kit.swap inserts this site's season panels and nothing else; Kit.poll asks
+    # a live fragment. Every request the kit makes is an address its own check let through.
+    kit = SEASON_SCRIPTS["season/kit.js"]
+    assert kit.count("window.fetch(") == 2
+    assert all(call.startswith("window.fetch(address.href")
+               for call in re.findall(r"window\.fetch\([^,]*", kit))
+    assert r"var PANEL = /^\/api\/season\/" in kit and r"\/panel$/" in kit
+    assert "address.origin !== window.location.origin" in kit
+    # One global, frozen; following is kept on the device only, never in a cookie.
+    assert kit.count("window.Kit = Object.freeze(") == 1
+    assert "document.cookie" not in kit
+    assert "'galactico.following'" in kit and "'galactico.saved-fixtures'" in kit
+    # Polling stops while the page is hidden, and only a view the server marks live is asked.
+    assert "visibilitychange" in kit and "hasAttribute('data-live')" in kit
+
+
+def test_the_season_sheet_is_one_components_layer_and_moves_only_for_readers_who_allow_it():
+    raw = (SEASON / "season-components.css").read_text(encoding="utf-8")
+    sheet = re.sub(r"/\*.*?\*/", "", raw, flags=re.S).strip()
+    assert sheet.startswith("@layer tokens, base, legacy, components, page;")
+    body = sheet[len("@layer tokens, base, legacy, components, page;"):].strip()
+    assert body.startswith("@layer components {") and body.endswith("}")
+    # Cross-document view transitions only under prefers-reduced-motion: no-preference.
+    motion = body.index("@media (prefers-reduced-motion: no-preference)")
+    assert body.count("@view-transition") == 1 and body.index("@view-transition") > motion
+    assert body.count("view-transition-name") == body[motion:].count("view-transition-name")
+    assert "forced-colors: active" in body and "prefers-reduced-motion: reduce" in body
+    # Its own names only: a season part, a shared part or a kit state, never an old page's.
+    own = re.compile(r"(@|:root|::view-transition|:is\(|([a-z]+)?\.(ui|season|page|kit)-[\w-]+|"
+                     r"\.is-changed|from\b|to\b|\d+%)")
+    rules = re.sub(r"@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", body)
+    for selectors in re.findall(r"([^{};]+)\{", rules):
+        for selector in _top_level(selectors):
+            assert own.match(selector), selector
+    # No crest, no image, no club colour: the sheet draws no picture of a club.
+    assert "url(" not in body and "clubColors" not in body
+
+
+def _top_level(selectors: str) -> list[str]:
+    """A selector list split at its own commas, not at those inside :is() or :not()."""
+    parts, depth, start = [], 0, 0
+    for at, char in enumerate(selectors):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "," and depth == 0:
+            parts.append(selectors[start:at])
+            start = at + 1
+    parts.append(selectors[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
+@pytest.mark.parametrize("name", sorted(path.stem for path in SEASON.glob("*.html")))
+def test_a_season_template_holds_the_answer_first_slots_in_order(name):
+    html = (SEASON / f"{name}.html").read_text(encoding="utf-8")
+    found = [slot for slot in SLOTS if f"<!--slot:{slot}-->" in html]
+    assert found == [slot for slot in SLOTS if slot != "rail" or "<!--slot:rail-->" in html]
+    assert set(SLOTS) - {"rail"} <= set(found)
+    positions = [html.index(f"<!--slot:{slot}-->") for slot in found]
+    assert positions == sorted(positions) and all(html.count(f"<!--slot:{s}-->") == 1
+                                                   for s in found)
+    assert f'data-season-page="{name}"' in html
+    # The kit and the component sheet at their content-versioned addresses (site_nav fills
+    # <!--asset:-->), after the shell's head; no other script or sheet yet.
+    head = html[:html.index("</head>")]
+    assert head.index("<!--shell:head-->") < head.index("<!--asset:season/season-components.css-->")
+    assert '<script src="<!--asset:season/kit.js-->" defer></script>' in head
+    assert "/static/" not in html and "<style" not in html
+    # Prefetch on hover of the entity pages, never prerender (PLATFORM 6.3); one block, the
+    # same bytes on every page, so one hash serves the Content-Security-Policy later.
+    rules = re.findall(r'<script type="speculationrules">(.*?)</script>', html, flags=re.S)
+    assert len(rules) == 1
+    import json
+    parsed = json.loads(rules[0])
+    assert set(parsed) == {"prefetch"} and parsed["prefetch"][0]["eagerness"] == "moderate"
+    first = (SEASON / "matches.html").read_text(encoding="utf-8")
+    assert rules[0] == re.findall(r'<script type="speculationrules">(.*?)</script>', first,
+                                  flags=re.S)[0]

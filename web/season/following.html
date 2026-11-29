@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--shell:head-->
+  <link rel="stylesheet" href="<!--asset:season/season-components.css-->">
+  <script src="<!--asset:season/kit.js-->" defer></script>
+  <script type="speculationrules">{"prefetch":[{"source":"document","where":{"and":[{"or":[{"href_matches":"/matches/*"},{"href_matches":"/teams/*"},{"href_matches":"/players/*"},{"href_matches":"/competitions"},{"href_matches":"/competitions/*"}]},{"not":{"selector_matches":"[rel~=nofollow], [data-no-prefetch]"}}]},"eagerness":"moderate"}]}</script>
+</head>
+<body>
+  <!--shell:header-->
+  <main id="main" class="page-main season-page" data-season-page="following">
+    <header class="page-header season-header">
+      <!--slot:scope-->
+      <h1><!--slot:title--></h1>
+      <p class="page-answer"><!--slot:answer--></p>
+      <div class="page-actions"><!--slot:actions--></div>
+      <div class="page-controls"><!--slot:controls--></div>
+    </header>
+    <div class="season-layout">
+      <div class="season-primary"><!--slot:primary--></div>
+      <div class="season-tabs"><!--slot:tabs--></div>
+    </div>
+    <div class="season-freshness"><!--slot:freshness--></div>
+    <!--slot:about-->
+  </main>
+  <!--shell:footer-->
+</body>
+</html>

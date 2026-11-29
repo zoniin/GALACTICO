@@ -66,6 +66,8 @@ __all__ = [
     "Section",
     "Source",
     "MISSING",
+    "ENTITY_MISSING",
+    "ENTITY_NAMESPACES",
     "about",
     "asset_url",
     "asset_version",
@@ -196,18 +198,53 @@ PAGES: dict[str, Page] = {item.key: item for item in (
          ("openfootball", "openligadb"), aliases=("/",),
          description="Real Madrid’s latest result and next match, and each day’s fixtures "
                      "and results in six competitions this season."),
+    # The season pages (PLAN P0-A). Each is served by its group's wave (P1 to P3, the builder
+    # in L3) and named by its destination until the navigation switch (P4): Matches, Table,
+    # Players and Lineup. An entity page (``pattern``) has no landing path of its own (``""``):
+    # it is never a sub-navigation item, and its view hands over its name, its sources and its
+    # canonical address. The new Matches page is served at / and /match-centre from P1-A, which
+    # moves the "matches" entry onto it; until then it has no address.
+    Page("season_matches", "season/matches.html", "", "matches", "current", "Matches",
+         description="Each day’s fixtures and results in every competition this site reads, "
+                     "Real Madrid’s first."),
+    Page("season_match", "season/match.html", "", "matches", "current", "Match",
+         pattern="/matches/{key}",
+         description="One match: its result or kick-off, the goals the sources name, the "
+                     "table and the head-to-head."),
     Page("table", "leagues.html", "/match-centre/leagues", "table", "current", "Table",
          ("openfootball", "openligadb"),
          description="This season’s league tables, worked out from the reported results: "
                      "La Liga, the Champions League, the Premier League, the Bundesliga, "
                      "Serie A and Ligue 1."),
+    Page("leagues", "season/competitions.html", "/competitions", "table", "current", "Leagues",
+         description="Every competition this site reads this season, Real Madrid’s first."),
+    Page("competition", "season/competition.html", "", "table", "current", "Competition",
+         pattern="/competitions/{slug}",
+         description="A competition this season: its table, matches, goals and clubs."),
+    Page("team", "season/team.html", "", "table", "current", "Club", pattern="/teams/{key}",
+         description="A club this season: its matches, squad and season, from the sources "
+                     "this site reads."),
     Page("scouting", "scouting.html", "/match-centre/scouting", "players", "current",
          "Goals by opponent", ("openligadb", "openfootball", "wikipedia"),
          description="Who scores for Real Madrid this season, and against which opponents."),
+    # Real Madrid's club page is the team page at its one address (B6: the Real Madrid
+    # destination's first link), so the navigation marks it as the page shown.
+    Page("madrid", "season/team.html", "/teams/86-real-madrid", "players", "current",
+         "Real Madrid",
+         description="Real Madrid this season: matches, squad, goals, appearances and "
+                     "transfers."),
+    Page("season_player", "season/player.html", "", "players", "current", "Player",
+         pattern="/players/{key}",
+         description="A player this season: his club, position, goals and the matches he "
+                     "was named for."),
     Page("lineup", "studio.html", "/lineup", "lineup", "current", "Lineup",
          ("wikipedia", "openligadb", "openfootball", "pappalardo"),
          description="Real Madrid’s XI by most appearances this season, on a board you can "
                      "change and share."),
+    Page("builder", "season/builder.html", "/lineup/builder", "lineup", "current",
+         "Lineup builder",
+         description="Real Madrid’s XI against an opponent, picked by criteria you set and "
+                     "can change."),
     Page("player", "index.html", "/player", "players", "archive", "Player profiles",
          ("pappalardo",),
          description="Player profiles from the 2017/18 La Liga archive: each measure as a "
@@ -226,6 +263,10 @@ PAGES: dict[str, Page] = {item.key: item for item in (
          ("pappalardo",),
          description="Who could fill a position in Real Madrid’s squad, from the 2017/18 La "
                      "Liga archive."),
+    Page("search", "season/search.html", "/search", None, "current", "Search",
+         description="Search the clubs, players and competitions this site reads."),
+    Page("following", "season/following.html", "/following", None, "current", "Following",
+         description="The clubs, players and matches you follow, kept on this device."),
     Page("about", "about.html", "/about", None, None, "About the numbers",
          description="How every number on this site is gathered, and where it comes from."),
 )}
@@ -603,31 +644,71 @@ def _absolute(request: Any, address: str | None) -> str | None:
 MISSING = Page("missing", "missing.html", "", None, None, "Page not found")
 """The page a request for an address the app does not serve is answered with (status 404)."""
 
+ENTITY_MISSING: dict[str, tuple[str, str]] = {
+    "club": ("Club not found", "We can’t find this club in the sources this site reads."),
+    "player": ("Player not found", "We can’t find this player in the sources this site reads."),
+    "match": ("Match not found", "We can’t find this match in the sources this site reads."),
+    "competition": ("Competition not found",
+                    "We can’t find this competition in the sources this site reads."),
+    "not_covered": ("Competition not covered",
+                    "This competition isn’t in the sources this site reads."),
+}
+"""The designed 404's entity variants (PR 5.2): kind -> (heading, sentence). The season pages
+raise them (``season.http.Missing``); an address under an entity namespace that no route
+answers gets its namespace's variant (``ENTITY_NAMESPACES``)."""
+
+ENTITY_NAMESPACES: dict[str, str] = {"/matches/": "match", "/teams/": "club",
+                                     "/players/": "player", "/competitions/": "competition"}
+"""An entity page's namespace -> the 404 variant of an address under it."""
+
+_ENTITY_WAYS: dict[str, tuple[str, str]] = {
+    "club": ("Search clubs and players", "/search?type=club"),
+    "player": ("Search clubs and players", "/search?type=player"),
+    "competition": ("Go to Leagues", "/competitions"),
+    "not_covered": ("Go to Leagues", "/competitions"),
+}
+"""The first way on from an entity 404, where the app serves its page (a match's is the
+navigation's first, Matches)."""
 
 
-def not_found(request: Any, *, today: date | None = None) -> str:
+def not_found(request: Any, *, today: date | None = None, entity: str | None = None) -> str:
     """The designed page for an address the serving app does not answer: one heading, one
     sentence and the ways on, with the site's header and footer. An archive page asked of an
-    app that serves no archive (the hosted one) says where the archive runs."""
+    app that serves no archive (the hosted one) says where the archive runs. ``entity`` is an
+    entity page's variant (``ENTITY_MISSING``); without it, an address under an entity
+    namespace gets that namespace's."""
     routes = served_paths(request.app)
     path = str(request.url.path).rstrip("/") or "/"
     archive = path in {spec.path for spec in PAGES.values() if spec.season == "archive"}
+    if entity is None and not archive:
+        entity = next((kind for prefix, kind in ENTITY_NAMESPACES.items()
+                       if path.startswith(prefix) and len(path) > len(prefix)), None)
+    if entity is not None and entity not in ENTITY_MISSING:
+        raise ValueError(f"{entity!r} is not an entity 404; kinds are {sorted(ENTITY_MISSING)}")
     if archive:
         heading = "The 2017/18 archive isn’t on this site"
         answer = ("The 2017/18 archive runs only on a local install. This site shows the "
                   "current season.")
+    elif entity is not None:
+        heading, answer = ENTITY_MISSING[entity]
     else:
         heading = "That page isn’t here"
         answer = "The address may be mistyped, or the page has moved."
     # The ways on are the navigation's destinations the app serves, in its order: the first as
-    # the primary action.
+    # the primary action. An entity 404 leads with the way to find another, where served.
     ways = [(item.label, href) for item in NAV if (href := _link(item, routes)) is not None]
+    first = _ENTITY_WAYS.get(entity or "")
+    if first is not None and first[1].split("?")[0] in routes:
+        ways = [first, *[(label, href) for label, href in ways if href != first[1]]]
+        labels = [label for label, _ in ways]
+    else:
+        labels = [("Go to " + label) if i == 0 else label for i, (label, _) in enumerate(ways)]
     actions = "".join(
         f'<a class="ui-btn{" ui-btn-primary" if i == 0 else ""}" href="{_e(href)}">'
-        f'{_e(("Go to " + label) if i == 0 else label)}</a>'
-        for i, (label, href) in enumerate(ways))
-    markup = (WEB / MISSING.file).read_text(encoding="utf-8")
-    return render(markup, MISSING, routes, today=today,
+        f'{_e(label)}</a>'
+        for i, (label, (_, href)) in enumerate(zip(labels, ways, strict=True)))
+    markup = _template(WEB / MISSING.file)
+    return render(markup, MISSING, routes, today=today, versioned=True,
                   slots={"heading": _e(heading), "answer": _e(answer), "actions": actions})
 
 

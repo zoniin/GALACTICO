@@ -7,8 +7,10 @@ is sent to ``/player`` where the app serves it.
 
 ``make_router`` also builds the season catalogue (``season.catalog.Catalog``, ADR-0036) on the
 same OpenFootball reader and squad list as the board, with the football-data.org client it is
-handed (``None`` without a key) and the Wikipedia and Wikidata readers. No route reads it yet:
-the season pages do (PLAN phase P). The router's lifespan closes the client's connections.
+handed (``None`` without a key) and the Wikipedia and Wikidata readers, and includes the season
+router on it (``season.routes.season_router``, PLAN 3.7): the season pages' redirects, their
+views and the protected warm run (``/api/season/warm``). With the private feed mounted, no
+season reply carries a CDN lifetime. The router's lifespan closes the client's connections.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ from .season.catalog import PASSED_GATES, Catalog
 from .season.football_data import FootballData
 from .season.infobox import Infoboxes
 from .season.revisions import Revisions
+from .season.routes import season_router
 from .season.wiki_season import MadridSeason
 from .season.wikidata import Wikidata
 from .studio import ANALYST_TOOLS, Studio, next_card, opponent_goals_link
@@ -417,4 +420,6 @@ def make_router(private: ApiFootball | None = None, *,
         payload = {"source": source, **result}
         return shared_cache(response, payload) if source == "openfootball" else payload
 
+    # The season pages, their redirects and the warm run, on this router's catalogue.
+    router.include_router(season_router(router.catalog, private=private is not None))
     return router
