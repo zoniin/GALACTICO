@@ -24,6 +24,7 @@ Malformed rows are a parameter, not a separate builder: pass a string where a co
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -39,7 +40,7 @@ __all__ = [
     "parse_reply", "revision_stamp", "revision_list", "revision_contents", "snapshot",
     "infobox", "articles_reply", "pageprops_reply", "height", "birthplace",
     "entities_claims", "entities_labels", "RATE_LIMITED", "maxlag_reply", "Box",
-    "SAMPLE_BOXES", "sample_article",
+    "SAMPLE_BOXES", "SAMPLE_REGULARS", "sample_article", "sample_history",
 ]
 
 TITLE = "2026–27 Real Madrid CF season"
@@ -622,6 +623,12 @@ def _sample_boxes() -> tuple[Box, ...]:
 
 
 SAMPLE_BOXES: tuple[Box, ...] = _sample_boxes()
+SAMPLE_REGULARS = frozenset({
+    "Inaki Portero", "Dario Lateral", "Hugo Central", "Tomas Muro", "Leon Zaga", "Rui Banda",
+    "Pablo Medio", "Santi Pivote", "Nico Enlace", "Oscar Volante", "Vinicio Ala",
+    "Kai Delantero", "Carlos Punta"})
+"""The thirteen who appear in each of ``sample_article``'s played matches; the first-choice
+keeper sits out the cup tie and the second plays it, so every match has 13 appearances."""
 
 
 def sample_article() -> str:
@@ -634,14 +641,9 @@ def sample_article() -> str:
     listed = [p for p in SQUAD if p.group is not None]
     goals_by = {kai.fd_id: (3, 3, 2, 0), ala.fd_id: (1, 0, 0, 0), punta.fd_id: (1, 0, 0, 0),
                 nico.fd_id: (0, 0, 2, 0)}
-    # Thirteen players appear in each match; the first-choice keeper sits out the cup tie and
-    # the second plays it, so every match has 13 appearances.
-    regulars = {"Inaki Portero", "Dario Lateral", "Hugo Central", "Tomas Muro", "Leon Zaga",
-                "Rui Banda", "Pablo Medio", "Santi Pivote", "Nico Enlace", "Oscar Volante",
-                "Vinicio Ala", "Kai Delantero", "Carlos Punta"}
     rows = []
     for p in listed:
-        apps = (2, 1, 2, 0) if p.name in regulars else (0, 0, 0, 0)
+        apps = (2, 1, 2, 0) if p.name in SAMPLE_REGULARS else (0, 0, 0, 0)
         if p is keeper:
             apps = (2, 0, 2, 0)
         if p is second:
@@ -685,3 +687,33 @@ def sample_article() -> str:
         goals=ranked_table(scorers_rows, own_goals=(0, 1, 1, 0)),
         clean_sheets=ranked_table([(keeper, (0, 0, 1, 0)), (second, (0, 1, 0, 0))]),
         discipline=discipline, day="2026-11-24")
+
+
+def sample_history(*, first: int = 3000001) -> list[tuple[int, str, str]]:
+    """The season article's statistics table through its revisions, for the revision reader:
+    (revid, timestamp, wikitext), one revision before the season (its table all zeros) and one
+    at 23:00 UTC on the day of each of ``SAMPLE_BOXES``'s played matches (after every invented
+    kick-off), stamped with that day, whose table counts the match. Consistent with
+    ``sample_article``'s appearances: ``SAMPLE_REGULARS`` in each match, the second keeper for
+    the first in the cup tie."""
+    listed = [p for p in SQUAD if p.group is not None]
+    keeper, second = _by("Inaki Portero"), _by("Bruno Guante")
+    counts = {p.name: dict.fromkeys(COMPETITIONS, 0) for p in listed}
+    found: list[tuple[int, str, str]] = []
+
+    def snap(timestamp: str, stamp: str) -> None:
+        rows = [efs_player2(p, [(counts[p.name][c], 0) for c in COMPETITIONS])
+                for p in listed]
+        found.append((first + len(found), timestamp, snapshot(rows, stamp)))
+
+    snap("2026-08-10T10:00:00Z", "2026-05-30")
+    for box in SAMPLE_BOXES:
+        if not re.search(r"^\|score[ \t]*=[ \t]*\S", box.text, re.M):
+            continue  # not played yet: the box's score is empty
+        appeared = set(SAMPLE_REGULARS)
+        if box.competition == "Copa del Rey":
+            appeared = (appeared - {keeper.name}) | {second.name}
+        for name in appeared:
+            counts[name][box.competition] += 1
+        snap(f"{box.day}T23:00:00Z", box.day)
+    return found

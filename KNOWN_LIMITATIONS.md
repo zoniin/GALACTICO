@@ -552,10 +552,9 @@ to the server's sentence in a comparison. For the
   and place of birth missing.
 - Wikipedia's API may turn this site's requests away; per-match appearances then wait for the
   next successful read. From the probe's environment `api.php` refused 21 of 29 requests and
-  `index.php?action=raw` 13 of 77 (D4-B). The revision list has no second route, and a refusal on
-  any of its pages loses the pages read before it, so the next read starts again from the
-  season's first day; keeping the pages read and resuming is carried to the Real Madrid page's
-  wave.
+  `index.php?action=raw` 13 of 77 (D4-B). The revision list has no second route. A refusal on
+  one of its pages keeps the pages read before it, and the next read goes on from where the last
+  one stopped (wave P2); the list reaches back only a week before the season's first kick-off.
 - A player's infobox is read under either spelling of each parameter (`nationalteam1` or
   `national_team1`, `club-update` or `club_update`), and an update stamp written as a signature
   ("22:03, 21 November 2026 (UTC)") is read as its UTC day. A stamp in any other form is no date

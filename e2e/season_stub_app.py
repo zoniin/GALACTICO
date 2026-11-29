@@ -6,9 +6,11 @@ invented data, so a browser test sees the server-rendered season pages without t
 - football-data.org is ``tests/season_v4.py``'s ``sample_world`` behind ``httpx.MockTransport``
   (``FootballData("test-only", ...)``), with a budget no test exhausts;
 - OpenFootball's and OpenLigaDB's season reads are rows built from the same world;
-- Wikipedia and Wikidata (the season article, the infoboxes, Wikidata's claims) are
-  ``tests/season_wiki.py``'s builders behind one ``MockTransport``; the Lineup page's squad
-  list is the same article's;
+- Wikipedia and Wikidata (the season article, its revisions, the infoboxes, Wikidata's
+  claims) are ``tests/season_wiki.py``'s builders behind one ``MockTransport``; the revision
+  history (``sample_history``) counts the article's five played matches one revision each, so
+  "Appeared for Real Madrid" and "Who appeared in each match" read on invented data; the
+  Lineup page's squad list is the same article's;
 - the catalogue's and the client's wall clock stands at Friday 27 November 2026, 18:00 UTC
   (19:00 in Madrid), the sample world's today: a La Liga match in play, a Champions League
   match paused, Real Madrid at home to Norte the next evening;
@@ -71,6 +73,7 @@ from galactico.match_centre.season.competitions import BY_SLUG  # noqa: E402
 from galactico.match_centre.season.football_data import FootballData  # noqa: E402
 from galactico.match_centre.season.infobox import Infoboxes  # noqa: E402
 from galactico.match_centre.season.keys import MADRID_KEY  # noqa: E402
+from galactico.match_centre.season.revisions import Revisions  # noqa: E402
 from galactico.match_centre.season.routes import links_of  # noqa: E402
 from galactico.match_centre.season.wiki_season import MadridSeason  # noqa: E402
 from galactico.match_centre.season.wikidata import Wikidata  # noqa: E402
@@ -214,6 +217,17 @@ def mediawiki(request: httpx.Request) -> httpx.Response:
         titles = params["titles"].split("|")
         return httpx.Response(200, json=wiki.pageprops_reply({
             t: f"Q8{_fd(t) % 100000:05}" if _fd(t) else None for t in titles}))
+    # The revision reader's two queries (revisions.py): the list, then the revisions' content
+    # by id. Each ``rvprop`` is matched exactly: the article's own stamp query is
+    # ``timestamp|ids`` and the infoboxes' ``content``.
+    if params.get("rvprop") == "ids|timestamp":
+        floor = params.get("rvend") or ""
+        return httpx.Response(200, json=wiki.revision_list(
+            [(r, t) for r, t, _ in HISTORY if t >= floor]))
+    if params.get("rvprop") == "ids|timestamp|content":
+        wanted = {int(x) for x in params["revids"].split("|")}
+        return httpx.Response(200, json=wiki.revision_contents(
+            [r for r in HISTORY if r[0] in wanted]))
     if params.get("rvprop") in ("timestamp|ids", "ids"):
         return httpx.Response(200, json=wiki.revision_stamp(1000020, "2026-11-25T22:52:44Z"))
     if params.get("rvprop") == "content":
@@ -222,6 +236,8 @@ def mediawiki(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404)
 
 
+HISTORY = wiki.sample_history()
+"""The season article's statistics table through its revisions (invented)."""
 WIKI = httpx.MockTransport(mediawiki)
 ROSTER = parse_roster(wiki.squad_html())
 
@@ -245,11 +261,13 @@ Studio.activity = stub_activity  # type: ignore[method-assign]
 
 def stub_catalog(public: OpenFootball, studio: Studio, football: FootballData | None) -> Catalog:
     """The app's catalogue as ``routes.season_catalog`` builds it, on the stub's readers and
-    clock. No revision reader: the stub's Madrid season has no appearances by match."""
+    clock, with the revision reader on the invented history (P2 root step: P2-A R2, P2-B R2)."""
     return Catalog(football=football, openfootball=public, studio=studio,
                    madrid=MadridSeason(transport=WIKI, clock=clock),
                    wikidata=Wikidata(transport=WIKI, clock=clock),
-                   infoboxes=Infoboxes(transport=WIKI), gates=PASSED_GATES, clock=clock)
+                   infoboxes=Infoboxes(transport=WIKI),
+                   revisions=Revisions(transport=WIKI, clock=clock), gates=PASSED_GATES,
+                   clock=clock)
 
 
 centre_routes.season_catalog = stub_catalog

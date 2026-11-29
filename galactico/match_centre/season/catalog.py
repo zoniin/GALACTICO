@@ -239,6 +239,9 @@ class _Trace:
     missing: list[str] = field(default_factory=list)
     coverage: list[Coverage] = field(default_factory=list)
     partial: bool = False
+    unheld: set[tuple[str, int]] = field(default_factory=set)
+    """FD seasons (slug, year) asked for only where held, and not held: an answered season
+    with no rows is not among them."""
 
     def read(self, refs: Iterable[SourceRef]) -> None:
         for ref in refs:
@@ -665,6 +668,7 @@ class Catalog:
                     rows = await self._overlay(trace, rows)
                 return sorted(rows, key=_schedule_order)
             if not cold:
+                trace.unheld.add((slug, year))
                 return []
         if slug in adapters.FREE:
             free = await self._free(trace, (slug,), year)
@@ -735,8 +739,13 @@ class Catalog:
         raise NotListed()
 
     async def _by_fd_id(self, trace: _Trace, fd_id: int, day: date | None) -> Match | None:
-        """The FD match ``fd_id``: in its day's resource (one request), else in a season
-        resource held."""
+        """The FD match ``fd_id``: on a day before today, finished in a season resource held
+        (no request: a finished result is final, P2-B R3); else in its day's resource (one
+        request); else in a season resource held."""
+        if day is not None and day < trace.today:
+            held = await self._held_fd_match(trace, fd_id, finished=True)
+            if held is not None:
+                return held
         if day is not None:
             rows = await self._fd(trace, lambda fd: fd.day(day))
             if rows is not None:
@@ -747,12 +756,20 @@ class Catalog:
                          and self._listed(BY_SLUG[m.competition])]
                 if found:
                     return found[0]
+        return await self._held_fd_match(trace, fd_id)
+
+    async def _held_fd_match(self, trace: _Trace, fd_id: int, *,
+                             finished: bool = False) -> Match | None:
+        """The FD match ``fd_id`` in a current season resource held (no request); with
+        ``finished``, only once it is finished there."""
         for config in self._fd_configs():
             year = season_year(config, trace.today)
             held = await self._peek(lambda fd, c=config, y=year: fd.season_matches(
                 c.fd_code, y, version=self.version(c.slug)))
             for match in held or ():
                 if match.fd_id == fd_id:
+                    if finished and match.status != "FINISHED":
+                        return None
                     self._credit_fd(trace, match)
                     return match
         return None
@@ -1320,13 +1337,17 @@ class Catalog:
                                      if self._fd_covers(config) else [])
                 for year in years:
                     found = await self._season(trace, slug, year, cold=False)
-                    if not found and self._fd_covers(config) and cold > 0:
+                    if (slug, year) in trace.unheld and cold > 0:
                         cold -= 1
+                        trace.unheld.discard((slug, year))
                         try:
                             found = await self._season(trace, slug, year)
                         except Deferred:
+                            trace.unheld.add((slug, year))
                             found = []
-                    if not found and self._fd_covers(config):
+                    # Partial only where a season is not held (P2-A R4): one the source
+                    # answered with no rows is read, and has no meeting to add.
+                    if (slug, year) in trace.unheld:
                         trace.partial = True
                     rows += found
                 if slug in adapters.FREE and config.kind == "league":

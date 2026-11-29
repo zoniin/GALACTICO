@@ -185,12 +185,28 @@ SEASON_REPLIES: dict[str, tuple[str, dict[str, str]]] = {
     "/api/season/day/live": ("/api/season/day/live?day=2026-11-27", {}),
     # Leagues and Competition (PLAN P1-B, ADR-0037).
     "/api/season/competitions": ("/api/season/competitions", {}),
+    # Match (PLAN P2-A, ADR-0037): the invented world's Real Madrid v A FC, which the keyless
+    # app with nothing held answers with the designed 404 (``ENTITY_REPLIES``).
+    "/api/season/matches/{key}": (
+        "/api/season/matches/100001-real-madrid-v-a-fc-2026-08-22?tab=h2h", {}),
+    "/api/season/matches/{key}/panel": (
+        "/api/season/matches/100001-real-madrid-v-a-fc-2026-08-22/panel?tab=table", {}),
+    "/api/season/matches/{key}/live": (
+        "/api/season/matches/100001-real-madrid-v-a-fc-2026-08-22/live?part=head&seen=1-0", {}),
     "/api/season/competitions/{slug}": ("/api/season/competitions/la-liga?tab=goals", {}),
     "/api/season/competitions/{slug}/panel": (
         "/api/season/competitions/la-liga/panel?tab=matches", {}),
+    # Team and the Real Madrid page (PLAN P2-B, ADR-0037).
+    "/api/season/teams/{key}": ("/api/season/teams/86-real-madrid?tab=squad", {}),
+    "/api/season/teams/{key}/panel": ("/api/season/teams/86-real-madrid/panel?tab=season", {}),
 }
 """Each ``/api/season/*`` GET route -> (an address of it, the headers it needs). A wave that
 adds a season API adds its route here, or the test below fails and says which."""
+ENTITY_REPLIES = frozenset({"/api/season/matches/{key}", "/api/season/matches/{key}/panel",
+                            "/api/season/matches/{key}/live"})
+"""An entity's routes: the keyless app with nothing held (an empty season) lists no such
+entity, and answers its designed 404 (``{"detail": ...}``, ``noindex``), whose keys are
+guarded too (re-pinned in wave P2, PLAN P2-A, ADR-0037)."""
 
 
 def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
@@ -254,7 +270,9 @@ def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
             for path in found:
                 address, headers = SEASON_REPLIES[path]
                 reply = client.get(address, headers=headers)
-                assert reply.status_code == 200, (path, reply.status_code)
+                keyless = app is not keyed
+                assert reply.status_code == (404 if keyless and path in ENTITY_REPLIES
+                                             else 200), (path, reply.status_code)
                 assert reply.headers["x-robots-tag"] == "noindex", path
                 if reply.headers["content-type"].startswith("application/json"):
                     assert banned_key_paths(reply.json(), parts=BANNED_KEY_PARTS) == [], path

@@ -711,7 +711,10 @@ def test_assists_among_scorers_drops_the_null_rows_and_says_why(rich):
 
 def test_clubs_are_a_to_z_with_ground_and_coach(rich):
     text = page(rich, "/competitions/la-liga?tab=clubs")
-    names = re.findall(r'<h3 class="cp-club-name"><span class="ui-club-name">([^<]+)<', text)
+    # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): the Team page is served, so each club's
+    # name is a link to it.
+    names = re.findall(r'<h3 class="cp-club-name"><(?:a|span) class="ui-club-name"'
+                       r'(?: href="/teams/[^"]+")?>([^<]+)<', text)
     assert names == sorted(names, key=lambda n: n.casefold()) and len(names) == 20
     assert "<dt>Ground</dt><dd>Estadio Invento</dd>" in text
     assert "<dt>Coach</dt><dd>Mateo Banquillo</dd>" in text

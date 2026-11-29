@@ -587,9 +587,12 @@ def test_links_only_to_pages_the_app_serves(monkeypatch, invented):
         warm(client)
         page = main_of(client.get("/", headers=BROWSER).text)
         served = site_nav.served_paths(client.app)
-    assert "/matches/" not in page, "the match page is served from wave P2-A"
+    # Re-pinned in wave P2 (PLAN P2-A, ADR-0037): the match page is served, so each row opens
+    # its match; every match link is the address of a match the day lists.
     for href in re.findall(r'href="(/[^"#?]*)', page):
-        assert href in served or href.startswith(("/competitions/", "/teams/")), href
+        assert href in served or href.startswith(("/competitions/", "/teams/",
+                                                  "/matches/")), href
+    assert re.search(r'class="ui-match-row-link" href="/matches/\d+-[a-z0-9-]+"', page)
 
 
 # ------------------------------------------------------------------ MH-10: following

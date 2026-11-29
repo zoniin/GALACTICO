@@ -509,6 +509,17 @@ def test_the_head_to_head_reads_one_season_cold_and_says_it_is_partial():
     assert poisoned.value.meetings == 1, "R9: a meeting on the day itself is not before it"
 
 
+def test_a_past_season_the_source_answers_empty_is_read_not_partial():
+    # P2 root step (P2-A R4): partial means a season is not held; one the source answered with
+    # no rows (the invented world has no 2023 to 2025 La Liga) has no meeting to add.
+    s = build()
+    run(s.catalog.season_matches("la-liga"))
+    views = [run(s.catalog.h2h(MADRID_KEY, "90002-norte", NOW)) for _ in range(4)]
+    assert [v.freshness.partial for v in views] == [True, True, False, False]
+    ledger = RequestLedger(s)
+    assert ledger.spend(lambda: s.catalog.h2h(MADRID_KEY, "90002-norte", NOW)) == 0
+
+
 def test_a_view_over_its_budget_is_served_partial_not_failed():
     s = build()
     with RequestBudget(1):
@@ -567,6 +578,20 @@ def test_a_matchs_madrid_fill_takes_only_what_football_data_does_not_state():
         100001, "Iván Silbato (Spain)", "Estadio Invento", 70123)
     assert m.report_url == "https://league.example.invalid/match/100001"
     assert [r.provider for r in m.sources] == ["football_data_org", "wikipedia"]
+
+
+def test_a_past_finished_match_in_a_season_held_is_read_without_its_day():
+    # P2 root step (P2-B R3): a finished result is final, so a match of a day before today
+    # held finished in its season is read with no request; another is read from its day.
+    s = build()
+    run(s.catalog.season_matches("la-liga"))
+    ledger = RequestLedger(s)
+    past = "100001-real-madrid-v-a-fc-2026-08-22"
+    assert ledger.spend(lambda: s.catalog.match(past)) == 0
+    assert run(s.catalog.match(past)).value.status == "FINISHED"
+    today = next(m for m in run(s.catalog.season_matches("la-liga")).value
+                 if m.status == "IN_PLAY")
+    assert ledger.spend(lambda: s.catalog.match(today.key)) == 1, "today's is read from its day"
 
 
 def test_a_legacy_board_id_resolves_to_the_football_data_match():

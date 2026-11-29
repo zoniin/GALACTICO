@@ -37,11 +37,14 @@ plus his count before the season's first match, equal his season count in the ar
 a source conflict (``conflicts``): neither source is taken over the other.
 
 **What is read.** One revision list (``rvlimit=50`` a page, newest first, back to the season's
-start; later refreshes ask only for revisions newer than those listed), then the content of the
-revisions the pairing needs (``plan``: the last revision before the season's first kick-off,
-and for each match the last revision before the next one's), at most 50 a request. Content is
-kept by revision id for the life of the process: a revision never changes. Only the derived
-rows are kept.
+start, or to ``SINCE_MARGIN`` before the season's first kick-off where that is later: the
+pairing needs only the last revision before it; later refreshes ask only for revisions newer
+than those listed), then the content of the revisions the pairing needs (``plan``: the last
+revision before the season's first kick-off, and for each match the last revision before the
+next one's), at most 50 a request. Content is kept by revision id for the life of the process:
+a revision never changes. Only the derived rows are kept. Where the API turns a page of the list
+away (D4-B R7: a 429 is common), the pages read so far are kept, and the next try goes on from
+the last page's ``rvcontinue`` rather than from the season's first day.
 
 Non-claim: an appearance is a change in a community-entered count, not an observation of the
 match; nothing here says who started, for how long, or why. Orders: matches by kick-off;
@@ -52,7 +55,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -64,11 +67,15 @@ from .model import Appearance, AppearanceState, Match, Named, PersonRef, SeasonL
 from .wiki_season import PROVIDER, efs_rows, gather_limited, person_key, stamps
 
 __all__ = [
-    "MIN_APPEARED", "MAX_APPEARED", "PENDING", "Fixture", "RevisionStub", "Snap", "Span",
-    "MatchCheck", "Unattributed", "Mismatch", "Conflict", "Grid", "fixture", "listing",
-    "snapshot_of", "plan", "pair", "attribute", "reconcile", "conflicts", "Revisions",
+    "MIN_APPEARED", "MAX_APPEARED", "PENDING", "SINCE_MARGIN", "Fixture", "RevisionStub",
+    "Snap", "Span", "MatchCheck", "Unattributed", "Mismatch", "Conflict", "Grid", "fixture",
+    "listing", "snapshot_of", "plan", "pair", "attribute", "reconcile", "conflicts", "Revisions",
 ]
 
+SINCE_MARGIN = timedelta(days=7)
+"""How far before the season's first kick-off the revision list is read (D4-B R7): far enough
+to hold the last revision before it, which ``plan`` reads; a revision earlier still is never
+read."""
 MIN_APPEARED, MAX_APPEARED = 11, 16
 """A match's changes of exactly 1: eleven starters, and at most five substitutes."""
 PENDING = "Wikipedia’s tables haven’t been updated for this match yet."
@@ -481,6 +488,8 @@ class Revisions:
         self._clock = clock
         self.cache = FeedCache(8)
         self._known: dict[str, list[RevisionStub]] = {}
+        self._pending: dict[str, tuple[str, list[RevisionStub], str | None]] = {}
+        """A list read in part: (its ``rvend``, the pages read, the next ``rvcontinue``)."""
         self._snaps: dict[int, Snap] = {}
         self.content_requests = 0
 
@@ -497,6 +506,10 @@ class Revisions:
             end = known[0].timestamp if known else since
             found: list[RevisionStub] = []
             more: str | None = None
+            held = self._pending.get(title)
+            if held is not None and held[0] == end:
+                # The pages an earlier try read before the API turned it away: go on from there.
+                found, more = list(held[1]), held[2]
             async with self._client() as client:
                 for _ in range(self.MAX_PAGES):
                     params = {"action": "query", "prop": "revisions", "titles": title,
@@ -504,12 +517,19 @@ class Revisions:
                               "format": "json", "formatversion": "2", "maxlag": MAXLAG}
                     if more:
                         params["rvcontinue"] = more
-                    response = await client.get(API, params=params)
-                    response.raise_for_status()
-                    page, more = listing(response.json())
+                    try:
+                        response = await client.get(API, params=params)
+                        response.raise_for_status()
+                        page, following = listing(response.json())
+                    except (httpx.HTTPError, ValueError, FeedError):
+                        if found:
+                            self._pending[title] = (end, found, more)
+                        raise
                     found += page
+                    more = following
                     if more is None:
                         break
+            self._pending.pop(title, None)
             merged = {s.revid: s for s in known + found}
             ordered = sorted(merged.values(), key=lambda s: (s.timestamp, s.revid), reverse=True)
             self._known[title] = ordered
@@ -566,12 +586,17 @@ class Revisions:
                    upcoming: str | None = None, since: str,
                    refs: Mapping[str, PersonRef] | None = None) -> tuple[Grid, list[Span]]:
         """Madrid's finished ``matches`` (any order) paired and read: the grid and the spans.
-        ``since`` bounds the revision list (the season's first day); ``upcoming`` is the
+        ``since`` bounds the revision list (the season's first day; ``SINCE_MARGIN`` before
+        the first kick-off where that is later); ``upcoming`` is the
         next match's kick-off, so the last finished match's snapshot is the newest revision
         before it."""
         fixtures = [fixture(m) for m in sorted(
             (m for m in matches if m.status == "FINISHED"),
             key=lambda m: (m.kickoff_utc or m.key[-10:] + "T99", m.key))]
+        if fixtures:
+            first = datetime.fromisoformat(_start(fixtures[0]).replace("Z", "+00:00"))
+            since = max(since, (first - SINCE_MARGIN).astimezone(UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"))
         stubs = await self.stubs(title, since)
         wanted_ids = set(plan(stubs, fixtures, upcoming))
         snaps = await self.snapshots(title, [s for s in reversed(stubs)

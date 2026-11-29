@@ -669,6 +669,32 @@
     min-width: 0;
   }
 
+  /* A club's result letter in the status column (markup.match_row(outcome_for=)): promoted
+     from the Team page in the P2 root step (P2-B R6). */
+  .ui-outcome {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: 6px;
+    border-radius: 6px;
+    background: var(--surface-3);
+    color: var(--text);
+    font: var(--weight-bold) var(--text-xs) / 1 var(--font-sans);
+    flex: none;
+  }
+
+  .ui-outcome[data-outcome="W"] {
+    background: var(--live-soft);
+    color: var(--live);
+  }
+
+  .ui-outcome[data-outcome="L"] {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
   .ui-match-row-team[data-side="home"] {
     grid-row: 1;
   }

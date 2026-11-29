@@ -120,11 +120,14 @@ test('every served page is reached from / and each destination lists its pages',
     for (const href of hrefs) if (SHELL_PAGES.includes(href) && !seen.has(href)) queue.push(href);
   }
   expect([...seen].sort()).toEqual([...SHELL_PAGES].sort());
+  // Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page (/teams/86-real-madrid) is
+  // served and sits under Players until P4's nav switch, so that destination lists three pages.
   for (const [path, pages] of [['/match', ['/match-centre', '/match']], ['/xi', ['/lineup', '/xi']],
-    ['/player', ['/match-centre/scouting', '/player']], ['/transfer', ['/squad', '/transfer']]]) {
+    ['/player', ['/match-centre/scouting', '/teams/86-real-madrid', '/player']],
+    ['/transfer', ['/squad', '/transfer']]]) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     const sub = page.locator('nav.site-subnav');
-    await expect(sub.getByRole('link')).toHaveCount(2);
+    await expect(sub.getByRole('link')).toHaveCount(pages.length);
     expect(await sub.getByRole('link').evaluateAll(links => links.map(a => a.getAttribute('href'))))
       .toEqual(pages);
     await expect(sub.locator('a[aria-current="page"]')).toHaveAttribute('href', path);

@@ -159,10 +159,15 @@ def test_a_trailing_slash_goes_to_the_address_without_it_where_a_view_answers_it
 
 
 @pytest.mark.parametrize("app", ["hosted", "local"])
-def test_no_redirect_loops_where_the_season_pages_are_not_served_yet(app, request):
+def test_no_redirect_loops_where_the_season_pages_are_not_served_yet(app, request,
+                                                                     offline_feeds):
     client = request.getfixturevalue(app)
     # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): /competitions is served, so "/competitions/"
     # is its one redirect and "/competitions/xyz" the view's designed 404 (no loop either way).
+    # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): Match's and Team's views are served
+    # too, and look their key up (Match reads its day; Team, with no key, the free feeds), so
+    # the free feeds answer an empty season (offline_feeds): "/teams/nope" is the view's
+    # designed 404 and "/teams/nope/" its one slash redirect.
     for path in ("/teams/nope", "/teams/nope/", "/competitions/xyz",
                  "/players/x/", "/matches/1-a-v-b-2026-01-01/", "/search/", "/following/"):
         reply = client.get(path, headers=BROWSER)
@@ -310,14 +315,17 @@ def with_entity_views(request):
      "We can’t find this competition in the sources this site reads."),
 ])
 def test_an_unknown_entity_gets_its_designed_404_on_both_apps(app, path, heading, sentence,
-                                                              request, with_entity_views):
+                                                              request, with_entity_views,
+                                                              offline_feeds):
     # Before its view is served, an address under an entity's namespace is the generic page:
     # nothing has looked the key up, so nothing may say the sources lack it (P0 root step;
     # Real Madrid's own address must never read "Club not found").
     before = html.unescape(request.getfixturevalue(app).get(path, headers=BROWSER).text)
-    if not path.startswith("/competitions/"):
+    if not path.startswith(("/competitions/", "/matches/", "/teams/")):
         # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Competition's view is served, so its
         # namespace answers with the view's own variant before the stand-in views are added.
+        # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): so are Match's and Team's (no key
+        # here: the free feeds, offline, list no such club, and the view answers itself).
         assert "<h1>That page isn’t here</h1>" in before and heading not in before
     client = with_entity_views(app)
     reply = client.get(path, headers=BROWSER)
@@ -335,7 +343,11 @@ def test_an_unknown_entity_gets_its_designed_404_on_both_apps(app, path, heading
     assert client.get(path).json() == {"detail": sentence}
 
 
-def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sentence():
+def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sentence(
+        offline_feeds):
+    # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): the Team view, served before the stand-ins
+    # below, answers /teams/{key} itself; with no key and the free feeds offline it finds no
+    # such club and raises the same designed 404.
     app = create_centre("Hosted")
 
     @app.get("/teams/{key}")
@@ -383,7 +395,6 @@ def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sen
 def test_the_archive_and_the_generic_404_are_unchanged(hosted):
     for path, heading in (("/nope", "That page isn’t here"),
                           ("/player", "The 2017/18 archive isn’t on this site"),
-                          ("/teams/86-real-madrid", "That page isn’t here"),
                           ("/teams/86-real-madrid/squad", "That page isn’t here")):
         reply = hosted.get(path, headers=BROWSER, follow_redirects=False)
         assert reply.status_code == 404, path
@@ -561,7 +572,9 @@ def test_each_view_reads_the_catalogue_of_the_app_that_serves_it(monkeypatch):
 
 def test_links_follow_what_the_app_serves(hosted):
     # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Competition's pages are served.
-    assert season_routes.links_of(hosted.app) == Links(competitions=True)
+    # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): and Match's and Team's.
+    assert season_routes.links_of(hosted.app) == Links(matches=True, teams=True,
+                                                       competitions=True)
     app = FastAPI()
 
     @app.get("/matches/{key}")
@@ -609,9 +622,13 @@ with TestClient(stub.app) as client:
     out["rows"] = gallery.count('class="ui-match-row"')
     out["attribution"] = "Football data provided by the Football-Data.org API" in gallery
     out["world"] = len(stub.WORLD.calls)
-    # An entity namespace is not given a skeleton: the designed 404 the hosted app ships.
-    club = client.get("/teams/90009-nowhere", headers={"accept": "text/html"})
+    # An entity namespace is not given a skeleton: an address under an entity's page is the
+    # generic 404 the hosted app ships (re-pinned in wave P2, PLAN P2-B, ADR-0037: the Team
+    # view answers /teams/{key} itself, Real Madrid's page on the invented season).
+    club = client.get("/teams/86-real-madrid/squad", headers={"accept": "text/html"})
     out["club"] = [club.status_code, "That page isn’t here</h1>" in club.text]
+    madrid = client.get("/teams/86-real-madrid", headers={"accept": "text/html"})
+    out["madrid"] = [madrid.status_code, "<h1>Real Madrid</h1>" in madrid.text]
 print(json.dumps(out))
 '''
     env = {**os.environ, "PYTHONPATH": str(ROOT), "GALACTICO_STUB_MODE": "keyed"}
@@ -626,7 +643,7 @@ print(json.dumps(out))
     assert found["guard"] == [] and found["img"] is False
     assert found["rows"] >= 9 and found["attribution"] is True
     assert found["world"] > 0, "football-data.org's invented world answered the catalogue"
-    assert found["club"] == [404, True]
+    assert found["club"] == [404, True] and found["madrid"] == [200, True]
     stub = (ROOT / "e2e" / "season_stub_app.py").read_text(encoding="utf-8")
     assert "handle_async_request = _refused" in stub, "the stub refuses the network"
     include = json.loads((ROOT / "vercel.json").read_text())["builds"][0]["config"][
@@ -647,7 +664,8 @@ def test_each_view_module_names_its_wave_and_routes_nothing_yet():
     waves = {"matches": "P1-A", "competitions": "P1-B", "match": "P2-A", "team": "P2-B",
              "player": "P3-A", "search": "P3-A", "following": "P3-B"}
     # Re-pinned in wave P1 (PLAN P1-A, P1-B, ADR-0037): a view its wave has built routes.
-    built = {"matches", "competitions"}
+    # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): Match and Team.
+    built = {"matches", "competitions", "match", "team"}
     assert tuple(waves) == GROUPS
     for group, wave in waves.items():
         module = importlib.import_module(f"galactico.match_centre.season.views.{group}")

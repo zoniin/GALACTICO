@@ -69,7 +69,7 @@ from datetime import UTC, datetime
 from ..kickoff import from_utc
 from . import crosswalk
 from .competitions import BY_SLUG
-from .derive import Form
+from .derive import Form, outcome
 from .keys import parse
 from .model import Freshness, Match, PersonRef, ScorerLine, StandingRow, Table, TeamRef
 
@@ -356,16 +356,22 @@ def _row_team(match: Match, side: str, won: str | None) -> str:
 
 
 def match_row(match: Match, *, checked: str | None = None, followed: bool = False,
-              links: Links = NO_LINKS) -> str:
+              links: Links = NO_LINKS, outcome_for: TeamRef | None = None) -> str:
     """One match as a list row (PR 4.5, 7.1): its status column, both clubs with their plates
     and goals, and its follow star. The row is one link, to the match page where the app
     serves it; the clubs' names inside it are text (a link may not hold another, and a phone
     needs one 44 px target per row). ``checked`` is the snapshot's time, shown on an in-play
     row; ``followed`` marks the row as the default follow list's (the browser applies the
-    reader's own)."""
+    reader's own). ``outcome_for`` puts that club's result letter (``derive.outcome``: W, D
+    or L, its word for a screen reader) in the status column, where the result counts (PR
+    6.5's "Results carry W/D/L chips"; a club's or a player's matches)."""
     won = _winner(match)
     has_result = _goals(match, "home") is not None and _goals(match, "away") is not None
-    body = (f'<span class="ui-match-row-when">{status(match, checked)}</span>'
+    letter = outcome(outcome_for, match) if outcome_for is not None else None
+    chip = (f'<span class="ui-outcome" data-outcome="{letter}"><span aria-hidden="true">'
+            f'{letter}</span><span class="sr-only">{_OUTCOME_WORDS[letter]}, </span></span>'
+            if letter else "")
+    body = (f'<span class="ui-match-row-when">{chip}{status(match, checked)}</span>'
             f'{_row_team(match, "home", won)}'
             f'<span class="ui-match-row-sep" aria-hidden="true">{"–" if has_result else "v"}'
             f'</span>{_row_team(match, "away", won)}')

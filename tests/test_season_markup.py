@@ -238,6 +238,19 @@ def test_a_row_shows_the_result_it_holds_and_marks_the_winner_in_words_and_weigh
     assert "ui-match-row-goals" not in ui.match_row(game("POSTPONED"))
 
 
+def test_a_row_carries_a_clubs_result_letter_only_where_asked_and_counted():
+    # P2 root step (P2-B R6): the letter is written where the row is written.
+    lost = ui.match_row(game(result=(1, 2), home=NORTE, away=MADRID), outcome_for=NORTE)
+    assert ('<span class="ui-match-row-when"><span class="ui-outcome" data-outcome="L">'
+            '<span aria-hidden="true">L</span><span class="sr-only">Lost, </span></span>'
+            in lost)
+    won = ui.match_row(game(result=(1, 2), home=NORTE, away=MADRID), outcome_for=MADRID)
+    assert 'data-outcome="W"' in won and "Won, " in won
+    assert 'data-outcome="D"' in ui.match_row(game(result=(2, 2)), outcome_for=MADRID)
+    assert "ui-outcome" not in ui.match_row(game(result=(1, 2)))
+    assert "ui-outcome" not in ui.match_row(game("TIMED"), outcome_for=MADRID)
+
+
 def test_a_row_carries_its_follow_star_and_the_default_follow_mark():
     row = ui.match_row(game(), followed=True)
     assert "data-followed" in row

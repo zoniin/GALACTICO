@@ -380,11 +380,14 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
     # from their own waves; each wave adds its paths here.
     # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Leagues (/competitions) is served on both;
     # Matches (/match-centre) is the season page (P1 root step, P0-A R4).
+    # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page (/teams/86-real-madrid)
+    # is served on both.
     assert set(pages) == ({"/match-centre", "/match-centre/leagues", "/match-centre/scouting",
-                           "/lineup", "/about", "/competitions"} if app == "hosted"
+                           "/lineup", "/about", "/competitions", "/teams/86-real-madrid"}
+                          if app == "hosted"
                           else {spec.path for spec in site_nav.PAGES.values()
                                 if spec.path and not spec.file.startswith("season/")}
-                          | {"/match-centre", "/competitions"})
+                          | {"/match-centre", "/competitions", "/teams/86-real-madrid"})
     for path in [*pages, "/"]:
         reply = client.get(path)
         assert reply.status_code == 200 and reply.headers["content-type"].startswith("text/html")
@@ -662,8 +665,10 @@ def test_the_hosted_bundle_ships_what_the_hosted_app_reads_and_no_archive_page(h
                     if spec.path in site_nav.served_paths(hosted.app)}
     # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Leagues' page, shipped by web/season/**;
     # Matches is the season page, and the old board (its old links) still ships (P0-A R4).
+    # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page, shipped by web/season/**.
     assert hosted_pages == {"season/matches.html", "leagues.html", "scouting.html",
-                            "studio.html", "about.html", "season/competitions.html"}
+                            "studio.html", "about.html", "season/competitions.html",
+                            "season/team.html"}
     board = site_nav.PAGES["board"].file
     for name in sorted(hosted_pages | {board, site_nav.MISSING.file} | set(HOSTED)):
         assert _shipped(f"web/{name}", patterns), name
