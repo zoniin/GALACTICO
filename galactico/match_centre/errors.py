@@ -7,9 +7,10 @@ an API path or a static file, or one that does not ask for HTML, keeps the JSON 
 **Entity variants** (PR 5.2). A season page that cannot find its club, player, match or
 competition raises ``season.http.Missing``, and a browser gets the page with that variant's
 heading and sentence ("We can’t find this club in the sources this site reads."); a
-competition the sources do not reach is "not covered". An address under an entity namespace
-(``/teams/…``) that no route answers gets its namespace's variant. Any other client, and every
-reply under ``/api/``, gets ``{"detail": <the sentence>}``.
+competition the sources do not reach is "not covered". An address no route answers is the
+generic page, even under an entity's namespace: only a view that looked the key up may say
+the sources do not have it. Any other client, and every reply under ``/api/``, gets
+``{"detail": <the sentence>}``.
 """
 
 from __future__ import annotations

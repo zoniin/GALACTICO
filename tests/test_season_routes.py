@@ -91,7 +91,15 @@ def get(client: TestClient, path: str, **kwargs):
 # ------------------------------------------------------------------ redirects (PL 5.3)
 
 
-@pytest.mark.parametrize("app", ["hosted", "local"])
+@pytest.fixture(scope="module")
+def every_page_served():
+    """The redirects as they stand once every season page is served (P1 to P3)."""
+    app = FastAPI()
+    app.include_router(canon.router())
+    with TestClient(app) as client:
+        yield client
+
+
 @pytest.mark.parametrize(("asked", "location"), [
     ("/matches", "/"),
     ("/matches?day=2026-11-28&comp=la-liga", "/?day=2026-11-28&comp=la-liga"),
@@ -102,13 +110,27 @@ def get(client: TestClient, path: str, **kwargs):
     ("/players", "/search?type=player"),
     ("/players?q=Kai&type=competition", "/search?q=kai&type=player"),
 ])
-def test_the_index_addresses_go_to_their_pages_for_good_with_the_query(app, asked, location,
-                                                                        request):
-    reply = get(request.getfixturevalue(app), asked)
+def test_the_index_addresses_go_to_their_pages_for_good_with_the_query(every_page_served,
+                                                                        asked, location):
+    reply = get(every_page_served, asked)
     assert reply.status_code == 308, asked
     assert reply.headers["location"] == location
     assert reply.headers["cache-control"] == "max-age=300"
     assert "private" not in str(reply.headers).lower()
+
+
+@pytest.mark.parametrize("app", ["hosted", "local"])
+def test_an_index_address_goes_only_to_a_page_the_app_serves(app, request):
+    # P0 root step: "/" is both apps' front door, so /matches goes there now; /teams and
+    # /players wait for Search (P3-A), since a redirect to a page no route answers would only
+    # lead to a 404. Re-pinned by P3-A once /search is served.
+    client = request.getfixturevalue(app)
+    moved = get(client, "/matches?day=2026-11-28")
+    assert moved.status_code == 308 and moved.headers["location"] == "/?day=2026-11-28"
+    for path in ("/teams", "/teams/", "/players", "/players?q=kai"):
+        reply = client.get(path, headers=BROWSER)
+        assert reply.status_code == 404 and not reply.history, path
+        assert "<h1>That page isn’t here</h1>" in html.unescape(reply.text), path
 
 
 def test_a_trailing_slash_goes_to_the_address_without_it_where_a_view_answers_it():
@@ -244,6 +266,35 @@ def test_no_season_route_answers_an_archive_address_on_the_full_app(local):
 # ------------------------------------------------------------------ the designed 404s (PR 5.2)
 
 
+def _views_that_find_nothing() -> APIRouter:
+    """The entity views as P1 to P3 write them, for a key no source lists."""
+    views = APIRouter()
+    for pattern, kind in (("/teams/{key}", "club"), ("/players/{key}", "player"),
+                          ("/matches/{key}", "match"), ("/competitions/{key}", "competition")):
+        def missing(key: str, _kind: str = kind):
+            raise http.Missing(_kind)
+
+        views.add_api_route(pattern, missing, methods=["GET"])
+    return views
+
+
+@pytest.fixture
+def with_entity_views(request):
+    """``app`` ("hosted" or "local") with the entity views added for one test, then removed."""
+    added = []
+
+    def add(name: str) -> TestClient:
+        client = request.getfixturevalue(name)
+        routes = client.app.router.routes
+        added.append((routes, list(routes)))
+        client.app.include_router(_views_that_find_nothing())
+        return client
+
+    yield add
+    for routes, before in added:
+        routes[:] = before
+
+
 @pytest.mark.parametrize("app", ["hosted", "local"])
 @pytest.mark.parametrize(("path", "heading", "sentence"), [
     ("/teams/90009-nowhere", "Club not found",
@@ -256,19 +307,26 @@ def test_no_season_route_answers_an_archive_address_on_the_full_app(local):
      "We can’t find this competition in the sources this site reads."),
 ])
 def test_an_unknown_entity_gets_its_designed_404_on_both_apps(app, path, heading, sentence,
-                                                              request):
-    client = request.getfixturevalue(app)
+                                                              request, with_entity_views):
+    # Before its view is served, an address under an entity's namespace is the generic page:
+    # nothing has looked the key up, so nothing may say the sources lack it (P0 root step;
+    # Real Madrid's own address must never read "Club not found").
+    before = html.unescape(request.getfixturevalue(app).get(path, headers=BROWSER).text)
+    assert "<h1>That page isn’t here</h1>" in before and heading not in before
+    client = with_entity_views(app)
     reply = client.get(path, headers=BROWSER)
     assert reply.status_code == 404 and reply.headers["content-type"].startswith("text/html")
     page = html.unescape(reply.text)
     assert f"<h1>{heading}</h1>" in page and f'<p class="page-answer">{sentence}</p>' in page
     assert "<title>Page not found · Galáctico</title>" in page
     assert page.count("ui-btn-primary") == 1 and '"detail"' not in page
-    # The hosted app's CDN keeps the designed 404 five minutes (the local app has no CDN).
-    assert reply.headers.get("cache-control") == ("max-age=60" if app == "hosted" else None)
+    # The designed 404 is kept five minutes on the CDN and a minute in a browser (a view where
+    # the private feed is mounted passes ``private`` and sends no-store, tested below).
+    assert reply.headers.get("cache-control") == "max-age=60"
+    assert reply.headers["vercel-cdn-cache-control"] == "s-maxage=300, stale-if-error=86400"
     assert scan_labels(visible_text(reply.text)) == []
-    # A client that does not ask for HTML keeps the JSON reply.
-    assert client.get(path).json() == {"detail": "Not Found"}
+    # A client that does not ask for HTML gets the sentence as JSON.
+    assert client.get(path).json() == {"detail": sentence}
 
 
 def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sentence():
@@ -319,12 +377,11 @@ def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sen
 def test_the_archive_and_the_generic_404_are_unchanged(hosted):
     for path, heading in (("/nope", "That page isn’t here"),
                           ("/player", "The 2017/18 archive isn’t on this site"),
-                          ("/teams", None)):
+                          ("/teams/86-real-madrid", "That page isn’t here"),
+                          ("/teams/86-real-madrid/squad", "That page isn’t here")):
         reply = hosted.get(path, headers=BROWSER, follow_redirects=False)
-        if heading is None:
-            assert reply.status_code == 308
-            continue
-        assert f"<h1>{heading}</h1>" in html.unescape(reply.text)
+        assert reply.status_code == 404, path
+        assert f"<h1>{heading}</h1>" in html.unescape(reply.text), path
     # The 404 page loads the shell's sheets at their versioned addresses.
     assert "/static/tokens.css?v=" in hosted.get("/nope", headers=BROWSER).text
 
@@ -364,6 +421,16 @@ def test_a_503_carries_no_lifetime_and_the_private_feed_none_on_the_cdn():
     reply = http.json({"a": 1}, "player")
     assert reply.headers["x-robots-tag"] == "noindex"
     assert reply.headers["vercel-cdn-cache-control"].startswith("s-maxage=3600")
+    # A redirect and the designed 404 are not kept either where the private feed is mounted.
+    private = FastAPI()
+    private.include_router(canon.router(private=True))
+    with TestClient(private) as client:
+        moved = get(client, "/teams?q=Kai")
+        assert moved.status_code == 308 and moved.headers["location"] == (
+            "/search?q=kai&type=club")
+        assert moved.headers["cache-control"] == "no-store"
+        assert "vercel-cdn-cache-control" not in moved.headers
+    assert http.Missing("club", private=True).headers == {"Cache-Control": "no-store"}
     page = http.html("<p>x</p>", "team")
     assert "x-robots-tag" not in page.headers
     again = http.apply(page, "degraded")
@@ -535,6 +602,9 @@ with TestClient(stub.app) as client:
     out["rows"] = gallery.count('class="ui-match-row"')
     out["attribution"] = "Football data provided by the Football-Data.org API" in gallery
     out["world"] = len(stub.WORLD.calls)
+    # An entity namespace is not given a skeleton: the designed 404 the hosted app ships.
+    club = client.get("/teams/90009-nowhere", headers={"accept": "text/html"})
+    out["club"] = [club.status_code, "That page isn’t here</h1>" in club.text]
 print(json.dumps(out))
 '''
     env = {**os.environ, "PYTHONPATH": str(ROOT), "GALACTICO_STUB_MODE": "keyed"}
@@ -549,6 +619,7 @@ print(json.dumps(out))
     assert found["guard"] == [] and found["img"] is False
     assert found["rows"] >= 9 and found["attribution"] is True
     assert found["world"] > 0, "football-data.org's invented world answered the catalogue"
+    assert found["club"] == [404, True]
     stub = (ROOT / "e2e" / "season_stub_app.py").read_text(encoding="utf-8")
     assert "handle_async_request = _refused" in stub, "the stub refuses the network"
     include = json.loads((ROOT / "vercel.json").read_text())["builds"][0]["config"][

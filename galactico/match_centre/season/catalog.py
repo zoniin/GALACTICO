@@ -83,7 +83,7 @@ from .competitions import BY_SLUG, COMPETITIONS, CompetitionConfig, season_year
 from .competitions import competition as competition_object
 from .football_data import Disabled, FootballData, NotCovered, Unknown, madrid_day
 from .infobox import Infobox, Infoboxes
-from .keys import MADRID_FD_ID, MADRID_KEY, Key, legacy, parse, slugify
+from .keys import MADRID_FD_ID, MADRID_KEY, Key, fold, legacy, parse, slugify
 from .model import (
     Appearance,
     Competition,
@@ -176,6 +176,12 @@ class NotListed(Unknown):
 
     def __init__(self) -> None:
         super().__init__(NOT_LISTED)
+
+
+def _scorer_order(line: ScorerLine) -> tuple[int, str, str]:
+    # SCORERS_ORDER: most goals first, then the player's name with accents and case set
+    # aside; the club's key only keeps two players of one name apart.
+    return (-line.goals, fold(line.person.name), line.team.key)
 
 
 def listed_line(count: int) -> str:
@@ -885,7 +891,9 @@ class Catalog:
                 trace.coverage.append(Coverage("listed", count, count, listed_line(count)))
                 if lines and lines[0].cut:
                     trace.coverage.append(Coverage("cut", count, count, cut_line(count)))
-                value = lines
+                # The source sorts by goals with ties in an order of its own; the list is
+                # served in the order it states (SCORERS_ORDER), ties kept by name.
+                value = sorted(lines, key=_scorer_order)
             elif slug in adapters.OL_SHORTCUT:
                 value = await self._ol_scorers(trace, slug)
             else:
@@ -920,13 +928,12 @@ class Catalog:
                 entry[3] += int(event.penalty)
         trace.coverage.append(Coverage("scorers", named, total,
                                        goal_rules.scorers_line(named, total)))
-        ordered = sorted(counts.items(), key=lambda item: (-item[1][2], item[0][1].casefold(),
-                                                           item[0][0]))
-        return [ScorerLine(person=PersonRef(key=person_key or slugify(name) or team_key,
-                                            name=name),
-                           team=team, competition=slug, goals=goals, assists=None,
-                           penalties=penalties, listed=len(counts), cut=False)
-                for (team_key, name), (team, person_key, goals, penalties) in ordered]
+        lines = [ScorerLine(person=PersonRef(key=person_key or slugify(name) or team_key,
+                                             name=name),
+                            team=team, competition=slug, goals=goals, assists=None,
+                            penalties=penalties, listed=len(counts), cut=False)
+                 for (team_key, name), (team, person_key, goals, penalties) in counts.items()]
+        return sorted(lines, key=_scorer_order)
 
     # ------------------------------------------------------------------ teams
 

@@ -286,7 +286,13 @@ def _request(app) -> SimpleNamespace:
 
 
 def test_an_entity_page_names_its_view_credits_its_sources_and_writes_its_canonical():
-    assert all(spec.pattern is None for spec in site_nav.PAGES.values())
+    # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season's entity pages name their route,
+    # and have no address of their own.
+    assert {spec.key: spec.pattern for spec in site_nav.PAGES.values() if spec.pattern} == {
+        "season_match": "/matches/{key}", "competition": "/competitions/{slug}",
+        "team": "/teams/{key}", "season_player": "/players/{key}"}
+    assert all(site_nav.PAGES[key].path == "" for key in ("season_match", "competition", "team",
+                                                          "season_player"))
     app = create_centre("Hosted")
     html = site_nav.page(_request(app), "table", name="La Liga",
                          sources=["football_data_org", "football_data_org"],
@@ -308,6 +314,22 @@ def test_an_entity_page_names_its_view_credits_its_sources_and_writes_its_canoni
         site_nav.page(_request(app), "table", sources=["statsbomb"])
     full = site_nav.page(_request(app), "table", canonical="https://example.test/x")
     assert '<link rel="canonical" href="https://example.test/x">' in full
+    # The football-data.org attribution follows the reply's sources into the footer (P0 root
+    # step, P0-A R2).
+    assert footer.count(site_nav.FD_ATTRIBUTION) == 1
+    assert site_nav.FD_ATTRIBUTION not in plain
+
+
+def test_an_entity_page_takes_its_destination_from_the_view_where_it_depends_on_the_entity():
+    # P0 root step (P0-A R3, PR 3.3): a Real Madrid player is under Players, another club's
+    # player under Table; the view names the destination, and an unknown one is refused.
+    app = create_centre("Hosted")
+    own = site_nav.page(_request(app), "season_player", name="Kai Delantero")
+    other = site_nav.page(_request(app), "season_player", name="Ciro Arco", nav="table")
+    assert "<title>Kai Delantero · Players · Galáctico</title>" in own
+    assert "<title>Ciro Arco · Table · Galáctico</title>" in other
+    with pytest.raises(ValueError, match="unknown destination"):
+        site_nav.page(_request(app), "season_player", nav="fixtures")
 
 
 def test_the_shared_head_without_versions_is_the_plain_one():

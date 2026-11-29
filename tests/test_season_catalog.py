@@ -689,6 +689,15 @@ def test_scorers_without_a_key_are_counted_from_openligadbs_finished_matches():
     assert [c.line for c in keyed.coverage] == [cat.listed_line(4)]
 
 
+def test_football_data_orgs_scorers_are_served_in_the_order_the_catalogue_states():
+    # The source sorts by goals and breaks ties its own way (the synthetic reply lists Kai
+    # before Ciro, and Vinicio before Carlos); the catalogue serves SCORERS_ORDER.
+    view = run(build().catalog.scorers("la-liga"))
+    assert cat.SCORERS_ORDER == "By goals, then name."
+    assert [(x.person.name, x.goals) for x in view.value] == [
+        ("Ciro Arco", 3), ("Kai Delantero", 3), ("Carlos Punta", 1), ("Vinicio Ala", 1)]
+
+
 def test_the_search_makes_no_request_and_says_when_it_is_partial():
     s = build()
     cold = run(s.catalog.search_entries())

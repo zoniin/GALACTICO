@@ -24,11 +24,13 @@ Never shipped: it lives under ``e2e/``, imports the test builders and is not in 
 
 - ``/__stub/health``: 200 once the app is up (Playwright's ``webServer.url``);
 - ``/__skeleton/<page key>``: each season page's template (``site_nav.PAGES``, ``season/…``)
-  through the shell with its slots empty; ``/__skeleton/`` lists them. The same template is
-  also served at the page's own address (``/competitions``, ``/teams/{key}``, …) until a view
-  answers it, so a spec can load a skeleton where the page will be;
-- ``/__gallery``: every shared component of ``season.markup`` drawn from the stub's catalogue,
-  in light and dark (the review page for the component sheet).
+  through the shell with its slots empty; ``/__skeleton/`` lists them. An index page's
+  template is also served at its own address (``/competitions``, ``/search``, …) until a view
+  answers it; an entity namespace (``/teams/{key}``) is not, so an address there gets the
+  designed 404 the hosted app ships until its view is written;
+- ``/__gallery``: every shared component of ``season.markup`` drawn from the stub's catalogue
+  and framed as the pages frame them (cards, the rail, the hero), in light and dark (the review
+  page for the component sheet).
 
 Run it with ``python e2e/season_stub_app.py`` (port ``GALACTICO_STUB_PORT``, default 8112) or
 ``python -m uvicorn e2e.season_stub_app:app --port <port>`` from the repository root.
@@ -38,6 +40,7 @@ from __future__ import annotations
 
 import os
 import sys
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -67,7 +70,7 @@ from galactico.match_centre.season.catalog import PASSED_GATES, Catalog  # noqa:
 from galactico.match_centre.season.competitions import BY_SLUG  # noqa: E402
 from galactico.match_centre.season.football_data import FootballData  # noqa: E402
 from galactico.match_centre.season.infobox import Infoboxes  # noqa: E402
-from galactico.match_centre.season.keys import MADRID_KEY, fold  # noqa: E402
+from galactico.match_centre.season.keys import MADRID_KEY  # noqa: E402
 from galactico.match_centre.season.routes import links_of  # noqa: E402
 from galactico.match_centre.season.wiki_season import MadridSeason  # noqa: E402
 from galactico.match_centre.season.wikidata import Wikidata  # noqa: E402
@@ -304,13 +307,14 @@ def _stub_routes(app: FastAPI) -> None:
     async def gallery(request: Request) -> HTMLResponse:
         return HTMLResponse(await _gallery(request))
 
-    # Each skeleton at its page's own address, until a view answers it (a view's route was
-    # registered first, so it wins once it exists).
-    served = {key: spec for key, spec in SKELETONS.items() if spec.path or spec.pattern}
+    # Each index page's skeleton at its own address, until a view answers it (a view's route
+    # was registered first, so it wins once it exists). An entity namespace (``/teams/{key}``)
+    # is never given a skeleton: an address there gets the designed 404 the hosted app ships,
+    # until the view that answers it is written.
+    served = {key: spec for key, spec in SKELETONS.items() if spec.path}
     for key, spec in served.items():
-        address = spec.pattern or spec.path
-        sample = address.replace("{key}", "1-a").replace("{slug}", "la-liga")
-        if any(route.matches({"type": "http", "method": "GET", "path": sample,
+        address = spec.path
+        if any(route.matches({"type": "http", "method": "GET", "path": address,
                               "root_path": "", "query_string": b"", "headers": []})[0].name
                == "FULL" for route in app.routes):
             continue
@@ -332,16 +336,28 @@ _GALLERY_PAGE = """<!doctype html>
 <meta name="robots" content="noindex">
 <!--shell:head-->
 {sheets}
+<style>
+/* The gallery's own layout (never shipped): rows of samples, spaced by the tokens. */
+.season-gallery-row {{ display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-3); }}
+.season-gallery-stack {{ display: grid; gap: var(--space-3); }}
+.season-gallery-stack > * {{ margin: 0; }}
+</style>
 </head>
 <body>
 <!--shell:header-->
-<main id="main" class="page-main season-gallery">
-<header class="page-header">
+<main id="main" class="page-main season-page season-gallery">
+<header class="page-header season-header">
+<p class="page-scope">Every competition this site reads · Friday 27 November 2026</p>
 <h1>Components</h1>
 <p class="page-answer">The season pages’ shared components, drawn by the server from the stub’s
-invented season on Friday 27 November 2026.</p>
+invented season, as the pages will compose them.</p>
 </header>
-{sections}
+<div class="season-layout season-layout-rail">
+<div class="season-primary">{primary}</div>
+<aside class="season-rail" aria-label="Beside the page">{rail}</aside>
+</div>
+{freshness}
 </main>
 <!--shell:footer-->
 {scripts}
@@ -350,10 +366,30 @@ invented season on Friday 27 November 2026.</p>
 """
 
 
-def _section(title: str, body: str) -> str:
+def _section(title: str, body: str, *, more: str = "") -> str:
     slug = ui.e(title.lower().replace(" ", "-"))
-    return (f'<section class="page-section" aria-labelledby="g-{slug}">'
-            f'<h2 id="g-{slug}">{ui.e(title)}</h2>{body}</section>')
+    return (f'<section class="season-section" aria-labelledby="g-{slug}">'
+            f'<div class="season-section-head"><h2 id="g-{slug}">{ui.e(title)}</h2>{more}</div>'
+            f"{body}</section>")
+
+
+def _card(title: str | None, body: str, *, meta: str = "", link: tuple[str, str] | None = None,
+          foot: str = "") -> str:
+    """A ``season-card`` as the pages frame a list: its head (title, a count, a way on), its
+    rows to its edges, its foot."""
+    head = ""
+    if title is not None:
+        way = (f'<a href="{ui.e(link[0])}">{ui.e(link[1])}</a>' if link else "")
+        # The count sits with the title (the head's two ends are the title and the way on).
+        count = f' <span class="season-card-meta">{ui.e(meta)}</span>' if meta else ""
+        head = (f'<div class="season-card-head"><h3>{ui.e(title)}{count}</h3>'
+                f"{way}</div>")
+    tail = f'<div class="season-card-foot">{foot}</div>' if foot else ""
+    return f'<section class="season-card">{head}{body}{tail}</section>'
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word if n == 1 else word + 'es' if word.endswith('ch') else word + 's'}"
 
 
 async def _gallery(request: Request) -> str:
@@ -364,11 +400,12 @@ async def _gallery(request: Request) -> str:
     for match in day.value:
         groups.setdefault(match.competition, []).append(match)
     checked = day.freshness.checked
+    table_link = ("/match-centre/leagues", "Table")
     rows = "".join(
-        f'<section class="season-card"><div class="season-card-head"><h3>'
-        f'{ui.e(BY_SLUG[slug].name)}</h3></div>'
-        + ui.match_list(listed, checked=checked, followed=(MADRID_KEY,), links=links)
-        + "</section>"
+        _card(BY_SLUG[slug].name,
+              ui.match_list(listed, checked=checked, followed=(MADRID_KEY,), links=links,
+                            label=f"{BY_SLUG[slug].name} matches"),
+              meta=_count(len(listed), "match"), link=table_link)
         for slug, listed in groups.items())
     live = [m for m in day.value if m.status in ("IN_PLAY", "PAUSED")]
     cards = ('<ul class="ui-match-strip ui-strip">'
@@ -382,68 +419,92 @@ async def _gallery(request: Request) -> str:
         every.setdefault(match.status, match)
     shown = [every[s] for s in ("TIMED", "SCHEDULED", "IN_PLAY", "PAUSED", "FINISHED",
                                 "POSTPONED", "SUSPENDED", "CANCELLED", "AWARDED") if s in every]
-    statuses = ('<section class="season-card">'
-                + ui.match_list(shown, checked=checked, followed=(MADRID_KEY,), links=links)
-                + "</section>")
-    headers = "".join(f"<p>{ui.status(m, checked, header=True)}</p>"
-                      for m in [every[s] for s in ("TIMED", "IN_PLAY", "FINISHED",
-                                                   "POSTPONED") if s in every])
+    statuses = _card("A row in each state",
+                     ui.match_list(shown, checked=checked, followed=(MADRID_KEY,), links=links,
+                                   label="A match in each state"),
+                     meta=_count(len(shown), "match"))
+    headers = _card("The match header’s words", '<div class="season-card-body '
+                    'season-gallery-stack">' + "".join(
+                        f"<p>{ui.status(m, checked, header=True)}</p>"
+                        for m in [every[s] for s in ("TIMED", "SCHEDULED", "IN_PLAY", "PAUSED",
+                                                     "FINISHED", "POSTPONED", "CANCELLED")
+                                  if s in every]) + "</div>")
     table = await catalog.table("la-liga")
-    full = ui.standings(table.value, highlight=(MADRID_KEY,), links=links,
-                        zones={1: "advance", 4: "relegation"},
-                        legend=(("advance", "Champions League places"),
-                                ("relegation", "Relegation")),
-                        caption="La Liga table")
+    full = _card("La Liga", ui.standings(
+        table.value, highlight=(MADRID_KEY,), links=links,
+        zones={1: "advance", 4: "relegation"},
+        legend=(("advance", "Champions League places"), ("relegation", "Relegation")),
+        caption="La Liga table"), link=table_link)
     cl_table = await catalog.table("champions-league")
-    snippet = ui.standings(cl_table.value, mode="snippet", highlight=(MADRID_KEY,),
-                           selected=cl_table.value.rows[-1].team.key if cl_table.value.rows
-                           else None, links=links, caption="Champions League table")
+    snippet = _card("Champions League", ui.standings(
+        cl_table.value, mode="snippet", highlight=(MADRID_KEY,),
+        selected=cl_table.value.rows[-1].team.key if cl_table.value.rows else None,
+        links=links, caption="Champions League table"), link=table_link)
     form = derive.form(MADRID_KEY, [*season.value, *cl.value], NOW)
     upcoming = [m for m in season.value if m.status == "TIMED"
                 and (m.home.key == MADRID_KEY or m.away.key == MADRID_KEY)]
     madrid = next((m.home if m.home.key == MADRID_KEY else m.away) for m in season.value
                   if MADRID_KEY in (m.home.key, m.away.key))
     nxt = ui.next_match(upcoming[0], team=madrid, links=links) if upcoming else ""
-    scorers = await catalog.scorers("la-liga")
-    # The declared order (catalog.SCORERS_ORDER): goals, then name.
-    ordered = sorted(scorers.value, key=lambda line: (-line.goals, fold(line.person.name)))
-    leaders = ui.leader_list(ordered, links=links, highlight=(MADRID_KEY,), limit=3,
-                             show_all="/__gallery#g-most-goals")
+    scorers = await catalog.scorers("la-liga")  # in catalog.SCORERS_ORDER
+    leaders = _card("Most goals in La Liga", ui.leader_list(
+        scorers.value, links=links, highlight=(MADRID_KEY,), limit=3,
+        show_all="/__gallery#g-most-goals"),
+        meta=_count(scorers.value[0].listed, "player") if scorers.value else "")
     team = await catalog.team(MADRID_KEY)
-    facts = ui.fact_list([("Ground", team.value.ground), ("Founded", team.value.founded),
-                          ("Coach", team.value.coach.name if team.value.coach else None),
-                          ("Area", team.value.area)], label="Club facts")
+    club = team.value
+    facts = ui.fact_list([("Ground", club.ground), ("Founded", club.founded),
+                          ("Coach", club.coach.name if club.coach else None),
+                          ("Area", club.area)], label="Club facts")
     plates = "".join(ui.club_plate(madrid, size) for size in ui.PLATE_SIZES)
-    hero = ('<div class="season-hero">' + ui.club_plate(madrid, 96, hero=True)
-            + f'<p class="season-hero-name">{ui.e(madrid.name)}</p></div>')
-    follows = (ui.follow_button("team", 86, "Real Madrid", pressed=True)
-               + ui.follow_button("team", 90001, "A FC")
+    line = " · ".join(str(part) for part in (
+        f"Coach {club.coach.name}" if club.coach else None, club.ground,
+        f"Founded {club.founded}" if club.founded else None) if part)
+    hero = ('<div class="season-hero season-hero-team">'
+            + ui.club_plate(madrid, 96, hero=True)
+            + '<p class="season-eyebrow">Spain · La Liga · Champions League</p>'
+            + f'<p class="season-hero-name">{ui.e(madrid.short)}</p>'
+            + f'<p class="season-hero-facts">{ui.e(line)}</p>'
+            + '<div class="season-hero-actions">'
+            + ui.follow_button("team", 86, "Real Madrid", pressed=True) + "</div></div>")
+    follows = (ui.follow_button("team", 90001, "A FC")
                + ui.follow_button("match", "x", "Real Madrid v Norte", icon=True))
-    sections = "".join([
-        _section("Plates", f'<div class="season-gallery-row">{plates}</div>{hero}'),
+    form_card = _card("Real Madrid’s form", '<div class="season-card-body">'
+                      + ui.form_strip(form) + "</div>")
+    states = ('<div class="season-gallery-stack">'
+              + ui.empty("No matches in the competitions this site reads on Tuesday "
+                         "1 December.", href="/__gallery",
+                         action="Next matches: Wednesday 2 December")
+              + ui.unavailable("football-data.org") + "</div>")
+    primary = "".join([
         _section("In play now", cards),
         _section("Match rows", rows),
         _section("Every status", statuses + headers),
-        _section("Standings", full + snippet),
-        _section("Form", ui.form_strip(form)),
-        _section("Next match", nxt),
+        _section("Standings", full),
         _section("Most goals", leaders),
-        _section("Facts", facts),
+        _section("Form", form_card),
+        _section("Plates", f'<div class="season-gallery-row">{plates}</div>{hero}'),
+        _section("Facts", _card("Club facts", '<div class="season-card-body">' + facts
+                                + "</div>")),
         _section("Follow", f'<div class="season-gallery-row">{follows}</div>'),
-        _section("States", ui.empty("No matches in the competitions this site reads on "
-                                    "Tuesday 1 December.", href="/__gallery",
-                                    action="Next matches: Wednesday 2 December")
-                 + ui.unavailable("football-data.org")),
-        _section("Freshness", ui.freshness_line(day.freshness) + ui.attribution(day.credits)
-                 + ui.about(["Results are reported by the source.", table.value.order])),
+        _section("States", states),
     ])
+    rail = _section("Next match", nxt) + _section("Table snippet", snippet)
+    # football-data.org's credit is the footer's, as on every page (site_nav.footer_markup,
+    # from the sources the reply used), never a second time in the body.
+    freshness = ('<div class="season-freshness">' + ui.freshness_line(day.freshness) + "</div>"
+                 + ui.about(["Results are reported by the source.", table.value.order,
+                             "Line-ups, minutes and ratings are not in the free sources."]))
     sheets = "".join(f'<link rel="stylesheet" href="{site_nav.asset_url(name)}">'
                      for name in ("season/season-components.css",)
                      if (site_nav.WEB / name).exists())
     scripts = "".join(f'<script src="{site_nav.asset_url(name)}"></script>'
                       for name in ("season/kit.js",) if (site_nav.WEB / name).exists())
-    markup = _GALLERY_PAGE.format(sheets=sheets, sections=sections, scripts=scripts)
-    return site_nav.render(markup, GALLERY, site_nav.served_paths(request.app), today=TODAY,
+    markup = _GALLERY_PAGE.format(sheets=sheets, primary=primary, rail=rail,
+                                  freshness=freshness, scripts=scripts)
+    spec = replace(GALLERY, sources=tuple(credit for credit in day.credits
+                                          if credit in site_nav.SOURCES))
+    return site_nav.render(markup, spec, site_nav.served_paths(request.app), today=TODAY,
                            versioned=True)
 
 

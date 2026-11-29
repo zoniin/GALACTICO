@@ -154,14 +154,14 @@ class Missing(HTTPException):
     reach). A browser gets the site's page with the variant's heading and sentence
     (``errors.missing_page``, ``site_nav.not_found``); any other client, and every reply under
     ``/api/``, gets ``{"detail": <the sentence>}``, ``noindex`` where ``api``. Either carries
-    the designed 404's lifetime."""
+    the designed 404's lifetime (none where the private feed is mounted, ``private``)."""
 
-    def __init__(self, kind: str, *, api: bool = False) -> None:
+    def __init__(self, kind: str, *, api: bool = False, private: bool = False) -> None:
         if kind not in site_nav.ENTITY_MISSING:
             raise ValueError(f"{kind!r} is not an entity 404; kinds are "
                              f"{sorted(site_nav.ENTITY_MISSING)}")
         super().__init__(404, detail=site_nav.ENTITY_MISSING[kind][1],
-                         headers=headers("missing", api=api, status=404))
+                         headers=headers("missing", api=api, status=404, private=private))
         self.kind = kind
 
 

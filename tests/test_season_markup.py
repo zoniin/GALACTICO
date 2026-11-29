@@ -158,7 +158,7 @@ def test_a_plate_is_hidden_and_the_name_is_always_in_text_beside_it():
 
 
 @pytest.mark.parametrize(("status", "row", "header"), [
-    ("SCHEDULED", "TBC Time to be confirmed", "Time to be confirmed , Sat 28 Nov"),
+    ("SCHEDULED", "TBC Time to be confirmed", "Time to be confirmed, Sat 28 Nov"),
     ("IN_PLAY", "In play as of 19:00", "In play · as of 19:00"),
     ("PAUSED", "Paused as of 19:00", "Paused · as of 19:00"),
     ("FINISHED", "FT Full time", "Full time"),
@@ -454,12 +454,23 @@ def test_the_freshness_line_says_through_when_as_of_and_the_delay_and_the_partia
                              "Part of this page is still loading. Reload in a minute to see "
                              "the rest."), partial=True)
     html = ui.freshness_line(fresh)
-    assert text(html) == ("Results through Thu 26 Nov · As of 20:41 · Part of this page is "
+    assert text(html) == ("Results through Thu 26 Nov · as of 20:41 · Part of this page is "
                           "still loading. Reload in a minute to see the rest · Results can "
                           "take an hour or more to appear after full time")
     assert "data-partial" in html and 'datetime="2026-11-27T19:41:00Z"' in html
     calm = ui.freshness_line(replace(fresh, lines=(), partial=False), delay=False)
     assert text(calm) == "As of 20:41" and "data-partial" not in calm
+
+
+def test_about_these_numbers_is_closed_and_keeps_its_lines_in_order():
+    html = ui.about(["Results are reported by the source.", "", "Positions as the source "
+                     "publishes them."])
+    assert html.startswith('<details class="ui-disclosure page-about"><summary>')
+    assert " open" not in html.split(">", 1)[0]
+    # The summary is the disclosure's own heading, not the small note inside one.
+    assert "ui-disclosure-summary" not in html
+    assert re.findall(r"<p>([^<]*)</p>", html) == ["Results are reported by the source.",
+                                                   "Positions as the source publishes them."]
 
 
 def test_the_football_data_credit_is_verbatim_and_only_where_its_data_shows():

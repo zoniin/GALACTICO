@@ -5,7 +5,8 @@ the method. Each view has one canonical address, so a crowd of spellings never m
 CDN's copies (and its request count) and a shared link always reads the same:
 
 - ``/matches`` goes to ``/``; ``/teams`` to ``/search?type=club``; ``/players`` to
-  ``/search?type=player`` (``FIXED``), each keeping the query it was asked with;
+  ``/search?type=player`` (``FIXED``), each keeping the query it was asked with, and each
+  only once its page is served;
 - a season page's address with a trailing ``/`` goes to the address without it (``SLASHED``);
 - a key spelled out of the grammar (upper case, accents, underscores, spaces) goes to its
   folded spelling (``spelling``); a key whose entity the catalogue resolved under another key
@@ -37,8 +38,8 @@ from .model import Match
 
 __all__ = [
     "FIXED", "SLASHED", "ENTITY_PREFIXES", "SEARCH_TYPES", "SEARCH_ALIASES", "Q_LIMIT",
-    "ID_LIMIT", "REDIRECT_LIFETIME", "permanent", "spelling", "settle", "legacy_target",
-    "search_q", "search_type", "search_query", "id_list", "router",
+    "ID_LIMIT", "REDIRECT_LIFETIME", "PRIVATE_LIFETIME", "permanent", "spelling", "settle",
+    "legacy_target", "search_q", "search_type", "search_query", "id_list", "router",
 ]
 
 FIXED: Mapping[str, tuple[str, Mapping[str, str]]] = {
@@ -64,6 +65,9 @@ REDIRECT_LIFETIME = {"Cache-Control": "max-age=300",
                      "Vercel-CDN-Cache-Control": "s-maxage=3600, stale-if-error=86400"}
 """A redirect's lifetime: an hour on the CDN, five minutes in a browser (a 308 is permanent,
 but a key's entity can be joined later, so it is not kept for good)."""
+PRIVATE_LIFETIME = {"Cache-Control": "no-store"}
+"""A redirect where the private feed is mounted: nothing is kept, and no CDN header goes out
+(PLAN 3.6, as ``http.lifetime`` with ``private``)."""
 
 
 def _query(params: Iterable[tuple[str, str]]) -> str:
@@ -71,9 +75,12 @@ def _query(params: Iterable[tuple[str, str]]) -> str:
     return f"?{urlencode(pairs)}" if pairs else ""
 
 
-def permanent(path: str, params: Iterable[tuple[str, str]] = ()) -> RedirectResponse:
-    """A 308 to ``path`` with the query ``params`` (pairs, in order)."""
-    return RedirectResponse(path + _query(params), status_code=308, headers=REDIRECT_LIFETIME)
+def permanent(path: str, params: Iterable[tuple[str, str]] = (), *,
+              private: bool = False) -> RedirectResponse:
+    """A 308 to ``path`` with the query ``params`` (pairs, in order); never kept where the
+    private feed is mounted (``private``)."""
+    return RedirectResponse(path + _query(params), status_code=308,
+                            headers=PRIVATE_LIFETIME if private else REDIRECT_LIFETIME)
 
 
 def _asked(request: Request) -> list[tuple[str, str]]:
@@ -97,7 +104,8 @@ def spelling(key: str) -> str | None:
     return folded if folded and KEY.fullmatch(folded) and folded != key else None
 
 
-def settle(request: Request, prefix: str, asked: str, canonical: str) -> RedirectResponse | None:
+def settle(request: Request, prefix: str, asked: str, canonical: str, *,
+           private: bool = False) -> RedirectResponse | None:
     """The redirect to the entity's own key ``canonical`` where the address asked for another
     (``prefix`` is the page's namespace, ``/teams/``), keeping the query; ``None`` where the
     address is the canonical one."""
@@ -105,7 +113,7 @@ def settle(request: Request, prefix: str, asked: str, canonical: str) -> Redirec
         raise ValueError(f"{prefix!r} is not an entity namespace")
     if asked == canonical:
         return None
-    return permanent(prefix + canonical, _asked(request))
+    return permanent(prefix + canonical, _asked(request), private=private)
 
 
 def legacy_target(asked: str, match: Match) -> str | None:
@@ -164,11 +172,14 @@ def id_list(values: Iterable[str], *, limit: int = ID_LIMIT) -> list[str]:
 # ------------------------------------------------------------------ the routes
 
 
-def router(served: Callable[[str], bool] = lambda path: True) -> APIRouter:
-    """The fixed redirects, and the slashed ones of the pages ``served`` says the app answers
-    (``served(path)`` for an index path, ``served(prefix + "{key}")`` for an entity
-    namespace). A slashed redirect to a page no route answers would loop with Starlette's
-    own slash redirect (``/teams/x`` to ``/teams/x/`` and back), so none is registered."""
+def router(served: Callable[[str], bool] = lambda path: True, *,
+           private: bool = False) -> APIRouter:
+    """The fixed redirects and the slashed ones, each only to a page ``served`` says the app
+    answers (``served(path)`` for an index path, ``served(prefix + "{key}")`` for an entity
+    namespace); ``/matches`` always, since ``/`` is the front door of both apps. A redirect to
+    a page no route answers would only lead to a 404 (``/teams`` before Search is served), or
+    loop with Starlette's own slash redirect (``/teams/x`` to ``/teams/x/`` and back), so none
+    is registered. ``private``: the private feed is mounted, and no redirect is kept."""
     routes = APIRouter()
 
     def fixed(path: str):
@@ -178,12 +189,14 @@ def router(served: Callable[[str], bool] = lambda path: True) -> APIRouter:
             asked = _asked(request)
             if target == "/search":
                 merged = dict(asked) | dict(adds)
-                return permanent(target, search_query(merged))
-            return permanent(target, asked)
+                return permanent(target, search_query(merged), private=private)
+            return permanent(target, asked, private=private)
 
         return redirect
 
-    for path in FIXED:
+    for path, (target, _) in FIXED.items():
+        if target != "/" and not served(target):
+            continue
         routes.add_api_route(path, fixed(path), methods=["GET", "HEAD"],
                              include_in_schema=False)
         routes.add_api_route(path + "/", fixed(path), methods=["GET", "HEAD"],
@@ -191,7 +204,7 @@ def router(served: Callable[[str], bool] = lambda path: True) -> APIRouter:
 
     def slashed(path: str):
         async def redirect(request: Request) -> RedirectResponse:
-            return permanent(path, _asked(request))
+            return permanent(path, _asked(request), private=private)
 
         return redirect
 
@@ -202,7 +215,7 @@ def router(served: Callable[[str], bool] = lambda path: True) -> APIRouter:
 
     async def entity_slash(request: Request) -> RedirectResponse:
         # "/teams/86-real-madrid/" -> "/teams/86-real-madrid"; the view canonicalises the key.
-        return permanent(request.url.path.rstrip("/"), _asked(request))
+        return permanent(request.url.path.rstrip("/"), _asked(request), private=private)
 
     for prefix in ENTITY_PREFIXES:
         if served(prefix + "{key}"):

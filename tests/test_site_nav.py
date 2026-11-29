@@ -12,6 +12,7 @@ import ast
 import html
 import json
 import re
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -26,8 +27,10 @@ from galactico.match_centre.public import create_centre
 from galactico.providers.base import PROVIDERS, DataTier
 
 ROOT = Path(__file__).resolve().parents[1]
+# Re-pinned in wave P0 (PLAN P0-A, ADR-0037): an entity page has no address of its own
+# (path "").
 ALL_ROUTES = frozenset({href for item in site_nav.NAV for href in item.hrefs}
-                       | {spec.path for spec in site_nav.PAGES.values()})
+                       | {spec.path for spec in site_nav.PAGES.values() if spec.path})
 HOSTED_ROUTES = frozenset({"/", "/match-centre", "/match-centre/leagues",
                            "/match-centre/scouting", "/lineup", "/about"})
 NAV_LINK = re.compile(r'<a href="([^"]+)" data-nav="(\w+)"((?: aria-current="\w+")?)>')
@@ -212,7 +215,16 @@ def test_every_page_has_one_title_in_one_pattern():
         "xi": "Check against targets · Lineup · Galáctico",
         "squad": "Squad depth · Squad & signings · Galáctico",
         "transfer": "Signings · Squad & signings · Galáctico",
-        "about": "About the numbers · Galáctico"}
+        "about": "About the numbers · Galáctico",
+        # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season pages, under the current
+        # destinations until P4. An entity page's view hands over its own name ("Real Madrid").
+        "season_matches": "Matches · Galáctico", "season_match": "Match · Matches · Galáctico",
+        "leagues": "Leagues · Table · Galáctico",
+        "competition": "Competition · Table · Galáctico", "team": "Club · Table · Galáctico",
+        "madrid": "Real Madrid · Players · Galáctico",
+        "season_player": "Player · Players · Galáctico",
+        "builder": "Lineup builder · Lineup · Galáctico", "search": "Search · Galáctico",
+        "following": "Following · Galáctico"}
     assert scan_labels(list(titles.values())) == []
     for spec in site_nav.PAGES.values():
         head = site_nav.head_markup(spec)
@@ -237,12 +249,19 @@ SUBNAV = re.compile(r'<a href="([^"]+)" data-page="(\w+)"((?: aria-current="page
 
 def test_a_destination_with_two_pages_lists_both_under_the_header():
     today = date(2026, 11, 26)
+    # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): Leagues, the Real Madrid page and the
+    # builder join their destinations' rows once served; an entity page (no path) is never in
+    # a row.
     expected = {
         "matches": [("/match-centre", "Matches", "2026/27"),
                     ("/match", "Match reports", "2017/18 archive")],
+        "table": [("/match-centre/leagues", "Table", "2026/27"),
+                  ("/competitions", "Leagues", "2026/27")],
         "players": [("/match-centre/scouting", "Goals by opponent", "2026/27"),
+                    ("/teams/86-real-madrid", "Real Madrid", "2026/27"),
                     ("/player", "Player profiles", "2017/18 archive")],
         "lineup": [("/lineup", "Lineup", "2026/27"),
+                   ("/lineup/builder", "Lineup builder", "2026/27"),
                    ("/xi", "Check against targets", "2017/18 archive")],
         "squad": [("/squad", "Squad depth", "2017/18 archive"),
                   ("/transfer", "Signings", "2017/18 archive")],
@@ -256,7 +275,8 @@ def test_a_destination_with_two_pages_lists_both_under_the_header():
             continue
         links = SUBNAV.findall(sub)
         assert [(href, name, season) for href, _, _, name, season in links] == expected[spec.nav]
-        assert [key for _, key, mark, _, _ in links if mark] == [spec.key]
+        assert [key for _, key, mark, _, _ in links if mark] == ([spec.key] if spec.path
+                                                                 else [])
         label = next(item.label for item in site_nav.NAV if item.key == spec.nav)
         assert f'aria-label="{site_nav._e(label)} pages"' in sub
         assert scan_labels([name for *_, name, _ in links]) == []
@@ -287,6 +307,20 @@ def test_the_credits_are_the_provider_registrys():
         assert footer.count('href="/about"') == (0 if spec.key == "about" else 1)
     for _, path in site_nav.FONTS:
         assert (ROOT / "web" / path.removeprefix("/static/")).exists()
+
+
+def test_football_data_orgs_attribution_is_in_the_footer_exactly_where_its_data_is():
+    # Wave P0 root step (PLAN P0-A R2, ADR-0037): PR 5.1 item 7 and football-data.org's terms
+    # (7.1) want its credit verbatim in the footer of a page that shows its data; a reply's
+    # sources narrow the page's credits, so the line follows them.
+    assert PROVIDERS["football_data_org"].attribution == site_nav.FD_ATTRIBUTION
+    line = f'<p class="site-footer-attribution">{site_nav.FD_ATTRIBUTION}</p>'
+    spec = site_nav.PAGES["team"]
+    with_fd = replace(spec, sources=("football_data_org", "wikipedia"))
+    without = replace(spec, sources=("openfootball", "openligadb"))
+    assert site_nav.footer_markup(with_fd, ALL_ROUTES).count(line) == 1
+    assert site_nav.FD_ATTRIBUTION not in site_nav.footer_markup(without, ALL_ROUTES)
+    assert scan_labels([site_nav.FD_ATTRIBUTION]) == []
 
 
 def test_the_chrome_colour_is_the_header_token():
@@ -334,9 +368,12 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
     client = request.getfixturevalue(app)
     served = site_nav.served_paths(client.app)
     pages = _pages_served(client)
+    # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season pages (web/season/) are served
+    # from their own waves; each wave adds its paths here.
     assert set(pages) == ({"/match-centre", "/match-centre/leagues", "/match-centre/scouting",
                            "/lineup", "/about"} if app == "hosted"
-                          else {spec.path for spec in site_nav.PAGES.values()})
+                          else {spec.path for spec in site_nav.PAGES.values()
+                                if not spec.file.startswith("season/")})
     for path in [*pages, "/"]:
         reply = client.get(path)
         assert reply.status_code == 200 and reply.headers["content-type"].startswith("text/html")

@@ -297,10 +297,13 @@ def status(match: Match, checked: str | None = None, *, header: bool = False) ->
             parts.append(f'<span class="ui-status-label">{HEADER_WORDS["SCHEDULED"]}</span>')
     elif state == "SCHEDULED":
         if header:
-            parts.append(f'<span class="ui-status-label">{HEADER_WORDS[state]}</span>')
             day = time_tag(match.kickoff_utc, "day", cls="ui-status-time")
+            # The comma stays with its words: the status is a flex row, and a bare ", " would
+            # be an item of its own, spaced off the words it follows.
+            comma = "," if day else ""
+            parts.append(f'<span class="ui-status-label">{HEADER_WORDS[state]}{comma}</span>')
             if day:
-                parts.append(f", {day}")
+                parts.append(f" {day}")
         else:
             parts.append(f'<span class="ui-status-label" aria-hidden="true">TBC</span>'
                          f'<span class="sr-only">{ACCESSIBLE_WORDS[state]}</span>')
@@ -575,7 +578,8 @@ def freshness_line(freshness: Freshness, *, delay: bool = True) -> str:
         parts.append(_part(e(line.rstrip("."))))
     asof = time_tag(freshness.checked)
     if asof:
-        parts.append(_part(f"As of {asof}"))
+        # "Results through Wed 25 Nov · as of 20:41 · …" (PR 5.1); "As of" opens the line.
+        parts.append(_part(f"{'as of' if parts else 'As of'} {asof}"))
     for line in lines:
         if line not in through:
             parts.append(_part(e(line.rstrip("."))))
@@ -587,7 +591,11 @@ def freshness_line(freshness: Freshness, *, delay: bool = True) -> str:
 
 
 def attribution(credits: Iterable[str]) -> str:
-    """football-data.org's credit, verbatim, where the view used its data; else nothing."""
+    """football-data.org's credit, verbatim, where the view used its data; else nothing.
+
+    A full page does not call it: the footer prints the credit from the sources the page
+    passes to ``site_nav.page`` (PR 5.1 item 7). It is for a fragment that brings
+    football-data.org's data onto a page whose footer does not credit it."""
     if "football_data_org" not in set(credits):
         return ""
     return f'<p class="ui-attribution">{FD_ATTRIBUTION}</p>'
@@ -614,8 +622,8 @@ def about(items: Iterable[str], *, heading: str = "About these numbers") -> str:
     """"About these numbers", closed on arrival (PR 5.1 item 6): one paragraph per line in the
     order given (sources, orders, coverage, what the free sources do not carry, credits)."""
     body = "".join(f"<p>{e(item)}</p>" for item in items if item)
-    return (f'<details class="ui-disclosure page-about"><summary class="ui-disclosure-summary">'
-            f'{e(heading)}</summary><div class="ui-disclosure-body">{body}</div></details>')
+    return (f'<details class="ui-disclosure page-about"><summary>{e(heading)}</summary>'
+            f'<div class="ui-disclosure-body">{body}</div></details>')
 
 
 # ------------------------------------------------------------------ the next match

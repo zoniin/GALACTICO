@@ -114,7 +114,8 @@ def season_router(catalog: Catalog, *, private: bool = False) -> APIRouter:
     views = APIRouter()
     for module in _VIEWS:
         views.include_router(module.router)
-    router.include_router(canon.router(lambda path: _answers(views, _sample(path))))
+    router.include_router(canon.router(lambda path: _answers(views, _sample(path)),
+                                       private=private))
 
     @router.get(WARM_PATH, include_in_schema=False)
     async def season_warm(request: Request) -> JSONResponse:

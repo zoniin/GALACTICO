@@ -67,7 +67,7 @@ __all__ = [
     "Source",
     "MISSING",
     "ENTITY_MISSING",
-    "ENTITY_NAMESPACES",
+    "FD_ATTRIBUTION",
     "about",
     "asset_url",
     "asset_version",
@@ -169,6 +169,10 @@ SOURCES: dict[str, Source] = {source.key: source for source in (
 (``galactico.providers.base.PROVIDERS``); a test holds the two equal. A source here is
 credited only where a page names it in ``Page.sources``, so an entry no page names yet is
 printed nowhere."""
+
+FD_ATTRIBUTION = "Football data provided by the Football-Data.org API"
+"""football-data.org's terms (7.1): its credit, verbatim, in the footer of every page whose
+reply used its data (PR 5.1 item 7). A test holds it equal to the provider registry's."""
 
 FONTS = (("DM Sans", "/static/assets/type/dmsans-OFL.txt"),
          ("Barlow Condensed", "/static/assets/type/barlowcondensed-OFL.txt"))
@@ -442,7 +446,8 @@ def _credit(source: Source) -> str:
 
 
 def footer_markup(spec: Page, routes: Collection[str]) -> str:
-    """The footer: "About the numbers", the page's data credits and the type credit."""
+    """The footer: "About the numbers", the page's data credits (with football-data.org's
+    attribution where it is one of them) and the type credit."""
     about = PAGES["about"].path
     links = (f'<ul class="site-footer-links"><li><a href="{about}">About the numbers</a></li></ul>'
              if about in routes and spec.key != "about" else "")
@@ -450,6 +455,8 @@ def footer_markup(spec: Page, routes: Collection[str]) -> str:
     if spec.sources:
         credits = ("<p>Data: " + " · ".join(_credit(SOURCES[key]) for key in spec.sources)
                    + ".</p>")
+        if "football_data_org" in spec.sources:
+            credits += f'<p class="site-footer-attribution">{FD_ATTRIBUTION}</p>'
     fonts = " and ".join(f'{_e(name)} (<a href="{_e(url)}">SIL Open Font License</a>)'
                          for name, url in FONTS)
     return ('<footer class="site-footer" data-shell><div class="site-frame site-footer-inner">'
@@ -600,7 +607,8 @@ def _template(path: Path) -> str:
 
 def page(request: Any, key: str, *, slots: dict[str, str] | None = None,
          description: str | None = None, name: str | None = None,
-         sources: Sequence[str] | None = None, canonical: str | None = None) -> str:
+         sources: Sequence[str] | None = None, canonical: str | None = None,
+         nav: str | None = None) -> str:
     """The page ``key`` as the app serving ``request`` shows it. Routes return it as HTML.
 
     ``description`` is the server's sentence for the view the address opens, where the route
@@ -609,8 +617,14 @@ def page(request: Any, key: str, *, slots: dict[str, str] | None = None,
     ("Real Madrid", in "<name> · <destination> · Galáctico"); ``sources``, the keys of
     ``SOURCES`` the reply used, which the footer credits in place of the page's own (none is
     credited that the reply did not use); ``canonical``, the view's one address (a path, or a
-    full URL), written as the canonical link and the card's ``og:url``."""
+    full URL), written as the canonical link and the card's ``og:url``; ``nav``, the
+    destination of this view where it depends on the entity (PR 3.3: a Real Madrid player is
+    Players', another club's player Table's), a key of ``NAV``."""
     spec = PAGES[key]
+    if nav is not None:
+        if nav not in _NAV_KEYS:
+            raise ValueError(f"{key}: unknown destination {nav!r}")
+        spec = replace(spec, nav=nav)
     if name is not None:
         spec = replace(spec, name=name)
     if sources is not None:
@@ -653,13 +667,10 @@ ENTITY_MISSING: dict[str, tuple[str, str]] = {
     "not_covered": ("Competition not covered",
                     "This competition isn’t in the sources this site reads."),
 }
-"""The designed 404's entity variants (PR 5.2): kind -> (heading, sentence). The season pages
-raise them (``season.http.Missing``); an address under an entity namespace that no route
-answers gets its namespace's variant (``ENTITY_NAMESPACES``)."""
-
-ENTITY_NAMESPACES: dict[str, str] = {"/matches/": "match", "/teams/": "club",
-                                     "/players/": "player", "/competitions/": "competition"}
-"""An entity page's namespace -> the 404 variant of an address under it."""
+"""The designed 404's entity variants (PR 5.2): kind -> (heading, sentence). Only a season
+view that looked its key up raises one (``season.http.Missing``): an address no route answers
+(``/teams/…`` before the Team page is served, or a path under an entity's) is "That page isn’t
+here", which says nothing about whether the club is in the sources."""
 
 _ENTITY_WAYS: dict[str, tuple[str, str]] = {
     "club": ("Search clubs and players", "/search?type=club"),
@@ -674,15 +685,11 @@ navigation's first, Matches)."""
 def not_found(request: Any, *, today: date | None = None, entity: str | None = None) -> str:
     """The designed page for an address the serving app does not answer: one heading, one
     sentence and the ways on, with the site's header and footer. An archive page asked of an
-    app that serves no archive (the hosted one) says where the archive runs. ``entity`` is an
-    entity page's variant (``ENTITY_MISSING``); without it, an address under an entity
-    namespace gets that namespace's."""
+    app that serves no archive (the hosted one) says where the archive runs. ``entity`` is the
+    variant (``ENTITY_MISSING``) of an entity page whose view could not find its key."""
     routes = served_paths(request.app)
     path = str(request.url.path).rstrip("/") or "/"
     archive = path in {spec.path for spec in PAGES.values() if spec.season == "archive"}
-    if entity is None and not archive:
-        entity = next((kind for prefix, kind in ENTITY_NAMESPACES.items()
-                       if path.startswith(prefix) and len(path) > len(prefix)), None)
     if entity is not None and entity not in ENTITY_MISSING:
         raise ValueError(f"{entity!r} is not an entity 404; kinds are {sorted(ENTITY_MISSING)}")
     if archive:
