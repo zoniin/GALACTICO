@@ -1,0 +1,473 @@
+{
+  "experiment": "E-14",
+  "title": "The lineup builder's picks against who played: a sanity check of the machinery, never a measure of the picks",
+  "registered_as": "experiments/preregistered/E-14-builder-agreement/config.json",
+  "protocol": "experiments/preregistered/E-14-builder-agreement/preregistration.md",
+  "decision_record": "ADR-0039",
+  "pipeline": "galactico/validation/builder_agreement.py",
+  "runner": "experiments/run_builder_agreement.py",
+  "frozen": {
+    "experiment": "E-14",
+    "version": "e14-builder-agreement-v1",
+    "first_decision": 7,
+    "formation": "4-3-3",
+    "formation_rule": "most_first_choices",
+    "menu": [
+      "4-3-3",
+      "4-2-3-1",
+      "4-4-2",
+      "3-5-2"
+    ],
+    "slots": {
+      "4-3-3": [
+        "GK",
+        "LB",
+        "LCB",
+        "RCB",
+        "RB",
+        "LCM",
+        "DM",
+        "RCM",
+        "LW",
+        "ST",
+        "RW"
+      ],
+      "4-2-3-1": [
+        "GK",
+        "LB",
+        "LCB",
+        "RCB",
+        "RB",
+        "LDM",
+        "RDM",
+        "LAM",
+        "AM",
+        "RAM",
+        "ST"
+      ],
+      "4-4-2": [
+        "GK",
+        "LB",
+        "LCB",
+        "RCB",
+        "RB",
+        "LM",
+        "LCM",
+        "RCM",
+        "RM",
+        "LS",
+        "RS"
+      ],
+      "3-5-2": [
+        "GK",
+        "LCB",
+        "CB",
+        "RCB",
+        "LWB",
+        "DM",
+        "RWB",
+        "LCM",
+        "RCM",
+        "LS",
+        "RS"
+      ]
+    },
+    "arms": [
+      [
+        "4-3-3",
+        "none"
+      ],
+      [
+        "4-3-3",
+        "not_named_previous"
+      ],
+      [
+        "most_first_choices",
+        "none"
+      ],
+      [
+        "most_first_choices",
+        "not_named_previous"
+      ]
+    ],
+    "primary_arm": [
+      "4-3-3",
+      "none"
+    ],
+    "graded_arms": [
+      [
+        "4-3-3",
+        "none"
+      ],
+      [
+        "most_first_choices",
+        "none"
+      ]
+    ],
+    "load_days": 14,
+    "recent_window": 6,
+    "alpha": "1/20",
+    "min_untied": 10,
+    "verdicts": [
+      "AGREES_MORE",
+      "NO_DIFFERENCE",
+      "AGREES_LESS",
+      "INCONCLUSIVE"
+    ],
+    "verdict_outcome": "started",
+    "verdict_reference": "season_apps",
+    "bands": [
+      "places_1_6",
+      "places_7_below",
+      "champions_league"
+    ],
+    "baselines": [
+      "season_apps",
+      "frequent_6",
+      "previous_starters",
+      "prior_minutes"
+    ],
+    "fact_kinds": [
+      "appearances",
+      "named",
+      "goals",
+      "bands",
+      "started"
+    ],
+    "fact_keys": [
+      "apps",
+      "apps_comp",
+      "band_apps",
+      "band_goals",
+      "goals",
+      "goals_comp",
+      "goals_last@6",
+      "last@6",
+      "load",
+      "named@6",
+      "named_last"
+    ],
+    "e06_window": "2018-03-01",
+    "e06_published": {
+      "requirement_overlap": "6.00",
+      "minutes_overlap": "6.83"
+    },
+    "teams": {
+      "football_data_org": 86,
+      "pappalardo": 675
+    },
+    "committable_sources": [
+      "pappalardo",
+      "wikipedia"
+    ],
+    "information_matching": [
+      "Only the fact types the free 2026/27 route gives reach the record: appearances per competition, goals, appeared in each match, named in the matchday squad, and the squad group.",
+      "Appeared: the starting eleven and every player the substitution list brings on.",
+      "Named: the starting eleven and the bench, as the source's own match record lists them.",
+      "Goals: the source's per-player goals in its own match record, own goals excluded; an unused substitute's entry is not read.",
+      "Listed position is reduced to the squad group: no player has a listed position, so every eligible player is in the same line as the slot.",
+      "No minutes, no substitution times and no event measure are read, though the archive has them.",
+      "The squad at a decision is the players named for the club before that day; the tie key, which the archive has no shirt number for, is the provider's player id.",
+      "The archive holds league matches only, so every competition is La Liga and the window of the 14 days before kick-off sees league matches only."
+    ],
+    "presets": {
+      "season": {
+        "label": "Season use",
+        "withdrawn": null,
+        "lists": {
+          "GK": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "CB": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "FB": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "MF": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "W": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "ST": [
+            "pos",
+            "apps",
+            "last"
+          ]
+        }
+      },
+      "recent": {
+        "label": "Recent appearances",
+        "withdrawn": null,
+        "lists": {
+          "GK": [
+            "pos",
+            "last",
+            "named",
+            "apps"
+          ],
+          "CB": [
+            "pos",
+            "last",
+            "named",
+            "apps"
+          ],
+          "FB": [
+            "pos",
+            "last",
+            "named",
+            "apps"
+          ],
+          "MF": [
+            "pos",
+            "last",
+            "named",
+            "apps"
+          ],
+          "W": [
+            "pos",
+            "last",
+            "named",
+            "apps"
+          ],
+          "ST": [
+            "pos",
+            "last",
+            "named",
+            "apps"
+          ]
+        }
+      },
+      "goals": {
+        "label": "Goals",
+        "withdrawn": null,
+        "lists": {
+          "GK": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "CB": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "FB": [
+            "pos",
+            "apps",
+            "last"
+          ],
+          "MF": [
+            "pos",
+            "goals",
+            "apps"
+          ],
+          "W": [
+            "pos",
+            "goals",
+            "goals_last",
+            "apps"
+          ],
+          "ST": [
+            "pos",
+            "goals",
+            "goals_last",
+            "apps"
+          ]
+        }
+      },
+      "experience": {
+        "label": "Caps and league games",
+        "withdrawn": "Caps and league games is not offered: some squad players’ Wikipedia infoboxes list no senior national team, so the counts cannot be shown for every player.",
+        "lists": {
+          "GK": [
+            "pos",
+            "caps",
+            "league_career",
+            "apps"
+          ],
+          "CB": [
+            "pos",
+            "caps",
+            "league_career",
+            "apps"
+          ],
+          "FB": [
+            "pos",
+            "caps",
+            "league_career",
+            "apps"
+          ],
+          "MF": [
+            "pos",
+            "caps",
+            "league_career",
+            "apps"
+          ],
+          "W": [
+            "pos",
+            "caps",
+            "league_career",
+            "apps"
+          ],
+          "ST": [
+            "pos",
+            "caps",
+            "league_career",
+            "apps"
+          ]
+        }
+      },
+      "rotation": {
+        "label": "Rotation",
+        "withdrawn": null,
+        "lists": {
+          "GK": [
+            "pos",
+            "named_last",
+            "load-",
+            "apps"
+          ],
+          "CB": [
+            "pos",
+            "named_last",
+            "load-",
+            "apps"
+          ],
+          "FB": [
+            "pos",
+            "named_last",
+            "load-",
+            "apps"
+          ],
+          "MF": [
+            "pos",
+            "named_last",
+            "load-",
+            "apps"
+          ],
+          "W": [
+            "pos",
+            "named_last",
+            "load-",
+            "apps"
+          ],
+          "ST": [
+            "pos",
+            "named_last",
+            "load-",
+            "apps"
+          ]
+        }
+      },
+      "competition": {
+        "label": "This competition",
+        "withdrawn": null,
+        "lists": {
+          "GK": [
+            "pos",
+            "apps_comp",
+            "apps"
+          ],
+          "CB": [
+            "pos",
+            "apps_comp",
+            "apps"
+          ],
+          "FB": [
+            "pos",
+            "apps_comp",
+            "apps"
+          ],
+          "MF": [
+            "pos",
+            "apps_comp",
+            "goals_comp",
+            "apps"
+          ],
+          "W": [
+            "pos",
+            "apps_comp",
+            "goals_comp",
+            "apps"
+          ],
+          "ST": [
+            "pos",
+            "apps_comp",
+            "goals_comp",
+            "apps"
+          ]
+        }
+      },
+      "band": {
+        "label": "Against this part of the table",
+        "withdrawn": null,
+        "lists": {
+          "GK": [
+            "pos",
+            "band_apps",
+            "apps"
+          ],
+          "CB": [
+            "pos",
+            "band_apps",
+            "apps"
+          ],
+          "FB": [
+            "pos",
+            "band_apps",
+            "apps"
+          ],
+          "MF": [
+            "pos",
+            "band_apps",
+            "band_goals",
+            "apps"
+          ],
+          "W": [
+            "pos",
+            "band_goals",
+            "band_apps",
+            "apps"
+          ],
+          "ST": [
+            "pos",
+            "band_goals",
+            "band_apps",
+            "apps"
+          ]
+        }
+      }
+    }
+  },
+  "commands": {
+    "acceptance": "python -X utf8 experiments/run_builder_agreement.py acceptance",
+    "part_a": "python -X utf8 experiments/run_builder_agreement.py execute --part a --protocol-commit <sha> --results experiments/preregistered/E-14-builder-agreement/results.part_a.json --local-out <a folder outside the repository>",
+    "part_b": "python -X utf8 experiments/run_builder_agreement.py execute --part b --protocol-commit <sha> --results experiments/preregistered/E-14-builder-agreement/results.part_b.json --local-out <a folder outside the repository>",
+    "part_a_determinism": "python -X utf8 experiments/run_builder_agreement.py execute --part a --protocol-commit <sha> --local-out <a folder outside the repository> --verify experiments/preregistered/E-14-builder-agreement/results.part_a.json",
+    "part_b_determinism": "python -X utf8 experiments/run_builder_agreement.py execute --part b --protocol-commit <sha> --local-out <a folder outside the repository> --verify experiments/preregistered/E-14-builder-agreement/results.part_b.json"
+  },
+  "outputs": {
+    "committed": [
+      "results.part_a.json",
+      "results.part_b.json",
+      "analysis.md"
+    ],
+    "local_only": [
+      "results.local.part_a.json",
+      "results.local.part_b.json",
+      "wikipedia-revisions/"
+    ]
+  }
+}
