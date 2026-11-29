@@ -171,9 +171,14 @@ def test_page_and_catalogue_read_no_data_and_pass_the_copy_guard(client, thesis_
     page = client.get("/squad")
     assert page.status_code == 200
     html = page.text
-    # The site shell: Squad & signings is the current destination, and its link is this page.
-    assert '<a href="/squad" data-nav="squad" aria-current="page">' in html
-    assert "<title>Squad depth · Squad &amp; signings · Galáctico</title>" in html
+    # The site shell. Re-pinned in wave P4 (the nav switch, PLAN B6, ADR-0037): Squad depth
+    # sits under Real Madrid (its sub-navigation on the local app), no longer a destination of
+    # its own (was data-nav="squad"). Served alone, the router's app serves none of Real
+    # Madrid's links, so the bar draws no link to a 404 and marks nothing current; the full
+    # app's mark is e2e/transfer.spec.js's.
+    assert "<title>Squad depth · Real Madrid · Galáctico</title>" in html
+    nav = html[html.index('<nav class="site-nav"'):]
+    assert 'data-nav="madrid"' not in nav[:nav.index("</nav>")]
     assert "<h1>Where is cover thin?</h1>" in html
     assert "<ol" not in html
     order = [html.index(name) for name in ("/static/labs.css", "/static/labs-shared.css",

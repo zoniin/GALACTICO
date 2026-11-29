@@ -199,11 +199,21 @@ SEASON_REPLIES: dict[str, tuple[str, dict[str, str]]] = {
     # Team and the Real Madrid page (PLAN P2-B, ADR-0037).
     "/api/season/teams/{key}": ("/api/season/teams/86-real-madrid?tab=squad", {}),
     "/api/season/teams/{key}/panel": ("/api/season/teams/86-real-madrid/panel?tab=season", {}),
+    # Player and Search (PLAN P3-A, ADR-0037): the keyless app with nothing held (Wikipedia
+    # answers nothing) lists no such player and answers the designed 404 (``ENTITY_REPLIES``).
+    "/api/season/players/{key}": ("/api/season/players/70017-kai-delantero?tab=matches", {}),
+    "/api/season/players/{key}/panel": (
+        "/api/season/players/70017-kai-delantero/panel?tab=goals", {}),
+    "/api/season/search/panel": ("/api/season/search/panel?q=ka", {}),
+    # Following's panel (PLAN P3-B, ADR-0037): a reader's own list, an HTML fragment.
+    "/api/season/following/panel": (
+        "/api/season/following/panel?teams=86,90001&players=70017", {}),
 }
 """Each ``/api/season/*`` GET route -> (an address of it, the headers it needs). A wave that
 adds a season API adds its route here, or the test below fails and says which."""
 ENTITY_REPLIES = frozenset({"/api/season/matches/{key}", "/api/season/matches/{key}/panel",
-                            "/api/season/matches/{key}/live"})
+                            "/api/season/matches/{key}/live", "/api/season/players/{key}",
+                            "/api/season/players/{key}/panel"})
 """An entity's routes: the keyless app with nothing held (an empty season) lists no such
 entity, and answers its designed 404 (``{"detail": ...}``, ``noindex``), whose keys are
 guarded too (re-pinned in wave P2, PLAN P2-A, ADR-0037)."""

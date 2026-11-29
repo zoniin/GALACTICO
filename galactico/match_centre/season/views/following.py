@@ -10,7 +10,8 @@ reads the same with script off. Where a reader's list differs, ``following.js`` 
 order, 30 at most: the kit's ``followingQuery``) and puts the server's board in place of the
 default one, with the answer and the freshness line it carries (FL-2).
 
-The board, top to bottom (wide screens: clubs on the left, the rest beside them):
+The board, top to bottom (wide screens: clubs on the left, the rest beside them; with no
+club followed, the players and saved matches take the wide column):
 
 1. **Clubs**: one card per club: its plate and name, its place in each league table read
    ("1st in La Liga"), the next match row (or the match in play), the last result row with its
@@ -62,6 +63,7 @@ scheduled warm run reads them, PLAN 3.4), so the Match page's cap is untouched.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -184,8 +186,9 @@ def _values(params: Mapping[str, str] | object, name: str) -> list[str]:
 
 def _ids(values: Iterable[str]) -> tuple[int, ...]:
     """Whole positive ids, each once, in numeric order, 30 at most (``canon.id_list``)."""
-    return tuple(int(v) for v in canon.id_list(values) if v.isdigit() and 0 < len(v) <= 10
-                 and int(v) > 0)
+    whole = [item.strip() for value in values for item in str(value).split(",")]
+    kept = [v for v in whole if v.isdigit() and 0 < len(v) <= 10 and int(v) > 0]
+    return tuple(int(v) for v in canon.id_list(kept))
 
 
 def _match_keys(values: Iterable[str]) -> tuple[str, ...]:
@@ -221,8 +224,9 @@ def page_pairs(asked: Asked) -> list[tuple[str, str]]:
 
 def share_path(asked: Asked) -> str:
     """The address of a shared view of ``asked``'s clubs and players (PR 6.8's "Copy a link
-    to this list"); saved matches are not shared."""
-    pairs = [(name, ",".join(str(v) for v in values))
+    to this list"), in its canonical spelling (each kind's ids in numeric order, whatever
+    order the board shows them in); saved matches are not shared."""
+    pairs = [(name, ",".join(str(v) for v in sorted(set(values))))
              for name, values in (("team", asked.teams), ("player", asked.players)) if values]
     return "/following" + ("?" + "&".join(f"{k}={v}" for k, v in pairs) if pairs else "")
 
@@ -312,9 +316,11 @@ class ClubCard:
                  and (derive.day_of(m) or today) >= today]
         return min(found, key=_when) if found else None
 
-    @property
-    def last(self) -> Match | None:
-        found = [m for m in self.matches if m.status in _DONE]
+    def last(self, today: date) -> Match | None:
+        """The latest finished match on a day up to ``today`` (R9: a row dated later is not
+        a result yet, whatever its status says)."""
+        found = [m for m in self.matches if m.status in _DONE
+                 and (derive.day_of(m) or today) <= today]
         return max(found, key=_when) if found else None
 
 
@@ -604,27 +610,51 @@ def compose(found: Found, *, links: ui.Links, private: bool = False) -> Composed
 # ------------------------------------------------------------------ markup: a club's card
 
 
-def _fixture_meta(label: str | None, match: Match) -> str:
-    """A fixture's label, day and competition: "Next · Sat 28 Nov · La Liga · Matchday 4"."""
+_READ_ONLY = re.compile(r'<button type="button" class="ui-follow[^"]*" data-follow="[a-z]+"'
+                        r"[^>]*>.*?</button>", re.S)
+
+
+def _read_only(markup: str) -> str:
+    """A shared list's markup with every follow star taken out: the view changes nothing on
+    this device until "Follow all on this device" (FL-4)."""
+    return _READ_ONLY.sub("", markup)
+
+
+def _instant_text(text: str | None) -> str | None:
+    found = _instant(text)
+    return found.strftime("%Y-%m-%dT%H:%M:%SZ") if found is not None else None
+
+
+def _fixture_meta(label: str | None, match: Match, *, until: bool = False) -> str:
+    """A fixture's label, day, competition and round, each its own line on a wide card and
+    one dotted line on a narrow one: "Next · Sat 28 Nov · La Liga · Matchday 4"; ``until``
+    adds the kit's "Starts in 1 day" (a kick-off to come within a week)."""
     day = ui.time_tag(match.kickoff_utc, "day", cls="fl-fixture-day")
     if not day:
         found = derive.day_of(match)
         day = (f'<span class="fl-fixture-day">{e(found.strftime("%a %-d %b"))}</span>'
                if found else "")
     config = BY_SLUG.get(match.competition)
+    comp = config.name if config else match.competition
     stage = f"Matchday {match.matchday}" if match.matchday is not None else None
-    where = " · ".join(p for p in (config.name if config else match.competition, stage) if p)
     tag = f'<span class="fl-fixture-label">{e(label)}</span>' if label else ""
-    return (f'<p class="fl-fixture-meta">{tag}{day}<span class="fl-fixture-comp">{e(where)}'
-            "</span></p>")
+    when = _instant_text(match.kickoff_utc) if until and match.status == "TIMED" else None
+    soon = (f'<time class="fl-fixture-until" datetime="{when}" data-relative></time>'
+            if when else "")
+    parts = f'<span class="fl-fixture-comp">{e(comp)}</span>' + (
+        f'<span class="fl-fixture-round">{e(stage)}</span>' if stage else "")
+    return f'<p class="fl-fixture-meta">{tag}{day}{parts}{soon}</p>'
 
 
 def _fixture(c: Composed, label: str, match: Match, club: TeamRef | None, kind: str) -> str:
     row = ui.match_row(match, checked=c.freshness.checked, links=c.links,
                        outcome_for=club if kind == "last" else None,
                        followed=not c.asked.shared)
+    if c.asked.shared:
+        row = _read_only(row)
     named = copy.list_label(label.lower(), club.short) if club else label
-    return (f'<div class="fl-fixture" data-kind="{kind}">{_fixture_meta(label, match)}'
+    meta = _fixture_meta(label, match, until=kind == "next")
+    return (f'<div class="fl-fixture" data-kind="{kind}">{meta}'
             f'<ol class="ui-match-list" aria-label="{e(named)}">{row}</ol></div>')
 
 
@@ -665,7 +695,7 @@ def _club_card(c: Composed, card: ClubCard) -> str:
         parts.append(_fixture(c, copy.IN_PLAY, live, ref, "live"))
     elif upcoming is not None:
         parts.append(_fixture(c, copy.NEXT, upcoming, ref, "next"))
-    last = card.last
+    last = card.last(c.found.today)
     if last is not None:
         parts.append(_fixture(c, copy.LAST, last, ref, "last"))
     if not card.read:
@@ -823,8 +853,14 @@ def board(c: Composed) -> str:
         body = _empty(c)
     else:
         side = _players(c) + _saved(c) + _manage(c)
-        body = (f'<div class="fl-grid">{_clubs(c) or _no_clubs(c)}'
-                f'<div class="fl-side">{side}</div></div>')
+        clubs = _clubs(c)
+        if clubs:
+            body = f'<div class="fl-grid">{clubs}<div class="fl-side">{side}</div></div>'
+        else:
+            # No club: the players and saved matches take the wide column, and the one line
+            # about clubs the narrow one.
+            body = (f'<div class="fl-grid" data-clubs="none"><div class="fl-side">{side}</div>'
+                    f"{_no_clubs(c)}</div>")
     names = [site_nav.SOURCES[s].name for s in c.credits if s in site_nav.SOURCES]
     sources = copy.sources_line(names) if asked.custom and names else None
     foot = (ui.order_line(copy.ORDER_LINE) if not asked.empty else "") + (
@@ -837,9 +873,8 @@ def board(c: Composed) -> str:
 def _no_clubs(c: Composed) -> str:
     if c.asked.shared:
         return ""
-    return (f'<section class="fl-clubs" aria-labelledby="fl-clubs-title">'
-            f'<div class="season-section-head"><h2 id="fl-clubs-title">{e(copy.CLUBS)}</h2>'
-            f'</div><p class="fl-note">{e(copy.NO_CLUBS)}</p></section>')
+    return _card(copy.CLUBS, f'<p class="fl-card-note">{e(copy.NO_CLUBS)}</p>',
+                 cls="fl-clubs-none", ident="fl-clubs-title")
 
 
 # ------------------------------------------------------------------ the page
@@ -953,6 +988,9 @@ class MatchdaySquad:
     checks: tuple[tuple[int, bool], ...]
     failed: int | None
     line: str | None
+    goals: tuple[tuple[int, int], ...] = ()
+    """Each named Real Madrid scorer's goals in this match (football-data.org id, count), in
+    the order of the squad: Wikipedia's report, own goals left out."""
 
 
 def _instant(text: str | None) -> datetime | None:
@@ -1080,4 +1118,11 @@ def matchday_squad(match: Match, facts: MadridFacts | None, lists: dict[int, Nam
         return MatchdaySquad(False, (), (), (), checks, failed, copy.SQUAD_WITHHELD)
     not_named = sorted((p for p in joined if p.fd_id not in named_ids), key=_squad_order)
     unjoined = tuple(p for p in people if p.fd_id is None)
-    return MatchdaySquad(True, tuple(named), tuple(not_named), unjoined, checks, None, None)
+    scored: dict[int, int] = {}
+    for goal in goals:
+        found = _fd_of(goal.scorer_key)
+        if not goal.own_goal and found is not None:
+            scored[found] = scored.get(found, 0) + 1
+    tally = tuple((p.fd_id, scored[p.fd_id]) for p in named if p.fd_id in scored)
+    return MatchdaySquad(True, tuple(named), tuple(not_named), unjoined, checks, None, None,
+                         tally)

@@ -5,17 +5,26 @@ const { test, expect } = require('@playwright/test');
 // a phone, a footer that links "About the numbers", and nothing of it wider than the screen.
 const SHELL_PAGES = ['/', '/player', '/match', '/xi', '/squad', '/transfer', '/match-centre',
   '/match-centre/leagues', '/match-centre/scouting', '/lineup', '/about'];
+// Re-pinned in wave P4 (the nav switch, PLAN B6, PR 3.1, ADR-0037): the season pages the bar
+// and the sub-navigation now open on this app, the landing page of each destination that is
+// new. Their own gates run on the stub (season-*.spec.js); here, only the shell and the crawl.
+const SEASON_PAGES = ['/competitions', '/teams/86-real-madrid', '/search', '/following'];
+const ALL_PAGES = [...SHELL_PAGES, ...SEASON_PAGES];
+// The five destinations (was Matches, Table, Players, Lineup, Squad & signings).
+const DESTINATIONS = ['Matches', 'Leagues', 'Real Madrid', 'Lineup', 'Following'];
+// Pages under no destination: About, and Search (the header's form shows it, PR 3.3).
+const UNDER_NONE = ['/about', '/search'];
 
 for (const [width, height] of [[1440, 900], [390, 844], [320, 700]]) {
   test(`every page carries the site shell at ${width} px`, async ({ page }) => {
+    test.setTimeout(120000);
     await page.setViewportSize({ width, height });
-    for (const path of SHELL_PAGES) {
+    for (const path of ALL_PAGES) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       const nav = page.getByRole('navigation', { name: 'Main' });
-      await expect(nav.getByRole('link')).toHaveText(
-        ['Matches', 'Table', 'Players', 'Lineup', 'Squad & signings']);
-      await expect(nav.locator('a[aria-current]')).toHaveCount(path === '/about' ? 0 : 1);
-      if (path !== '/about') {
+      await expect(nav.getByRole('link')).toHaveText(DESTINATIONS);
+      await expect(nav.locator('a[aria-current]')).toHaveCount(UNDER_NONE.includes(path) ? 0 : 1);
+      if (!UNDER_NONE.includes(path)) {
         // The current destination is drawn as current, whether its link is this page or not.
         expect(await nav.locator('a[aria-current]').evaluate(
           a => getComputedStyle(a, '::after').content), path).not.toBe('none');
@@ -71,9 +80,10 @@ test('an address the site does not serve gets its own page, with the shell and t
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('That page isn’t here');
   await expect(page.locator('header.site-header')).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Go to Matches' })).toHaveAttribute('href', '/match-centre');
-  // The ways on are the navigation the app serves, Players included (H23).
+  // The ways on are the navigation the app serves, Players included (H23). Re-pinned in wave
+  // P4 (the nav switch, ADR-0037): PR 3.1's five destinations.
   await expect(page.locator('.page-missing .page-actions a')).toHaveText(
-    ['Go to Matches', 'Table', 'Players', 'Lineup', 'Squad & signings']);
+    ['Go to Matches', 'Leagues', 'Real Madrid', 'Lineup', 'Following']);
   await expect(page.locator('main')).not.toContainText('detail');
 });
 
@@ -109,6 +119,7 @@ test('the theme switch follows the reader, persists, and the skip link reaches t
 // Every page the app serves is reached from the front door by the pages' own links, and a
 // destination with two pages lists both under the header (galactico/site_nav.py).
 test('every served page is reached from / and each destination lists its pages', async ({ page }) => {
+  test.setTimeout(120000);
   const seen = new Set(), queue = ['/'];
   while (queue.length) {
     const path = queue.shift();
@@ -117,14 +128,18 @@ test('every served page is reached from / and each destination lists its pages',
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     const hrefs = await page.locator('a[href^="/"]').evaluateAll(links =>
       links.map(a => new URL(a.href).pathname));
-    for (const href of hrefs) if (SHELL_PAGES.includes(href) && !seen.has(href)) queue.push(href);
+    for (const href of hrefs) if (ALL_PAGES.includes(href) && !seen.has(href)) queue.push(href);
   }
-  expect([...seen].sort()).toEqual([...SHELL_PAGES].sort());
+  expect([...seen].sort()).toEqual([...ALL_PAGES].sort());
   // Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page (/teams/86-real-madrid) is
-  // served and sits under Players until P4's nav switch, so that destination lists three pages.
+  // served. Re-pinned in wave P4 (the nav switch, PLAN B6, PR 3.1, ADR-0037): Real Madrid lists
+  // the club page, Goals by opponent and the archive's Player profiles, Squad depth and Signings
+  // (Squad & signings left the bar); Leagues lists the competitions and the table worked out
+  // from results; Lineup the board and the archive's XI check (the builder joins in L4).
+  const MADRID = ['/teams/86-real-madrid', '/match-centre/scouting', '/player', '/squad', '/transfer'];
   for (const [path, pages] of [['/match', ['/match-centre', '/match']], ['/xi', ['/lineup', '/xi']],
-    ['/player', ['/match-centre/scouting', '/teams/86-real-madrid', '/player']],
-    ['/transfer', ['/squad', '/transfer']]]) {
+    ['/player', MADRID], ['/transfer', MADRID], ['/teams/86-real-madrid', MADRID],
+    ['/match-centre/leagues', ['/competitions', '/match-centre/leagues']]]) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     const sub = page.locator('nav.site-subnav');
     await expect(sub.getByRole('link')).toHaveCount(pages.length);
@@ -192,19 +207,31 @@ test('keyboard focus is never hidden under the phone tab bar', async ({ page }) 
 });
 
 // D1: every destination opens its current-season page first, on both apps; H30: on a narrow
-// phone the tab bar shows "Squad" for "Squad & signings", every icon on one line, the link
-// still named in full.
+// phone the tab bar shows a short label where the full one would wrap, every icon on one line,
+// the link still named in full. Re-pinned in wave P4 (the nav switch, PR 3.1, ADR-0037): the
+// short label is "Madrid" for "Real Madrid" (was "Squad" for "Squad & signings").
 test('the nav opens the current season first, and a narrow tab bar keeps one line per label', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/player', { waitUntil: 'domcontentloaded' });
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('link', { name: 'Players' })).toHaveAttribute('href', '/match-centre/scouting');
-  await expect(nav.getByRole('link', { name: 'Squad & signings' })).toHaveAttribute('href', '/squad');
+  await expect(nav.getByRole('link', { name: 'Real Madrid' })).toHaveAttribute('href', '/teams/86-real-madrid');
+  await expect(nav.getByRole('link', { name: 'Leagues' })).toHaveAttribute('href', '/competitions');
+  await expect(nav.getByRole('link', { name: 'Lineup' })).toHaveAttribute('href', '/lineup');
+  await expect(nav.getByRole('link', { name: 'Following' })).toHaveAttribute('href', '/following');
+  // Five 64 px items at 320 px, each label on one line at the 12 px floor (PR 3.1's phone fit).
+  // (A short label's full text is kept, transparent and clipped, for the link's name.)
+  for (const link of await nav.getByRole('link').all()) {
+    const label = link.locator('.site-nav-label');
+    if (await label.getAttribute('data-short') === null) {
+      expect(await label.evaluate(l => l.scrollWidth <= l.clientWidth + 1)).toBe(true);
+    }
+    expect(await label.evaluate(l => parseFloat(getComputedStyle(l).fontSize))).toBeGreaterThanOrEqual(12);
+  }
   const heights = await nav.locator('.site-nav-label').evaluateAll(labels => labels.map(l => l.getBoundingClientRect().height));
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
   const tops = await nav.locator('.site-nav-icon').evaluateAll(icons => icons.map(i => i.getBoundingClientRect().top));
   expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
-  expect(await nav.locator('[data-short]').evaluate(l => getComputedStyle(l, '::after').content)).toContain('Squad');
+  expect(await nav.locator('[data-short]').evaluate(l => getComputedStyle(l, '::after').content)).toContain('Madrid');
   // The sub-navigation keeps each page on one line at 320 px.
   const sub = await page.locator('nav.site-subnav a').evaluateAll(links => links.map(a => a.getBoundingClientRect().height));
   for (const height of sub) expect(height).toBeLessThanOrEqual(48);

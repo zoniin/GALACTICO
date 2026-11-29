@@ -315,8 +315,9 @@ def test_an_entity_page_names_its_view_credits_its_sources_and_writes_its_canoni
     html = site_nav.page(_request(app), "table", name="La Liga",
                          sources=["football_data_org", "football_data_org"],
                          canonical="/competitions/la-liga")
-    assert "<title>La Liga · Table · Galáctico</title>" in html
-    assert '<meta property="og:title" content="La Liga · Table · Galáctico">' in html
+    # Re-pinned in wave P4 (the nav switch, ADR-0037): the Table page is Leagues'.
+    assert "<title>La Liga · Leagues · Galáctico</title>" in html
+    assert '<meta property="og:title" content="La Liga · Leagues · Galáctico">' in html
     assert ('<link rel="canonical" href="http://testserver/competitions/la-liga">' in html)
     assert '<meta property="og:url" content="http://testserver/competitions/la-liga">' in html
     footer = html[html.index('<footer class="site-footer"'):]
@@ -324,7 +325,7 @@ def test_an_entity_page_names_its_view_credits_its_sources_and_writes_its_canoni
     assert "OpenFootball" not in footer and "OpenLigaDB" not in footer
     # The page's own credits stand where the route names none; an empty list credits none.
     plain = site_nav.page(_request(app), "table")
-    assert "<title>Table · Galáctico</title>" in plain and 'rel="canonical"' not in plain
+    assert "<title>Table · Leagues · Galáctico</title>" in plain and 'rel="canonical"' not in plain
     assert "OpenFootball" in plain[plain.index('<footer class="site-footer"'):]
     bare = site_nav.page(_request(app), "table", sources=())
     assert "<p>Data:" not in bare
@@ -341,11 +342,12 @@ def test_an_entity_page_names_its_view_credits_its_sources_and_writes_its_canoni
 def test_an_entity_page_takes_its_destination_from_the_view_where_it_depends_on_the_entity():
     # P0 root step (P0-A R3, PR 3.3): a Real Madrid player is under Players, another club's
     # player under Table; the view names the destination, and an unknown one is refused.
+    # Re-pinned in wave P4 (the nav switch, ADR-0037): Real Madrid's, and Leagues'.
     app = create_centre("Hosted")
     own = site_nav.page(_request(app), "season_player", name="Kai Delantero")
-    other = site_nav.page(_request(app), "season_player", name="Ciro Arco", nav="table")
-    assert "<title>Kai Delantero · Players · Galáctico</title>" in own
-    assert "<title>Ciro Arco · Table · Galáctico</title>" in other
+    other = site_nav.page(_request(app), "season_player", name="Ciro Arco", nav="leagues")
+    assert "<title>Kai Delantero · Real Madrid · Galáctico</title>" in own
+    assert "<title>Ciro Arco · Leagues · Galáctico</title>" in other
     with pytest.raises(ValueError, match="unknown destination"):
         site_nav.page(_request(app), "season_player", nav="fixtures")
 

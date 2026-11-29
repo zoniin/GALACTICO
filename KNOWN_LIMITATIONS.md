@@ -456,10 +456,11 @@ to the server's sentence in a comparison. For the
 - The depth pitch's marks are smaller than 24 px on a phone (about 13 px apart) and have no
   wider pointer area, which would cover the next mark. The depth list beside the pitch selects
   the same players with full-size buttons.
-- The navigation lists a page only where the serving app answers its route. The hosted site
-  therefore shows no Squad & signings destination and links Players to the scouting page and
-  Lineup to the studio; the archive pages appear only on a local install with the corpus. On
-  both apps a destination opens its current-season page first (ADR-0035).
+- The navigation lists a page only where the serving app answers its route. Since ADR-0037 its
+  five places are Matches, Leagues, Real Madrid, Lineup and Following on both apps; the
+  archive's labs sit in the sub-navigation of Matches, Real Madrid and Lineup on a local install
+  with the corpus only, and Squad & signings is no longer a place of its own. On both apps a
+  destination opens its current-season page first (ADR-0035).
 
 ## This season's pages, answer first (ADR-0034)
 
@@ -562,12 +563,11 @@ to the server's sentence in a comparison. For the
 
 ## The season data layer (ADR-0036)
 
-- No page reads it yet. Both apps build the season catalogue (football-data.org where
-  `FOOTBALL_DATA_KEY` is set; OpenFootball, OpenLigaDB, Wikipedia and Wikidata) and every page
-  still renders from the free feeds exactly as before; the season pages are its first readers.
-  Without the key, or once football-data.org refuses it, no request leaves for it, and the
-  catalogue serves the six competitions the free feeds carry, with OpenFootball's La Liga file
-  as stale as it is.
+- The season pages (ADR-0037) read it; the pages from before them (Goals by opponent, the
+  Lineup board, the tables worked out from results, the old match board) still read the free
+  feeds as before. Without `FOOTBALL_DATA_KEY`, or once football-data.org refuses it, no request
+  leaves for it, and the catalogue serves the six competitions the free feeds carry and Real
+  Madrid's two cups, with OpenFootball's La Liga file as stale as it is.
 - football-data.org's free plan delays its scores by an amount it does not publish, and gives no
   match minute. The delay is not measured yet: nothing was in play during the probe window.
   Until it is, a match in play is shown "In play" with the time the source was read, "Paused"
@@ -626,6 +626,77 @@ to the server's sentence in a comparison. For the
 - Unverified on Vercel, for the user to check on a deployment: whether `regions: ["fra1"]` is
   honoured with the legacy `builds` key; whether a Schedule sends its secret to the warm route;
   and whether the Runtime Cache works from Python.
+
+## The football app (ADR-0037)
+
+- Nothing here is live. A match in play shows the last result football-data.org reports and
+  the time it was read ("In play · as of 18:04"), never a minute; "Paused" never reads
+  "Half-time" until the delay is measured; the pages say results can take an hour or more to
+  appear after full time.
+- No line-ups, formations, substitutions, cards in a match, match statistics, ratings, player of
+  the match, injuries, suspensions, market values, fees or predicted line-ups: no free source
+  carries them (PR 2.3). Real Madrid's matchday squad says who was named, "started or on the
+  bench", never who started.
+- Real Madrid's matchday squad shows only where the scheduled warm run has read every player's
+  list of matches after the match and all five checks hold; on an instance the warm run does
+  not reach, the Match page says the squad can't be confirmed and names the check. Matchday
+  squads cover La Liga and the Champions League only: football-data.org lists no others.
+- A cold server reads a capped number of football-data.org resources a view, so a view can be
+  partial ("Part of this page is still loading. Reload in a minute to see the rest.") until the
+  rest is held: on Matches, Real Madrid's next match and La Liga's table beside the list appear
+  after a few views; on Leagues a row shows no leader until every competition's table is held;
+  on a club page the next match is the earliest fixture in the competitions read so far.
+- A competition football-data.org lists but refuses leaves Leagues once its table has been
+  asked for; until then its row shows no leader.
+- Home, Away, the table after a date and the position after each matchday are worked out here
+  from reported results (points, goal difference, goals scored, then name); a competition's own
+  tiebreaks (La Liga's head-to-head) and points deductions can order level clubs differently. A
+  tournament's Table tab shows the source's group tables only.
+- Zones are drawn only for the competitions and season whose rules are written in code
+  (`season/zones.py`: the Champions League, La Liga, the Premier League, Serie A and the
+  Bundesliga, 2026/27), each citing its organiser's published rules; the citations are still to
+  be checked against the organisers' 2026/27 documents. No European places are claimed.
+- The Match page's "After full time" is the "Before kick-off" table with this match's result
+  added and nothing else; "Now" is football-data.org's table where held, else worked out from
+  the same results. A "Half-time" line under a result is printed only once the match is
+  finished. The home club's ground is read only from a squad list already held, so it can be
+  absent on a cold page.
+- Goals by 15-minute period are drawn for Real Madrid (Wikipedia's match boxes) and, for another
+  club, only where its goal reports have been read (the Champions League and the Bundesliga),
+  and only where minutes are known for at least 80 % of the goals.
+- A coach's nationality and age, and a transfer's position, aren't shown yet.
+- Player › Matches lists the matches football-data.org says a player was named for, in La Liga
+  and the Champions League only; for a player whose club plays in neither, the tab says so and
+  makes no request. Another club's player's goals in each match are "—": OpenLigaDB's goal
+  reports are not joined to other clubs' players by name. No page gives minutes or starts.
+- Another club's player's page shows his goals and assists from football-data.org's scorers
+  lists, never his appearances (B1). A cold view of him reads the squads not held yet, within
+  its cap, and says "<Name>’s club and season are still loading." until one lists him.
+- Search reads only what this site already holds: the clubs and squads football-data.org lists
+  for each competition and Real Madrid's squad from Wikipedia. On a cold server it says how many
+  competitions' squads are still loading, and it still reads Real Madrid's season article
+  (cached six hours) once. Without the key, only Real Madrid's players can be found, and only
+  while Wikipedia's squad list has been read; the page says so when it hasn't.
+- Following lists Real Madrid first while you follow them, then clubs A to Z, players A to Z and
+  saved matches by kick-off, not in the order they were followed: the list's ids travel in one
+  fixed order, as the cache key, and the browser never orders a list. A device's list keeps 30
+  clubs, 30 players and 30 saved matches at most; a 31st is refused with a line, and nothing is
+  dropped to make room. A followed player of another club shows his goals only once his
+  competition's list of scorers has been read for another page: Following makes no request for
+  players. A competition can't be followed.
+- The list lives in this browser's storage: another browser or device starts from Real Madrid
+  alone until you open a link from "Copy a link to this list".
+- A season page's address with a trailing slash redirects to the one without it; a redirect is
+  kept an hour on the CDN, so a key whose entity is joined later moves within the hour.
+- A finished match's page is kept a day on the CDN from five hours after kick-off (a declared
+  rule: a match is taken to end two hours after kick-off); a match that ends later is kept ten
+  minutes at a time until then.
+- On a phone narrower than 480 px the Matches date strip drops its Previous and Next arrows: the
+  strip scrolls, with the shown day in its middle.
+- The tables worked out from results (`/match-centre/leagues`) stay at their address under
+  Leagues, with "Open La Liga" in their actions, until a later ADR moves them.
+- The lineup builder isn't served yet: Lineup opens the Lineup board, and no page offers
+  "Build an XI against …" until it is.
 
 ## Product scope
 

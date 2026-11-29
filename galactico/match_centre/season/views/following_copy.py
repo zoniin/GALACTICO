@@ -52,7 +52,7 @@ __all__ = [
     "CHECKS", "LINES", "answer", "counts", "places_line", "places_words", "club_said",
     "madrid_season", "scorer_season", "unread_clubs", "unknown_clubs", "unread_players",
     "unread_matches",
-    "named_count", "not_named_label", "unjoined_line", "check_failed", "list_label",
+    "named_count", "scored", "not_named_label", "unjoined_line", "check_failed", "list_label",
     "sources_line",
 ]
 
@@ -302,14 +302,15 @@ def sources_line(names: Sequence[str]) -> str | None:
 
 def madrid_season(apps: int | None, goals: int | None) -> str | None:
     """A Real Madrid player's season, every competition added up (Wikipedia): "3 goals in 4
-    appearances", "No goal in 4 appearances", "No appearance yet"; ``None`` where the table
+    appearances, all competitions", "No goal in 4 appearances, all competitions", "No
+    appearance yet in any competition"; ``None`` where the table
     doesn't give both in full (R8: a partial sum is never shown as the whole)."""
     if apps is None or goals is None:
         return None
     if apps == 0:
-        return "No appearance yet, every competition"
+        return "No appearance yet in any competition"
     goal_words = "No goal" if goals == 0 else _count(goals, "goal", "goals")
-    return f"{goal_words} in {_count(apps, 'appearance', 'appearances')}, every competition"
+    return f"{goal_words} in {_count(apps, 'appearance', 'appearances')}, all competitions"
 
 
 def scorer_season(slug: str, goals: int | None) -> str | None:
@@ -328,6 +329,12 @@ def scorer_season(slug: str, goals: int | None) -> str | None:
 
 def named_count(n: int) -> str:
     return f"{n} named"
+
+
+def scored(n: int) -> str:
+    """A named player's goals in the match, for a screen reader: "scored once", "scored
+    twice", "scored 3"."""
+    return {1: "scored once", 2: "scored twice"}.get(n, f"scored {n}")
 
 
 def not_named_label(n: int) -> str:

@@ -72,3 +72,29 @@ jobs:
         with:
           name: browser-failures
           path: test-results/
+
+  # The season pages (ADR-0037) against the stub hosted app (e2e/season_stub_app.py): the
+  # hosted app as it ships, its upstreams replaced by invented data. No corpus and no key;
+  # naming the project starts the stub alone (playwright.config.js). The copy gate in
+  # e2e/season-gates.js runs the server's copy guard through GALACTICO_PYTHON.
+  season-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv python install 3.12
+      - run: uv venv && uv pip install -e ".[dev,api]"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: the season pages against the stub hosted app
+        run: npx playwright test --project=season
+        env:
+          GALACTICO_PYTHON: .venv/bin/python
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: season-browser-failures
+          path: test-results/

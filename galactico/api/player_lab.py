@@ -38,7 +38,7 @@ from ..domain.provenance import DEFAULT_GATE
 from ..features.estimators import CHANNEL_GEOMETRY, describe_style
 from ..features.spec import SPECS
 from ..identity import normalise_name
-from ..match_centre import errors
+from ..match_centre import errors, methods
 from ..match_centre.assets import Assets
 from ..match_centre.routes import make_router as match_centre_router
 from ..match_centre.season.football_data import FootballData
@@ -631,7 +631,9 @@ def index(request: Request) -> str:
 
 
 # The archive's sections of "About the numbers", read from the registries where they are defined.
-app.state.about_sections = about.sections(constructs, note_base=RESEARCH_NOTE_BASE)
+app.state.about_sections = about.sections(constructs, note_base=RESEARCH_NOTE_BASE,
+                                          catalog=_centre.catalog)
+app.state.about_sources = lambda: methods.season_sources(_centre.catalog)
 # A browser asking for an address this app does not serve gets the site's own page (ADR-0034).
 errors.install(app)
 

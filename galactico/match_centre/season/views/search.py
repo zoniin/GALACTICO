@@ -1,5 +1,5 @@
-"""The season view of Search (``/search``) and its suggestions panel (PR 6.7). Built by wave
-P3-A.
+"""The season view of Search (``/search``) and its suggestions panel (PR 6.7).
+Built by wave P3-A.
 
 **The page** (ADR-0034's template): the H1 "Search", the answer (how many clubs, players and
 competitions match, or how to start), then the search field, prefilled, and the type filter
@@ -50,7 +50,7 @@ from .. import canon, http
 from .. import markup as ui
 from ..budget import RequestBudget
 from ..catalog import CATALOG_GATES, CREDIT_ORDER, Catalog, Entry
-from ..competitions import COMPETITIONS, CompetitionConfig
+from ..competitions import BY_SLUG, COMPETITIONS, CompetitionConfig
 from ..football_data import madrid_day
 from ..keys import MADRID_KEY, fold
 from ..model import Freshness, PersonRef, SquadEntry, TeamRef, View
@@ -62,7 +62,7 @@ from .player_copy import GROUP_WORDS
 router = APIRouter()
 
 __all__ = ["router", "CAP", "GROUP_SHOWN", "SUGGESTED", "KINDS", "search_fold",
-           "match_class", "Hit", "ordered", "LINES"]
+           "match_class", "Hit", "ordered", "squad_order", "search", "LINES"]
 
 CAP = 0
 """Search's cold cap (PLAN 3.6): it asks football-data.org nothing (SR-4)."""
@@ -76,6 +76,14 @@ _PUNCT = re.compile(r"[\-‐-―'‘’ʼ.]")
 _MAGNIFIER = ('<svg class="ui-search-icon" viewBox="0 0 20 20" aria-hidden="true" '
               'focusable="false"><circle cx="8.6" cy="8.6" r="5.6"/><path d="M12.8 12.8 '
               '17 17"/></svg>')
+_KIND_ICON = ('<svg class="search-row-icon" viewBox="0 0 24 24" aria-hidden="true" '
+              'focusable="false">{}</svg>')
+_LEAGUE_SHAPE = ('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/>'
+                 '<path d="M3.5 9.5h17M3.5 14.5h17M9 4.5v15"/>')
+_CUP_SHAPE = ('<path d="M7.5 4.5h9v4.2a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6.5H5a2.5 2.5 0 0 0 '
+              '2.5 3.2M16.5 6.5H19a2.5 2.5 0 0 1-2.5 3.2M12 13.2v3.3M8.5 19.5h7M9.5 16.5h5"/>')
+"""A competition's mark (PR 4.1: no logo): a table for a league or a league phase, a cup for a
+cup or a tournament; never the competition's emblem."""
 
 e = ui.e
 
@@ -176,8 +184,13 @@ async def _index(catalog: Catalog) -> Index:
                 for entry in madrid.value.squad:
                     found.players[entry.person.key] = (entry, MADRID_REF)
             return found
+        # The competitions the catalogue lists (the page's "every competition"), where it
+        # answered: the coverage line counts the same ones the page shows.
+        shown = {x.key for x in found.entries if x.kind == "competition"}
         for config in COMPETITIONS:
             if config.fd_code is None or config.madrid_only or not _listed(catalog, config):
+                continue
+            if shown and config.slug not in shown:
                 continue
             found.covered += 1
             try:
@@ -286,7 +299,11 @@ def _row(hit: Hit, links: ui.Links) -> str:
                 f"</span>{said}{meta}</span>")
         return _wrap(hit, body, links)
     else:
-        lead = '<span class="search-row-mark" data-kind="league" aria-hidden="true"></span>'
+        config = BY_SLUG.get(hit.key)
+        cup = config is not None and config.kind in ("cup", "tournament")
+        shape = _CUP_SHAPE if cup else _LEAGUE_SHAPE
+        lead = (f'<span class="search-row-mark" data-kind="{"cup" if cup else "league"}" '
+                f'aria-hidden="true">{_KIND_ICON.format(shape)}</span>')
         context = hit.context
     meta = f'<span class="search-row-meta">{e(context)}</span>' if context else ""
     body = (f'{lead}<span class="search-row-text"><span class="search-row-name">'
@@ -357,15 +374,47 @@ def _start(index: Index, links: ui.Links) -> str:
     madrid = next((x for x in index.entries if x.kind == "club" and x.key == MADRID_KEY), None)
     club = ""
     if madrid is not None:
-        club = (f'<section class="season-card search-group" data-kind="club" aria-labelledby='
-                f'"search-start-madrid"><div class="season-card-head"><h2 id="search-start-madrid">'
-                f'{e(MADRID_REF.name)}</h2></div><ol class="search-list">'
-                f'{_row(_hit(madrid, 0, index), links)}</ol></section>')
+        club = (f'<section class="season-card search-group search-start-madrid" data-kind="club"'
+                f' aria-labelledby="search-start-madrid"><div class="season-card-head">'
+                f'<h2 id="search-start-madrid">{e(MADRID_REF.name)}</h2></div>'
+                f'<ol class="search-list">{_row(_hit(madrid, 0, index), links)}</ol>'
+                f'{_squad(index, links)}</section>')
     return f'<div class="search-start">{club}{leagues}</div>'
 
 
+def squad_order(hits: Iterable[Hit]) -> list[Hit]:
+    """``search_copy.SQUAD_ORDER``: by shirt number (Wikipedia's squad list), a player with
+    none after, then A to Z (the folded name); the key keeps two of one name apart."""
+    return sorted(hits, key=lambda h: (not (h.mark or "").isdigit(),
+                                       int(h.mark) if (h.mark or "").isdigit() else 0,
+                                       search_fold(h.name), h.key))
+
+
+def _squad(index: Index, links: ui.Links) -> str:
+    """No search yet: Real Madrid's squad as the search holds it, a chip a player (his shirt
+    number and his name), each to his page."""
+    hits = squad_order(_hit(x, 0, index) for x in index.entries
+                       if x.kind == "player" and x.madrid)
+    chips = []
+    for hit in hits:
+        href = _link(hit, links)
+        body = (f'<span class="search-chip-mark" aria-hidden="true">{e(hit.mark or "—")}</span>'
+                f'<span class="search-chip-name">{e(hit.name)}</span>'
+                + (f'<span class="sr-only">, {e(hit.mark_said)}</span>' if hit.mark_said else ""))
+        inner = (f'<a class="search-chip" href="{e(href)}">{body}</a>' if href
+                 else f'<span class="search-chip">{body}</span>')
+        chips.append(f'<li>{inner}</li>')
+    if not chips:
+        return ""
+    return (f'<div class="search-squad"><h3 class="search-squad-head">{e(copy.SQUAD_TITLE)} '
+            f'<span class="season-card-meta">{len(chips)}</span></h3>'
+            f'<ul class="search-chips">{"".join(chips)}</ul>'
+            f'<p class="ui-order">{e(copy.SQUAD_ORDER)}</p></div>')
+
+
 def _coverage(index: Index) -> str:
-    return copy.coverage_line(index.covered, index.loading, keyless=index.keyless)
+    return copy.coverage_line(index.covered, index.loading, keyless=index.keyless,
+                              squad=bool(index.players))
 
 
 def _freshness(index: Index, now: datetime) -> Freshness:
@@ -373,6 +422,14 @@ def _freshness(index: Index, now: datetime) -> Freshness:
     # The coverage line under the results says what isn't held yet: the catalogue's own
     # partial lines would say it twice.
     return Freshness(through=None, checked=checked, lines=(), partial=bool(index.loading))
+
+
+def _shown(freshness: Freshness) -> Freshness:
+    """The freshness line as the page prints it: the coverage line already says what is
+    still loading, so the line isn't marked partial a second time (the reply's lifetime is
+    still the degraded one)."""
+    return Freshness(through=freshness.through, checked=freshness.checked,
+                     lines=freshness.lines, partial=False)
 
 
 def _credits(index: Index) -> list[str]:
@@ -431,7 +488,7 @@ async def search_page(request: Request) -> Response:
                       "</p>",
              "title": e(copy.TITLE), "answer": e(answer), "actions": "",
              "controls": controls, "primary": primary, "tabs": "",
-             "freshness": ui.freshness_line(freshness, delay=False),
+             "freshness": ui.freshness_line(_shown(freshness), delay=False),
              "about": ui.about(about)}
     canonical = "/search" + _query(canon.search_query({"q": q, "type": kind}))
     page = site_nav.page(request, "search", slots=slots, sources=credits, canonical=canonical)

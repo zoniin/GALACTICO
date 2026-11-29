@@ -11,9 +11,12 @@ fragments (PR 6.2), built in wave P2-A.
    time zone;
 3. the tabs, Summary in the HTML and the others on first opening (``?tab=`` without script):
    - **Summary**: the goals timeline (or the one line that says no free source names this
-     competition's scorers), "Appeared for Real Madrid" on Real Madrid's finished matches
-     (Wikipedia's appearance table, by revision), the match facts, and the line that says
-     what the free sources do not carry; before kick-off, both clubs' form comes first;
+     competition's scorers), Real Madrid's matchday squad on their finished La Liga and
+     Champions League matches (wave P3-B, P-D7: football-data.org's named lists, shown only
+     where every check of ``following_copy.CHECKS`` holds, else one line), "Appeared for
+     Real Madrid" on Real Madrid's finished matches (Wikipedia's appearance table, by
+     revision), the match facts, and the line that says what the free sources do not carry;
+     before kick-off, both clubs' form comes first;
    - **Table** (league and league-phase matches): "Before kick-off · After full time · Now",
      the two clubs bold on a filled row (never gold) with two places either side of each,
      the movement line ("After this result, Real Madrid moved up 2 places to 1st"), and the
@@ -35,9 +38,10 @@ season of its competition (the tables before and after, and the form), Real Madr
 competitions on their matches (their form), the source's own table where the budget reaches it
 (else the table worked out from the same results, its order line saying so), the home club's
 ground only where a list held carries it (never a request of its own), Real Madrid's season
-facts (appearances by match: Wikipedia, no football-data.org request), and the head-to-head
-where its tab is asked for. A list the budget cannot reach is left out and the page says so
-(the partial line, the degraded lifetime); the next view fills it.
+facts (appearances by match: Wikipedia, no football-data.org request), each Real Madrid
+player's named list where held (the matchday squad: no request, the warm run reads them), and
+the head-to-head where its tab is asked for. A list the budget cannot reach is left out and
+the page says so (the partial line, the degraded lifetime); the next view fills it.
 
 **R9.** Positions in the sentence, the "Before kick-off" table, both clubs' form and the
 head-to-head count only matches on days before the match's day (Europe/Madrid). "After full
@@ -93,6 +97,8 @@ from ..model import (
 )
 from ..revisions import PENDING
 from . import Season, season
+from . import following as squad_rules
+from . import following_copy as squad_copy
 from . import match_copy as copy
 from .competitions import table_markup
 
@@ -194,6 +200,8 @@ class Reads:
     teams: View[list[Team]] | None = None
     madrid: View[MadridFacts] | None = None
     madrid_down: bool = False
+    named: dict[int, squad_rules.NamedList] | None = None
+    fd_on: bool = False
     h2h: View[derive.H2H] | None = None
     h2h_line: str | None = None
     partial: bool = False
@@ -257,6 +265,10 @@ async def read(catalog: Catalog, first: View[Match], *, light: bool = False) -> 
             found.madrid = await catalog.madrid()
         except FeedError:
             found.madrid, found.madrid_down = None, True
+    found.fd_on = catalog.football is not None
+    if found.madrid is not None and squad_rules.covers(match):
+        # The matchday squad's lists: only where held (no request, P-D7).
+        found.named = await squad_rules.read_named(catalog, found.madrid.value, match)
     views = [first, found.goals, found.season, *found.others, found.madrid]
     found.partial = any(v is not None and v.freshness.partial for v in views)
     return found
@@ -329,6 +341,7 @@ class Composed:
     table_tab: bool
     forms: tuple[ClubForm, ...]
     appeared: Appeared | None
+    squad: squad_rules.MatchdaySquad | None
     facts: list[tuple[str, object]]
     facts_json: list[dict]
     h2h: derive.H2H | None
@@ -476,6 +489,22 @@ def _appeared(reads: Reads, match: Match) -> Appeared | None:
     if not players:
         return Appeared((), PENDING, None, None)
     return Appeared(players, None, revised, url)
+
+
+def _squad(reads: Reads, match: Match) -> squad_rules.MatchdaySquad | None:
+    """Real Madrid's matchday squad (PR 6.2 section 2, P-D7): ``following.matchday_squad``
+    on the facts and the named lists this view read, with Wikipedia's appearances in this
+    match for its fifth check; ``None`` where it is not worked out for this match."""
+    if reads.madrid is None or not squad_rules.covers(match):
+        return None
+    facts = reads.madrid.value
+    keys = {match.key, *match.legacy_keys}
+    for box in facts.article.matches:
+        if box.key in keys or keys & set(box.legacy_keys):
+            keys |= {box.key, *box.legacy_keys}
+    appeared = [a for a in facts.appearances if a.match in keys]
+    return squad_rules.matchday_squad(match, facts, reads.named, appeared=appeared,
+                                      fd_on=reads.fd_on)
 
 
 def _ground_fact(reads: Reads, match: Match, links: ui.Links) -> tuple[str, object] | None:
@@ -629,9 +658,11 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
                          madrid=madrid, events=events, positions=positions)
     forms = _forms(reads, match, day, madrid)
     appeared = _appeared(reads, match)
+    squad = _squad(reads, match)
     facts, facts_json = _facts(reads, match, links, day)
     h2h = reads.h2h.value if reads.h2h is not None else None
-    credits = _credits(reads, appeared=bool(appeared and appeared.players),
+    credits = _credits(reads, appeared=bool(appeared and appeared.players)
+                       or bool(squad and squad.shown),
                        tables=tables is not None, h2h=h2h is not None)
     freshness = _freshness(reads)
     state = "degraded" if reads.partial else http.match_state(match, now)
@@ -646,12 +677,16 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
         about += zones.about_lines(tables.rule)
     if h2h is not None:
         about.append(h2h.span)
+    if squad is not None:
+        about += list(squad_copy.SQUAD_ABOUT)
+    elif madrid is not None and match.status == "FINISHED":
+        about.append(squad_copy.SQUAD_NOT_COVERED)
     about += list(reads.match.missing)
     return Composed(
         match=match, asked=asked, now=now, links=links, day=day, madrid=madrid, events=events,
         coverage=coverage, goals_line=goals_line, count_lines=count_lines, answer=answer,
-        table=tables, table_tab=table_tab, forms=forms, appeared=appeared, facts=facts,
-        facts_json=facts_json,
+        table=tables, table_tab=table_tab, forms=forms, appeared=appeared, squad=squad,
+        facts=facts, facts_json=facts_json,
         h2h=h2h, h2h_line=reads.h2h_line, freshness=freshness, credits=credits, state=state,
         live=match.status in _LIVE, asof=asof, about=list(dict.fromkeys(about)),
         announce=_announce(match, seen, events))
@@ -869,6 +904,68 @@ def goals_section(c: Composed) -> str:
     return _section("mp-goals", copy.GOALS, timeline, cls="mp-goals", attrs=attrs)
 
 
+_SQUAD_GROUPS = (("GK", "Goalkeepers"), ("DF", "Defenders"), ("MF", "Midfielders"),
+                 ("FW", "Forwards"), (None, "Position not listed"))
+
+
+def _squad_player(c: Composed, person, goals: int = 0) -> str:
+    club = c.match.home if c.madrid == "home" else c.match.away
+    shirt = person.shirt
+    mark = (f'<span class="mp-shirt" aria-hidden="true">{shirt}</span>' if shirt is not None
+            else '<span class="mp-shirt" data-none aria-hidden="true">—</span>')
+    said = f'<span class="sr-only">Number {shirt}, </span>' if shirt is not None else ""
+    href = c.links.player(person.ref, club)
+    name = (f'<a class="mp-player-name" href="{ui.e(href)}">{ui.e(person.ref.name)}</a>'
+            if href else f'<span class="mp-player-name">{ui.e(person.ref.name)}</span>')
+    scored = ""
+    if goals:
+        count = f'<span class="mp-squad-goals-n">{goals}</span>' if goals > 1 else ""
+        scored = (f'<span class="mp-squad-goals">{_BALL}{count}<span class="sr-only">, '
+                  f'{ui.e(squad_copy.scored(goals))}</span></span>')
+    return f'<li class="mp-player">{mark}{said}{name}{scored}</li>'
+
+
+def _squad_section(c: Composed) -> str:
+    """Real Madrid's matchday squad (PR 6.2 section 2): by position, then shirt number, with
+    "Not named (N)" closed under it; or the one line that withholds it (MP-7)."""
+    found = c.squad
+    if found is None:
+        return ""
+    if not found.shown:
+        lines = f'<p class="mp-line">{ui.e(found.line or squad_copy.SQUAD_WITHHELD)}</p>'
+        if found.failed is not None:
+            lines += f'<p class="mp-caption">{ui.e(squad_copy.check_failed(found.failed))}</p>'
+        return _section("mp-squad", squad_copy.SQUAD_TITLE, lines,
+                        cls="mp-squad mp-squad-withheld")
+    goals = dict(found.goals)
+    groups = []
+    for group, label in _SQUAD_GROUPS:
+        people = [p for p in found.named
+                  if (p.group if p.group in ("GK", "DF", "MF", "FW") else None) == group]
+        if not people:
+            continue
+        items = "".join(_squad_player(c, p, goals.get(p.fd_id, 0)) for p in people)
+        groups.append(f'<div class="mp-squad-group" data-group="{group or "none"}">'
+                      f'<h3 class="mp-group-title">{ui.e(label)}'
+                      f'<span class="mp-group-count">{len(people)}</span></h3>'
+                      f'<ul class="mp-players">{items}</ul></div>')
+    rest = ""
+    if found.not_named:
+        items = "".join(_squad_player(c, p) for p in found.not_named)
+        rest = (f'<details class="ui-disclosure mp-not-named"><summary>'
+                f'{ui.e(squad_copy.not_named_label(len(found.not_named)))}</summary>'
+                f'<div class="ui-disclosure-body"><ul class="mp-players mp-not-named-list">'
+                f"{items}</ul></div></details>")
+    unjoined = squad_copy.unjoined_line([p.ref.name for p in found.unjoined])
+    note = f'<p class="mp-caption">{ui.e(unjoined)}</p>' if unjoined else ""
+    count = (f'<span class="mp-count">{ui.e(squad_copy.named_count(len(found.named)))}'
+             "</span>")
+    body = (f'<p class="mp-caption">{ui.e(squad_copy.SQUAD_SUBTITLE)}</p>'
+            f'<div class="mp-squad-groups">{"".join(groups)}</div>{rest}{note}'
+            f"{ui.order_line(squad_copy.SQUAD_ORDER)}")
+    return _section("mp-squad", squad_copy.SQUAD_TITLE, body, extra=count, cls="mp-squad")
+
+
 def _appeared_section(c: Composed) -> str:
     found = c.appeared
     if found is None:
@@ -944,6 +1041,7 @@ def summary(c: Composed) -> str:
             parts.append(f'<p class="mp-line mp-before">{ui.e(copy.BEFORE_KICKOFF)}</p>')
     else:
         parts.append(goals_section(c))
+    parts.append(_squad_section(c))
     parts.append(_appeared_section(c))
     parts.append(_facts_section(c))
     parts.append(f'<p class="mp-lacks">{ui.e(copy.LACKS)}</p>')
@@ -1269,6 +1367,26 @@ def payload(c: Composed) -> dict:
                          "group": entry.group if entry else None}
                         for entry, row in c.appeared.players],
         }
+    squad = None
+    if c.squad is not None:
+        found = c.squad
+
+        def person(p) -> dict:
+            return {"person": to_json(p.ref), "shirt": p.shirt, "group": p.group}
+
+        squad = {
+            "shown": found.shown,
+            "title": squad_copy.SQUAD_TITLE,
+            "line": found.line,
+            "subtitle": squad_copy.SQUAD_SUBTITLE if found.shown else None,
+            "order": squad_copy.SQUAD_ORDER if found.shown else None,
+            "named": [person(p) for p in found.named],
+            "not_named": [person(p) for p in found.not_named],
+            "unjoined": [to_json(p.ref) for p in found.unjoined],
+            "goals": [{"player": fd_id, "goals": n} for fd_id, n in found.goals],
+            "checks": [{"check": n, "held": ok, "rule": squad_copy.CHECKS[n]}
+                       for n, ok in found.checks],
+        }
     forms = [{"club": to_json(f.club), "caption": f.caption, "count": f.form.count,
               "asked": f.form.asked, "before": f.form.before, "outcomes": list(f.form.outcomes),
               "from": list(f.searched),
@@ -1287,6 +1405,7 @@ def payload(c: Composed) -> dict:
                   "coverage": to_json(list(c.coverage)), "line": c.goals_line,
                   "lines": list(c.count_lines)},
         "appeared": appeared,
+        "matchday_squad": squad,
         "facts": c.facts_json,
         "tables": tables,
         "form": {"order": copy.FORM_ORDER, "clubs": forms},

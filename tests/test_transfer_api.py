@@ -137,10 +137,14 @@ def test_page_and_catalogue_are_corpus_free_and_pass_the_copy_guard(client, thes
     page = client.get("/transfer")
     assert page.status_code == 200
     html = page.text
-    # The site shell: Squad & signings is the current destination. Served alone, the router's
-    # app has no /squad, so the destination links this page.
-    assert '<a href="/transfer" data-nav="squad" aria-current="page">' in html
-    assert "<title>Signings · Squad &amp; signings · Galáctico</title>" in html
+    # The site shell. Re-pinned in wave P4 (the nav switch, PLAN B6, ADR-0037): Signings sits
+    # under Real Madrid (its sub-navigation on the local app), no longer under a destination of
+    # its own (was data-nav="squad"). Served alone, the router's app serves none of Real
+    # Madrid's links, so the bar draws no link to a 404 and marks nothing current; the full
+    # app's mark is e2e/transfer.spec.js's.
+    assert "<title>Signings · Real Madrid · Galáctico</title>" in html
+    nav = html[html.index('<nav class="site-nav"'):]
+    assert 'data-nav="madrid"' not in nav[:nav.index("</nav>")]
     assert "<h1>Who could fill this position?</h1>" in html
     assets = ["/static/labs.css", "/static/labs-shared.css", "/static/planning.css",
               "/static/labs-shared.js", "/static/planning.js"]

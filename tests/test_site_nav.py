@@ -128,13 +128,21 @@ def test_the_module_is_dependency_free_and_ships_with_the_hosted_function():
 
 
 def test_five_destinations_in_one_order():
+    # Re-pinned in wave P4 (the nav switch, PLAN B6, PR 3.1, ADR-0037): was Matches, Table,
+    # Players, Lineup, Squad & signings. Table became Leagues, Players became Real Madrid,
+    # Squad & signings left the bar for Real Madrid's sub-navigation, Following joined it.
     assert [item.label for item in site_nav.NAV] == [
-        "Matches", "Table", "Players", "Lineup", "Squad & signings"]
+        "Matches", "Leagues", "Real Madrid", "Lineup", "Following"]
+    assert [item.key for item in site_nav.NAV] == [
+        "matches", "leagues", "madrid", "lineup", "following"]
     # Re-pinned (D1): every destination opens its current-season page first where one exists,
-    # on both apps; Players was ("/player", "/match-centre/scouting").
+    # on both apps; Players was ("/player", "/match-centre/scouting"). Re-pinned in wave P4
+    # (B6, ADR-0037): Lineup's are ("/lineup/builder", "/lineup", "/xi") and Real Madrid's
+    # ("/teams/86-real-madrid", "/match-centre/scouting", "/player").
     assert [item.hrefs for item in site_nav.NAV] == [
-        ("/match-centre", "/"), ("/match-centre/leagues",), ("/match-centre/scouting", "/player"),
-        ("/lineup", "/xi"), ("/squad", "/transfer")]
+        ("/match-centre", "/"), ("/competitions", "/match-centre/leagues"),
+        ("/teams/86-real-madrid", "/match-centre/scouting", "/player"),
+        ("/lineup/builder", "/lineup", "/xi"), ("/following",)]
     for item in site_nav.NAV:
         current = [href for href in item.hrefs
                    if site_nav._PAGE_AT.get(href) and site_nav.PAGES[
@@ -142,27 +150,43 @@ def test_five_destinations_in_one_order():
         if current:
             assert item.hrefs[0] == current[0], item.key
     # The phone tab bar's short label, the only one: the link is still named in full (H30).
-    assert [(item.key, item.short) for item in site_nav.NAV if item.short] == [("squad", "Squad")]
+    # Re-pinned in wave P4 (PR 3.1's phone labels, ADR-0037): was ("squad", "Squad").
+    assert [(item.key, item.short) for item in site_nav.NAV if item.short] == [
+        ("madrid", "Madrid")]
     nav = site_nav.nav_markup(None, ALL_ROUTES)
-    assert ('<span class="site-nav-label" data-short="Squad">Squad &amp; signings</span>'
-            in nav)
+    assert '<span class="site-nav-label" data-short="Madrid">Real Madrid</span>' in nav
     assert scan_labels([item.short for item in site_nav.NAV if item.short]) == []
     assert "opponent" not in str(site_nav.NAV) and "desk" not in str(site_nav.NAV)
     assert scan_labels([item.label for item in site_nav.NAV]) == []
+    # Every icon is drawn in strokes, none a crest or an image (PR 3.1, 4.1).
+    for item in site_nav.NAV:
+        assert "<image" not in item.icon and "<text" not in item.icon and "href" not in \
+            item.icon, item.key
 
 
 def test_the_nav_lists_only_what_the_app_serves_and_links_its_first_route():
+    # Re-pinned in wave P4 (the nav switch, ADR-0037): the five destinations of PR 3.1. The
+    # builder (/lineup/builder) is in ALL_ROUTES, so the full set's Lineup opens it; until L4
+    # serves it, both apps' Lineup opens the board (/lineup).
     full = NAV_LINK.findall(site_nav.nav_markup(None, ALL_ROUTES))
     assert [(href, key) for href, key, _ in full] == [
-        ("/match-centre", "matches"), ("/match-centre/leagues", "table"),
-        ("/match-centre/scouting", "players"), ("/lineup", "lineup"), ("/squad", "squad")]
-    hosted = NAV_LINK.findall(site_nav.nav_markup(None, HOSTED_ROUTES))
+        ("/match-centre", "matches"), ("/competitions", "leagues"),
+        ("/teams/86-real-madrid", "madrid"), ("/lineup/builder", "lineup"),
+        ("/following", "following")]
+    served = HOSTED_ROUTES | {"/competitions", "/teams/86-real-madrid", "/following"}
+    hosted = NAV_LINK.findall(site_nav.nav_markup(None, served))
     assert [(href, key) for href, key, _ in hosted] == [
-        ("/match-centre", "matches"), ("/match-centre/leagues", "table"),
-        ("/match-centre/scouting", "players"), ("/lineup", "lineup")]
-    archive_only = NAV_LINK.findall(site_nav.nav_markup(None, {"/xi", "/transfer", "/"}))
+        ("/match-centre", "matches"), ("/competitions", "leagues"),
+        ("/teams/86-real-madrid", "madrid"), ("/lineup", "lineup"),
+        ("/following", "following")]
+    # Before the season pages are served, each destination falls back to its next route.
+    old = NAV_LINK.findall(site_nav.nav_markup(None, HOSTED_ROUTES))
+    assert [(href, key) for href, key, _ in old] == [
+        ("/match-centre", "matches"), ("/match-centre/leagues", "leagues"),
+        ("/match-centre/scouting", "madrid"), ("/lineup", "lineup")]
+    archive_only = NAV_LINK.findall(site_nav.nav_markup(None, {"/xi", "/player", "/"}))
     assert [(href, key) for href, key, _ in archive_only] == [
-        ("/", "matches"), ("/xi", "lineup"), ("/transfer", "squad")]
+        ("/", "matches"), ("/player", "madrid"), ("/xi", "lineup")]
     assert NAV_LINK.findall(site_nav.nav_markup(None, set())) == []
     assert "aria-current" not in site_nav.nav_markup(None, ALL_ROUTES)
 
@@ -194,10 +218,14 @@ def test_the_season_chip_names_the_season_of_every_number():
         start = season_start(day)
         assert site_nav.current_season(day) == f"{start}/{str(start + 1)[-2:]}"
     today = date(2026, 11, 26)
+    # Re-pinned in wave P4 (ADR-0037): the archive chip's league is a span of its own, which a
+    # narrow phone hides (the header's search link needs its room at 320 px).
     chip = re.compile(r'<span class="season-chip" data-season="(\w+)"><span class="sr-only">'
-                      r'Season </span>([^<]+)</span>')
+                      r'Season </span>((?:[^<]|<span class="season-chip-more">[^<]*</span>)+)'
+                      r'</span>')
     for spec in site_nav.PAGES.values():
-        found = chip.findall(site_nav.header_markup(spec, ALL_ROUTES, today=today))
+        found = [(kind, re.sub(r"<[^>]+>", "", label)) for kind, label in chip.findall(
+            site_nav.header_markup(spec, ALL_ROUTES, today=today))]
         expected = {"current": [("current", "2026/27")],
                     "archive": [("archive", "2017/18 archive · La Liga")], None: []}
         assert found == expected[spec.season], spec.key
@@ -211,26 +239,84 @@ def test_the_season_chip_names_the_season_of_every_number():
     assert "$('map-season').hidden = role || !sample || Boolean(sample.imported);" in script
 
 
+SEARCH_FORM = re.compile(
+    r'<form class="site-search" role="search" action="/search" method="get" '
+    r'data-search-suggest><label class="sr-only" for="site-search-q">([^<]+)</label>'
+    r'<span class="site-search-field"><svg class="site-search-icon" [^>]*aria-hidden="true"'
+    r'[^>]*>.*?</svg><input class="site-search-input" id="site-search-q" type="search" '
+    r'name="q" maxlength="60" [^>]*></span></form>'
+    r'<a href="/search" class="site-search-link"><svg class="site-search-icon" [^>]*'
+    r'aria-hidden="true"[^>]*>.*?</svg><span class="sr-only">([^<]+)</span></a>'
+    r'<script src="(/static/season/search\.js\?v=[0-9a-f]{8})" defer></script>')
+
+
+def test_the_header_search_is_a_get_form_with_a_magnifier_and_a_hidden_label():
+    # PR 3.2 (wave P3-A, ADR-0037): on every page but Search's own, where the app serves
+    # /search: a GET form (it works without script) whose accessible name is a visually
+    # hidden label, never a placeholder alone, beside a visible magnifier; the 44 px icon link
+    # that opens /search where the header has no room for the field (a plain link, so the
+    # crawl gate reaches Search from every page: G-10); and the suggestions' script, which
+    # needs no other.
+    today = date(2026, 11, 26)
+    served = ALL_ROUTES | {"/search"}
+    for spec in site_nav.PAGES.values():
+        header = site_nav.header_markup(spec, served, today=today)
+        found = SEARCH_FORM.findall(header)
+        if spec.path == "/search":
+            assert found == [] and "site-search" not in header, spec.key
+            continue
+        assert len(found) == 1, spec.key
+        label, link, script = found[0]
+        assert label == link == site_nav.SEARCH_LABEL == "Search clubs, players and leagues"
+        assert script == site_nav.asset_url(site_nav.SEARCH_SCRIPT)
+        # In the tools, before the season chip and the theme switch (PR 3.2's order).
+        tools = header[header.index('<div class="site-tools">'):]
+        order = [tools.index(part) for part in ("site-search", "season-chip", "theme-toggle")
+                 if part in tools]
+        assert order == sorted(order) and tools.startswith('<div class="site-tools"><form '
+                                                           'class="site-search"'), spec.key
+        # Without /search served, no field and no link that would lead to a 404.
+        assert "site-search" not in site_nav.header_markup(spec, ALL_ROUTES - {"/search"},
+                                                           today=today)
+    assert scan_labels([site_nav.SEARCH_LABEL]) == []
+    # The sheet shows the field from 1280 px (and between 641 and 960), the icon link from 961
+    # to 1279 px and on a phone, the link 44 px square.
+    sheet = (ROOT / "web" / "components.css").read_text(encoding="utf-8")
+    for query in ("@media (min-width: 961px) and (max-width: 1279px) {",
+                  "@media (max-width: 640px) {"):
+        narrow = sheet.index(query)
+        rules = sheet[narrow:sheet.index("}\n  }", narrow)]
+        assert ".site-search {\n      display: none;" in rules, query
+        assert ".site-search-link {\n      display: inline-grid;" in sheet[narrow:], query
+    link = sheet[sheet.index("  .site-search-link {"):]
+    assert "width: var(--target-touch);" in link[:400] and "height: var(--target-touch);" in \
+        link[:400]
+
+
 def test_every_page_has_one_title_in_one_pattern():
     titles = {key: site_nav.title(spec) for key, spec in site_nav.PAGES.items()}
+    # Re-pinned in wave P4 (the nav switch, ADR-0037): each page under its PR 3.1 destination.
+    # Was: Table, Players and Squad & signings; "Lineup" is the board's name in its row
+    # ("Lineup board", PR 3.1) now that the builder joins Lineup.
     assert titles == {
-        "matches": "Matches · Galáctico", "table": "Table · Galáctico",
-        "scouting": "Goals by opponent · Players · Galáctico", "lineup": "Lineup · Galáctico",
-        "player": "Player profiles · Players · Galáctico",
+        "matches": "Matches · Galáctico", "table": "Table · Leagues · Galáctico",
+        "scouting": "Goals by opponent · Real Madrid · Galáctico",
+        "lineup": "Lineup board · Lineup · Galáctico",
+        "player": "Player profiles · Real Madrid · Galáctico",
         "match": "Match reports · Matches · Galáctico",
         "xi": "Check against targets · Lineup · Galáctico",
-        "squad": "Squad depth · Squad & signings · Galáctico",
-        "transfer": "Signings · Squad & signings · Galáctico",
+        "squad": "Squad depth · Real Madrid · Galáctico",
+        "transfer": "Signings · Real Madrid · Galáctico",
         "about": "About the numbers · Galáctico",
-        # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season pages, under the current
-        # destinations until P4. An entity page's view hands over its own name ("Real Madrid").
+        # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season pages. An entity page's view
+        # hands over its own name ("Real Madrid").
         # Re-pinned in wave P1 (P1 root step, P0-A R4, ADR-0037): "matches" is the season
         # Matches page; the old board, kept for its old links, is "board".
         "board": "Matches · Galáctico", "season_match": "Match · Matches · Galáctico",
-        "leagues": "Leagues · Table · Galáctico",
-        "competition": "Competition · Table · Galáctico", "team": "Club · Table · Galáctico",
-        "madrid": "Real Madrid · Players · Galáctico",
-        "season_player": "Player · Players · Galáctico",
+        "leagues": "Leagues · Galáctico",
+        "competition": "Competition · Leagues · Galáctico", "team": "Club · Leagues · Galáctico",
+        "madrid": "Real Madrid · Galáctico",
+        "season_player": "Player · Real Madrid · Galáctico",
         "builder": "Lineup builder · Lineup · Galáctico", "search": "Search · Galáctico",
         "following": "Following · Galáctico"}
     assert scan_labels(list(titles.values())) == []
@@ -260,19 +346,24 @@ def test_a_destination_with_two_pages_lists_both_under_the_header():
     # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): Leagues, the Real Madrid page and the
     # builder join their destinations' rows once served; an entity page (no path) is never in
     # a row.
+    # Re-pinned in wave P4 (the nav switch, PLAN B6, PR 3.1, ADR-0037): Matches: Matches and
+    # Match reports; Leagues: the competitions and the table worked out from results (until
+    # its 308, P-D3); Real Madrid: the club page, Goals by opponent and, locally, Player
+    # profiles, Squad depth and Signings; Lineup: the builder (served from L4), the board and,
+    # locally, Check against targets. Following has one page.
     expected = {
         "matches": [("/match-centre", "Matches", "2026/27"),
                     ("/match", "Match reports", "2017/18 archive")],
-        "table": [("/match-centre/leagues", "Table", "2026/27"),
-                  ("/competitions", "Leagues", "2026/27")],
-        "players": [("/match-centre/scouting", "Goals by opponent", "2026/27"),
-                    ("/teams/86-real-madrid", "Real Madrid", "2026/27"),
-                    ("/player", "Player profiles", "2017/18 archive")],
-        "lineup": [("/lineup", "Lineup", "2026/27"),
-                   ("/lineup/builder", "Lineup builder", "2026/27"),
+        "leagues": [("/competitions", "Leagues", "2026/27"),
+                    ("/match-centre/leagues", "Table", "2026/27")],
+        "madrid": [("/teams/86-real-madrid", "Real Madrid", "2026/27"),
+                   ("/match-centre/scouting", "Goals by opponent", "2026/27"),
+                   ("/player", "Player profiles", "2017/18 archive"),
+                   ("/squad", "Squad depth", "2017/18 archive"),
+                   ("/transfer", "Signings", "2017/18 archive")],
+        "lineup": [("/lineup/builder", "Lineup builder", "2026/27"),
+                   ("/lineup", "Lineup board", "2026/27"),
                    ("/xi", "Check against targets", "2017/18 archive")],
-        "squad": [("/squad", "Squad depth", "2017/18 archive"),
-                  ("/transfer", "Signings", "2017/18 archive")],
     }
     for spec in site_nav.PAGES.values():
         sub = site_nav.subnav_markup(spec, ALL_ROUTES, today=today)
@@ -382,12 +473,16 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
     # Matches (/match-centre) is the season page (P1 root step, P0-A R4).
     # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page (/teams/86-real-madrid)
     # is served on both.
+    # Re-pinned in wave P3 (PLAN P3-A, P3-B, ADR-0037): Search (/search) and Following
+    # (/following) are served on both.
     assert set(pages) == ({"/match-centre", "/match-centre/leagues", "/match-centre/scouting",
-                           "/lineup", "/about", "/competitions", "/teams/86-real-madrid"}
+                           "/lineup", "/about", "/competitions", "/teams/86-real-madrid",
+                           "/search", "/following"}
                           if app == "hosted"
                           else {spec.path for spec in site_nav.PAGES.values()
                                 if spec.path and not spec.file.startswith("season/")}
-                          | {"/match-centre", "/competitions", "/teams/86-real-madrid"})
+                          | {"/match-centre", "/competitions", "/teams/86-real-madrid",
+                             "/search", "/following"})
     for path in [*pages, "/"]:
         reply = client.get(path)
         assert reply.status_code == 200 and reply.headers["content-type"].startswith("text/html")
@@ -404,7 +499,9 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
         for href, _, _ in links:
             assert client.get(href).status_code == 200, href
         current = [key for _, key, mark in links if mark]
-        assert len(current) == (0 if path == "/about" else 1), path
+        # Re-pinned in wave P3 (PLAN P3-A, PR 3.3, ADR-0037): Search is under no destination
+        # (the header's form shows it), as About is.
+        assert len(current) == (0 if path in ("/about", "/search") else 1), path
         # The new sheets load first, in layer order, before any sheet of the page.
         order = [html.index(f"/static/{name}") for name in ("tokens.css", "base.css",
                                                             "components.css")]
@@ -438,7 +535,9 @@ def test_slash_is_matches_on_both_apps_and_old_links_keep_working(hosted, local)
     moved = local.get("/?player=3359&view=compare", follow_redirects=False)
     assert moved.status_code == 308
     assert moved.headers["location"] == "/player?player=3359&view=compare"
-    assert "<title>Player profiles · Players · Galáctico</title>" in local.get("/player").text
+    # Re-pinned in wave P4 (the nav switch, ADR-0037): Player profiles is Real Madrid's.
+    assert "<title>Player profiles · Real Madrid · Galáctico</title>" in local.get(
+        "/player").text
     for path in ("/match", "/xi", "/squad", "/transfer", "/match?id=2565907"):
         assert local.get(path).status_code == 200, path
     # The hosted app has no Player Lab: the same link opens Matches there, never a 404.
@@ -463,9 +562,10 @@ def test_a_missing_page_is_the_sites_own_page_and_an_api_keeps_its_json(hosted):
         assert f"<h1>{heading}</h1>" in page and '<header class="site-header"' in page
         assert "<title>Page not found · Galáctico</title>" in page
         # Re-pinned (H23): the ways on are the navigation the app serves, Players included
-        # (was Matches, Table and Lineup only).
+        # (was Matches, Table and Lineup only). Re-pinned in wave P4 (the nav switch,
+        # ADR-0037): PR 3.1's five destinations.
         assert re.findall(r'<a class="ui-btn[^"]*" href="([^"]+)"', page) == [
-            "/match-centre", "/match-centre/leagues", "/match-centre/scouting", "/lineup"]
+            "/match-centre", "/competitions", "/teams/86-real-madrid", "/lineup", "/following"]
         assert page.count("ui-btn-primary") == 1
         assert '"detail"' not in page
         assert scan_labels(shell.visible_text(reply.text)) == []
@@ -486,8 +586,10 @@ def test_the_local_app_answers_a_missing_page_with_the_same_designed_page(local)
     assert reply.status_code == 404 and reply.headers["content-type"].startswith("text/html")
     page = html.unescape(reply.text)
     assert "<h1>That page isn’t here</h1>" in page and '<header class="site-header"' in page
+    # Re-pinned in wave P4 (the nav switch, ADR-0037): PR 3.1's five destinations; the
+    # archive's Squad depth is under Real Madrid now, not a destination of its own.
     assert re.findall(r'<a class="ui-btn[^"]*" href="([^"]+)"', page) == [
-        "/match-centre", "/match-centre/leagues", "/match-centre/scouting", "/lineup", "/squad"]
+        "/match-centre", "/competitions", "/teams/86-real-madrid", "/lineup", "/following"]
     assert scan_labels(shell.visible_text(reply.text)) == []
     for path, headers in (("/api/nope", browser), ("/static/nope.css", browser), ("/nope", {})):
         reply = local.get(path, headers=headers)
@@ -509,21 +611,27 @@ def test_about_the_numbers_lists_what_this_app_serves(hosted, local, monkeypatch
     answer = re.compile(r'<p class="page-answer">([^<]*)</p>')
     hosted_page = hosted.get("/about").text
     # Re-pinned under ADR-0034 (S4): both apps explain how this season's numbers are gathered.
-    assert sections.findall(hosted_page) == ["this-season", "sources"]
+    # Re-pinned in wave P4 (PR 6.10, ADR-0037): and which source covers each competition
+    # (PR 2.1's table, with PR 2.2's independence line); football-data.org's section shows
+    # only on an app that reads it (tests/test_about_season.py), and these two read none.
+    assert sections.findall(hosted_page) == ["this-season", "competitions", "sources"]
     # The hosted site serves no archive and no StatsBomb-derived analysis (R7).
     assert "StatsBomb" not in hosted_page and "Pappalardo" in hosted_page
     # It promises what it holds.
-    said = ("How this season’s results, tables and goals are gathered and where every number "
-            "comes from.")
+    said = ("How this season’s results, tables and goals are gathered, which source covers "
+            "each competition and where every number comes from.")
     assert answer.findall(html.unescape(hosted_page)) == [said]
     assert "Results through" in hosted_page and "five games" in hosted_page
+    assert "not affiliated with Real Madrid CF" in hosted_page
     local_page = local.get("/about").text
     assert sections.findall(local_page) == [
-        "why-only-five", "evidence-classes", "verdicts", "not-measured", "this-season", "sources"]
+        "why-only-five", "evidence-classes", "verdicts", "not-measured", "this-season",
+        "competitions", "sources"]
     assert answer.findall(html.unescape(local_page)) == [
         "Why only five measures are shown, what kind of number each one is, which claims have "
         "been tested and how they stand, what this site does not measure, how this season’s "
-        "results, tables and goals are gathered and where every number comes from."]
+        "results, tables and goals are gathered, which source covers each competition and "
+        "where every number comes from."]
     contents = re.search(r'<nav class="about-contents".*?</nav>', local_page, re.S).group(0)
     assert re.findall(r'href="#([\w-]+)"', contents) == sections.findall(local_page)
     # The sources table names every source the pages read; the one analysis formed from
@@ -666,9 +774,10 @@ def test_the_hosted_bundle_ships_what_the_hosted_app_reads_and_no_archive_page(h
     # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Leagues' page, shipped by web/season/**;
     # Matches is the season page, and the old board (its old links) still ships (P0-A R4).
     # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page, shipped by web/season/**.
+    # Re-pinned in wave P3 (PLAN P3-A, P3-B, ADR-0037): Search's and Following's pages.
     assert hosted_pages == {"season/matches.html", "leagues.html", "scouting.html",
                             "studio.html", "about.html", "season/competitions.html",
-                            "season/team.html"}
+                            "season/team.html", "season/search.html", "season/following.html"}
     board = site_nav.PAGES["board"].file
     for name in sorted(hosted_pages | {board, site_nav.MISSING.file} | set(HOSTED)):
         assert _shipped(f"web/{name}", patterns), name

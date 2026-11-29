@@ -145,7 +145,9 @@ test('the board opens on the day the server picks and the report answers who sco
   await expect(goals.nth(1)).toContainText('K. Forward (pen.)');
   await expect(goals.nth(1)).toContainText('25′');
   await expect(goals.nth(2)).toContainText('Scorer not named');
-  await expect(page.getByRole('link', {name: 'Real Madrid', exact: true})).toHaveAttribute('href', /league=ucl&team=Real/);
+  // Re-pinned in wave P4 (the nav switch, ADR-0037): the header's navigation has a "Real
+  // Madrid" destination, so the club's name is looked for in the page itself.
+  await expect(page.locator('main').getByRole('link', {name: 'Real Madrid', exact: true})).toHaveAttribute('href', /league=ucl&team=Real/);
   // The club's name is the one link (its schedule, which leads to its table row): no stray "Table".
   await expect(page.locator('#report .mc-club-table')).toHaveCount(0);
   await expect(page.locator('#report').getByRole('link', {name: 'Table'})).toHaveCount(0);
@@ -317,7 +319,7 @@ test('league table opens a club schedule and links the fixture to its report', a
   await expect(page.locator('#table tr[aria-selected="true"] .club')).toHaveText('Test Club');
   await expect(page.locator('#table tr[data-madrid] .club')).toHaveText('Real Madrid');
   await expect(page.getByRole('tab', {name: 'La Liga'})).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('link', {name: 'Real Madrid', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Real Madrid', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Real Madrid', exact: true})).toBeVisible();
   await expect(page.locator('.page-answer')).toHaveText(table.club_answer);
   await expect(page).toHaveURL(/team=Real\+Madrid/);
@@ -408,7 +410,7 @@ test('a date shows only when one was chosen, with the way back to the latest tab
   await expect(page.locator('#day-text')).toHaveText('Choose a date');
   expect(new URL(page.url()).searchParams.get('day')).toBeNull();
   // A club's schedule has no date control (H16, H34).
-  await page.getByRole('link', {name: 'Real Madrid', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Real Madrid', exact: true}).click();
   await expect(page.getByRole('heading', {name: 'Real Madrid', exact: true})).toBeFocused();
   await expect(page.locator('#dates')).toBeHidden();
 });

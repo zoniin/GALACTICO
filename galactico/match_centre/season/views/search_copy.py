@@ -20,9 +20,10 @@ from collections.abc import Mapping
 
 __all__ = [
     "TITLE", "EMPTY_ANSWER", "ORDER_LINE", "RULE_LINE", "SOURCE_LINE", "KEYLESS_LINE",
+    "KEYLESS_UNREAD_LINE",
     "TYPE_NAMES", "GROUP_TITLES", "LABEL", "PLACEHOLDER", "SUBMIT", "START_TITLE",
-    "START_LINE", "CLEAR", "LINES", "none_of_kind", "answer", "coverage_line",
-    "suggestion_count", "show_all", "result_words",
+    "SQUAD_TITLE", "SQUAD_ORDER", "CLEAR", "LINES", "none_of_kind", "answer",
+    "coverage_line", "suggestion_count", "show_all", "result_words",
 ]
 
 TITLE = "Search"
@@ -39,6 +40,11 @@ SOURCE_LINE = ("Search reads only what this site already holds: the clubs and sq
 KEYLESS_LINE = ("Search covers the competitions this site reads, Real Madrid and Real Madrid’s "
                 "squad: other clubs’ squads come from a source this site can’t reach right "
                 "now.")
+KEYLESS_UNREAD_LINE = ("Search covers the competitions this site reads and Real Madrid: Real "
+                       "Madrid’s squad list couldn’t be read just now, and other clubs’ squads "
+                       "come from a source this site can’t reach right now.")
+"""The keyless line where Wikipedia's squad list wasn't read: never "covers the squad" while
+it holds none (P4 root step, R8)."""
 TYPE_NAMES = {"all": "All", "club": "Clubs", "player": "Players", "competition": "Leagues"}
 """The type filter strip (PR 6.7), in this order."""
 GROUP_TITLES = {"club": "Clubs", "player": "Players", "competition": "Leagues"}
@@ -47,13 +53,14 @@ LABEL = "Search clubs, players and leagues"
 PLACEHOLDER = "Club, player or league"
 SUBMIT = "Search"
 START_TITLE = "Every competition this site reads"
-START_LINE = "Or start from Real Madrid:"
+SQUAD_TITLE = "Squad"
+SQUAD_ORDER = "By shirt number (Wikipedia’s squad list), then A to Z."
 CLEAR = "Clear the search"
 
 LINES: tuple[str, ...] = (
-    TITLE, EMPTY_ANSWER, ORDER_LINE, RULE_LINE, SOURCE_LINE, KEYLESS_LINE,
+    TITLE, EMPTY_ANSWER, ORDER_LINE, RULE_LINE, SOURCE_LINE, KEYLESS_LINE, KEYLESS_UNREAD_LINE,
     *TYPE_NAMES.values(), *GROUP_TITLES.values(), LABEL, PLACEHOLDER, SUBMIT, START_TITLE,
-    START_LINE, CLEAR,
+    SQUAD_TITLE, SQUAD_ORDER, CLEAR,
 )
 """Every fixed string of this module, for the copy-guard test."""
 
@@ -89,10 +96,12 @@ def none_of_kind(kind: str, q: str) -> str:
     return f"No {_WORDS[kind][0]} matches “{q}”."
 
 
-def coverage_line(covered: int, loading: int, *, keyless: bool = False) -> str:
-    """Which competitions' clubs and squads the search holds (PL 3.7: cached teams only)."""
+def coverage_line(covered: int, loading: int, *, keyless: bool = False,
+                  squad: bool = True) -> str:
+    """Which competitions' clubs and squads the search holds (PL 3.7: cached teams only).
+    ``squad``: whether Real Madrid's squad is held (keyless, it is the only one)."""
     if keyless:
-        return KEYLESS_LINE
+        return KEYLESS_LINE if squad else KEYLESS_UNREAD_LINE
     unit = "competition" if covered == 1 else "competitions"
     line = f"Search covers the clubs and squads of {covered} {unit}."
     if loading:

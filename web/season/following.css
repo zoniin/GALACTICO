@@ -240,6 +240,31 @@
     white-space: nowrap;
   }
 
+  /* On one line the parts are dotted apart; on a wide card each takes its own line. */
+  .fl-fixture-comp,
+  .fl-fixture-round {
+    white-space: nowrap;
+  }
+
+  .fl-fixture-meta > .fl-fixture-day ~ :is(.fl-fixture-comp, .fl-fixture-round)::before {
+    content: "·";
+    margin-right: var(--space-2);
+    color: var(--text-subtle);
+  }
+
+  .fl-fixture-until:not(:empty) {
+    color: var(--accent-strong);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+
+  .fl-fixture-until:not(:empty)::before {
+    content: "·";
+    margin-right: var(--space-2);
+    color: var(--text-subtle);
+    font-weight: var(--weight-regular);
+  }
+
   .fl-fixture .ui-match-row-when {
     display: inline-flex;
     align-items: center;
@@ -273,8 +298,18 @@
 
     .fl-fixture-meta {
       display: grid;
+      align-content: center;
       gap: 2px;
       padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+    }
+
+    .fl-fixture-meta > .fl-fixture-day ~ :is(.fl-fixture-comp, .fl-fixture-round)::before,
+    .fl-fixture-until:not(:empty)::before {
+      content: none;
+    }
+
+    .fl-fixture-until:not(:empty) {
+      margin-top: 2px;
     }
 
     .fl-form {
@@ -300,6 +335,17 @@
 
     .fl-club-name {
       font-size: var(--text-xl);
+    }
+
+    /* Tighter pills, so a club's two places share a line at 390 px. */
+    .fl-places {
+      gap: 6px;
+    }
+
+    .fl-place {
+      gap: 6px;
+      min-height: 28px;
+      padding: 2px 10px;
     }
   }
 

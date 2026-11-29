@@ -12,6 +12,9 @@
      .ui-timeline           the goals by minute: one column on a phone (minute, scorer and his
                             club, the result after the goal); from 560 px of room, two-sided
                             about a spine, home on the left, away on the right
+     .mp-squad              Real Madrid's matchday squad (wave P3-B): the named players by
+                            position in a squad sheet, a ball by each scorer, "Not named"
+                            closed under it; or the one line that withholds it
      .mp-appeared           "Appeared for Real Madrid": shirt numbers and names by position
      .mp-seg                the Table tab's three tables (Before kick-off, After full time, Now)
      .mp-form               a club's form: its strip, its caption, its results newest first
@@ -537,6 +540,99 @@
       border-radius: var(--radius-pill);
       background: var(--surface-1);
     }
+  }
+
+  /* ------------------------------------------------------------ the matchday squad */
+
+  /* A squad sheet: the four position groups side by side where there is room (two on a
+     phone, one at 320 px), each a column of shirt numbers and names under a ruled title. */
+  .mp-squad {
+    container: mp-squad / inline-size;
+  }
+
+  .mp-squad-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+    gap: var(--space-4) var(--space-5);
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .mp-squad-group {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .mp-squad-group > .mp-group-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-bottom: var(--space-1);
+    border-bottom: 2px solid var(--border-control);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .mp-group-count {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+
+  /* A name in a list line is an inline link (WCAG 2.5.8): 36 px rows keep 23 names calm. */
+  .mp-squad .mp-player {
+    min-height: 36px;
+  }
+
+  .mp-squad .mp-shirt[data-none] {
+    color: var(--text-muted);
+  }
+
+  .mp-squad-goals {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mp-squad-goals > .ui-timeline-ball {
+    width: 14px;
+    height: 14px;
+    stroke: var(--text);
+  }
+
+  .mp-not-named.ui-disclosure {
+    margin: 0;
+  }
+
+  .mp-not-named .ui-disclosure-body {
+    padding-top: 0;
+  }
+
+  .mp-not-named-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+    column-gap: var(--space-4);
+  }
+
+  .mp-not-named-list .mp-shirt {
+    background: transparent;
+    color: var(--text-muted);
+  }
+
+  .mp-not-named-list .mp-player-name {
+    color: var(--text-muted);
+  }
+
+  .mp-squad .ui-order,
+  .mp-squad-withheld .mp-caption {
+    margin: 0;
   }
 
   /* ------------------------------------------------------------ appeared for Real Madrid */

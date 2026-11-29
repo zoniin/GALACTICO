@@ -532,8 +532,13 @@
   }
 
   .mh-rail-next .ui-next-match-eyebrow,
-  .mh-rail-next .ui-next-match-v {
+  .mh-rail-next .ui-next-match-v,
+  .mh-rail-next .ui-next-match-result > [aria-hidden] {
     color: var(--on-hero-muted);
+  }
+
+  .mh-rail-next .ui-next-match-result {
+    color: var(--on-hero);
   }
 
   .mh-rail-next .ui-next-match-when {

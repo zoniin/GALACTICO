@@ -786,6 +786,18 @@ def _shared_positions(values: Sequence[int | None]) -> list[str]:
     return out
 
 
+MADRID_COMPETITIONS = ("la-liga", "champions-league", "copa-del-rey", "supercopa")
+"""Real Madrid's competitions in PR 2.1's fixed order, the order a player's goals are broken
+down in (the Player page's Season table follows it too)."""
+
+
+def _fixed(by: Iterable[tuple[str, Any, Any]]) -> list[tuple[str, Any, Any]]:
+    """A player's competitions in the fixed order; one this order does not name goes last, in
+    the article's order."""
+    rank = {slug: i for i, slug in enumerate(MADRID_COMPETITIONS)}
+    return sorted(by, key=lambda row: rank.get(row[0], len(rank)))
+
+
 def _madrid_leaders(facts: Facts, links: ui.Links, key: str) -> tuple[str, dict]:
     mine = facts.facts
     if mine is None:
@@ -803,7 +815,7 @@ def _madrid_leaders(facts: Facts, links: ui.Links, key: str) -> tuple[str, dict]
         href = links.player(person, MADRID_REF)
         name = (f'<a class="ui-leader-name" href="{e(href)}">{e(person.name)}</a>' if href
                 else f'<span class="ui-leader-name">{e(person.name)}</span>')
-        split = " · ".join(f"{BY_SLUG[c].name} {g}" for c, _, g in entry["by"]
+        split = " · ".join(f"{BY_SLUG[c].name} {g}" for c, _, g in _fixed(entry["by"])
                            if g and c in BY_SLUG)
         unit = "goal" if entry["goals"] == 1 else "goals"
         items.append(
@@ -816,7 +828,7 @@ def _madrid_leaders(facts: Facts, links: ui.Links, key: str) -> tuple[str, dict]
     payload = {"order": copy.LEADERS_ORDER,
                "lines": [{"person": to_json(t["person"]), "goals": t["goals"],
                           "competitions": [{"competition": c, "goals": g}
-                                           for c, _, g in t["by"]]} for t in scorers]}
+                                           for c, _, g in _fixed(t["by"])]} for t in scorers]}
     return (f'<ol class="ui-leader-list tm-leaders">{"".join(items)}</ol>{more}'
             f"{ui.order_line(copy.LEADERS_ORDER)}"), payload
 
@@ -1055,6 +1067,11 @@ def _squad_panel(facts: Facts, ask: Ask, links: ui.Links, key: str,
         return ui.empty(line) + _coach_row(facts), payload
     if not entries:
         line = DEFERRED_LINE if facts.madrid and facts.facts is None else copy.NO_SQUAD_LISTED
+        if facts.madrid and facts.facts is not None:
+            # Wikipedia's squad list unread (its API turned the request away): say so, never
+            # that the source lists no squad (R8; P4 root step).
+            unread = [f.line for f in facts.facts.article.failures if f.table == "squad"]
+            line = unread[0] if unread else line
         return ui.empty(line) + _coach_row(facts), {**payload, "line": line}
     totals = season_totals(facts.facts.article.lines) if facts.facts is not None else {}
     control = _order_control(facts, ask, key) if facts.madrid else ""
@@ -1717,7 +1734,7 @@ async def team_page(request: Request, key: str) -> Response:
     page = site_nav.page(request, "madrid" if composed.madrid else "team",
                          slots=composed.slots, name=composed.name, sources=composed.credits,
                          canonical=composed.canonical,
-                         nav=None if composed.madrid else "table")
+                         nav=None if composed.madrid else "leagues")
     return http.html(page, composed.state, private=season(request).private)
 
 

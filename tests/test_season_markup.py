@@ -503,6 +503,15 @@ def test_the_next_match_card_says_home_or_away_and_leaves_the_countdown_to_the_b
     assert text(away).endswith("Away") and "<a " not in away
     tbc = ui.next_match(game("SCHEDULED"))
     assert "Time to be confirmed" in text(tbc)
+    # P4 root step: a match in play shows the last result the source reports where the "v"
+    # stands, and "In play" as of its read time, never a minute (P-D4).
+    live = ui.next_match(game("IN_PLAY", result=(1, 0)), team=MADRID)
+    assert 'class="ui-next-match-result"' in live and 'ui-next-match-v"' not in live
+    assert "Real Madrid 1 to 0 Norte" in heard(live) and "In play" in text(live)
+    assert "as of" in text(live) and "'" not in text(live)
+    assert scan_labels(text(live)) == []
+    paused = ui.next_match(game("PAUSED", result=(None, None)), team=MADRID)
+    assert 'ui-next-match-v"' in paused and "Paused" in text(paused)
 
 
 def test_every_served_word_passes_the_copy_guard():

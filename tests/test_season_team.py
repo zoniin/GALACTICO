@@ -864,3 +864,24 @@ def test_the_revision_list_reaches_back_only_a_week_before_the_first_kick_off():
     service = Revisions(transport=httpx.MockTransport(upstream), clock=lambda: NOW)
     asyncio.run(service.grid(wiki.TITLE, [], since="2026-07-01T00:00:00Z"))
     assert upstream.lists[0]["rvend"] == "2026-07-01T00:00:00Z"
+
+
+def test_real_madrids_squad_tab_says_the_squad_list_was_unread_never_that_none_is_listed():
+    # P4 root step (R8): where Wikipedia's API turns the squad list's request away, the season
+    # article's other facts come through index.php?action=raw, and the Squad tab says the list
+    # couldn't be read, never "The source lists no squad for this club."
+    def refused(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("action") == "parse":
+            return httpx.Response(429)
+        if request.url.params.get("action") == "raw":
+            return httpx.Response(200, text=wiki.sample_article())
+        return mediawiki(request)
+
+    app = app_for(None, revisions=False)
+    transport = httpx.MockTransport(refused)
+    app.state.catalog.madrid_season = MadridSeason(transport=transport, clock=lambda: NOW)
+    with TestClient(app) as client:
+        text = html.unescape(client.get("/teams/86-real-madrid?tab=squad",
+                                        headers={"accept": "text/html"}).text)
+    assert "The squad list couldn’t be read just now; the squad is left out." in text
+    assert copy.NO_SQUAD_LISTED not in text

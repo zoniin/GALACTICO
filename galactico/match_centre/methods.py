@@ -1,10 +1,18 @@
-"""How this season's numbers are gathered: the "About the numbers" section of the current-season
-pages, for both apps.
+"""How this season's numbers are gathered: the "About the numbers" sections of the
+current-season pages, for both apps.
 
 Claim: every sentence here describes a rule the code applies (``openfootball``, ``openligadb``,
-``freshness``, ``goal_scout``, ``scouting.opponent_groups``, ``studio``) in plain words; it
-names no club, no player and no number the data does not fix. The hosted app hands this section
-to the shell (``app.state.about_sections``); the full local app lists it after the archive's.
+``freshness``, ``goal_scout``, ``scouting.opponent_groups``, ``studio`` and the season data
+layer, ``season``) in plain words; it names no club, no player and no number the data or the
+code does not fix. The hosted app hands these sections to the shell (``app.state.about_
+sections``); the full local app lists them after the archive's.
+
+The season sections (wave P4, ADR-0037; PR 6.10): which source covers each competition (PR
+2.1's coverage table, built from ``season.competitions`` and the catalogue's gates, so a
+competition the site does not list is not in it), football-data.org's section where the app
+reads it (its credit verbatim, the terms read, how fresh its data is and what it does not
+carry: the lifetimes are ``season.football_data``'s own), Wikidata's two facts, and the line
+that says the site is independent of the club (PR 2.2).
 
 Non-claim: it says nothing about why a feed lags or when a result will arrive. The hosted app
 cannot import the copy guard (``galactico.domain``); a test reads the section through
@@ -14,10 +22,16 @@ cannot import the copy guard (``galactico.domain``); a test reads the section th
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
+from typing import Any
 
-from ..site_nav import Section
+from ..site_nav import FD_ATTRIBUTION, Section
+from .season.competitions import COMPETITIONS, CompetitionConfig
+from .season.football_data import DAY_TTL, TTL
 
-__all__ = ["CURRENT_ANSWERS", "POINTS", "current_season"]
+__all__ = ["CURRENT_ANSWERS", "POINTS", "COVERAGE_ANSWERS", "FD_ANSWERS", "INDEPENDENT",
+           "FD_POINTS", "current_season", "coverage", "football_data", "season_sections",
+           "season_sources"]
 
 CURRENT_ANSWERS = "how this season’s results, tables and goals are gathered"
 """The clause of the page's opening sentence that this section answers."""
@@ -71,7 +85,184 @@ POINTS: tuple[tuple[str, str], ...] = (
 def current_season() -> Section:
     """The section, its body escaped markup the server wrote."""
     items = "".join(f"<li><strong>{html.escape(head)}.</strong> {html.escape(text)}</li>"
-                    for head, text in POINTS)
+                    for head, text in (*POINTS, WIKIDATA_POINT))
     body = f'<ul class="about-list">{items}</ul>'
     return Section("this-season", "This season’s results, tables and goals", body,
                    answers=CURRENT_ANSWERS)
+
+
+# ------------------------------------------------------------------ the season pages
+
+INDEPENDENT = "Galáctico is an independent site, not affiliated with Real Madrid CF."
+"""PR 2.2: the club's name describes the subject; no crest, no club typeface, no "official"."""
+
+COVERAGE_ANSWERS = "which source covers each competition"
+FD_ANSWERS = "what football-data.org supplies and what it leaves out"
+
+_NONE = "Not named"
+_WP_MADRID = "Wikipedia, Real Madrid’s matches"
+_GOALS: dict[str, str] = {
+    "la-liga": _WP_MADRID, "champions-league": "OpenLigaDB", "copa-del-rey": "Wikipedia",
+    "supercopa": "Wikipedia", "bundesliga": "OpenLigaDB", "europa-league": "OpenLigaDB",
+}
+"""Where a match page names scorers with minutes (B11): OpenLigaDB's goal reports and Real
+Madrid's season article; every other competition's match pages name none."""
+_FREE_RESULTS = frozenset({"la-liga", "champions-league", "premier-league", "bundesliga",
+                           "serie-a", "ligue-1"})
+"""The six competitions the free feeds carry (``season.adapters.FREE``)."""
+_OL_SCORERS = frozenset({"champions-league", "bundesliga", "europa-league"})
+"""Where the free feeds' goal reports are counted into a list of scorers."""
+
+COVERAGE_COLUMNS = ("Matches and results", "Table", "Scorers with minutes", "Most goals",
+                    "Squads")
+
+
+def _row(config: CompetitionConfig, keyed: bool) -> tuple[str, ...] | None:
+    """One competition's sources, or ``None`` where no source this app reads covers it."""
+    fd = keyed and config.fd_code is not None
+    if config.madrid_only:
+        ties = "ties" if config.slug == "copa-del-rey" else "matches"
+        return (f"Wikipedia, Real Madrid’s {ties} only", "None: a cup", "Wikipedia",
+                "Not shown", "Not shown")
+    if fd:
+        table = {"champions-league": "football-data.org, the league phase",
+                 "world-cup": "football-data.org, by group"}.get(config.slug,
+                                                                  "football-data.org")
+        squads = ("football-data.org, and Wikipedia for Real Madrid"
+                  if config.slug == "la-liga" else "football-data.org")
+        return ("football-data.org", table, _GOALS.get(config.slug, _NONE),
+                "football-data.org", squads)
+    if config.slug in _FREE_RESULTS:
+        results = "OpenFootball" if config.of_file else "OpenLigaDB"
+        if config.of_file and config.ol_shortcut and config.slug != "champions-league":
+            results = "OpenFootball, with missing results from OpenLigaDB"
+        if config.slug == "champions-league":
+            results = "OpenLigaDB"
+        squads = "Real Madrid’s, from Wikipedia" if config.slug == "la-liga" else "Not shown"
+        return (results, "Worked out from the results", _GOALS.get(config.slug, _NONE),
+                "Counted from OpenLigaDB’s goals" if config.slug in _OL_SCORERS
+                else "Not shown", squads)
+    if config.ol_shortcut and config.fd_code is None:
+        return ("OpenLigaDB", "Worked out from the results", _GOALS.get(config.slug, _NONE),
+                "Counted from OpenLigaDB’s goals", "Not shown")
+    return None
+
+
+def coverage_rows(*, keyed: bool, gates: frozenset[str] | set[str] | tuple[str, ...],
+                  catalog_gates: dict[str, str] | None = None
+                  ) -> list[tuple[str, tuple[str, ...]]]:
+    """PR 2.1's coverage table, in its order: each competition this app lists, with the
+    source of each column. ``keyed``: football-data.org is read; ``gates``: the root decisions
+    passed (a competition behind another gate is not listed)."""
+    held = catalog_gates or {}
+    rows = []
+    for config in COMPETITIONS:
+        gate = config.gate or held.get(config.slug)
+        if gate is not None and gate not in gates:
+            continue
+        found = _row(config, keyed)
+        if found is not None:
+            rows.append((config.name, found))
+    return rows
+
+
+def coverage(catalog: Any) -> Section:
+    """Which source covers each competition (PR 2.1), as this app reads them, and the
+    independence line (PR 2.2)."""
+    from .season.catalog import CATALOG_GATES
+
+    keyed = getattr(catalog, "football", None) is not None
+    rows = coverage_rows(keyed=keyed, gates=getattr(catalog, "gates", frozenset()),
+                         catalog_gates=CATALOG_GATES)
+    head = "".join(f'<th scope="col">{html.escape(name)}</th>' for name in COVERAGE_COLUMNS)
+    body = "".join(
+        f'<tr><th scope="row" data-label="Competition">{html.escape(name)}</th>'
+        + "".join(f'<td data-label="{html.escape(col)}">{html.escape(cell)}</td>'
+                  for col, cell in zip(COVERAGE_COLUMNS, cells, strict=True))
+        + "</tr>" for name, cells in rows)
+    lead = ("Real Madrid’s competitions come first, then a fixed order by country; every list "
+            "of competitions on these pages uses this order. A column a competition’s sources "
+            "don’t carry says so, and the page says so too: nothing is filled in.")
+    markup = (f"<p>{html.escape(lead)}</p>"
+              '<div class="ui-table-wrap"><table class="ui-table ui-table-stack about-coverage">'
+              "<caption>Competitions and the source of each part, in the order the pages "
+              f"list them</caption><thead><tr><th scope=\"col\">Competition</th>{head}</tr>"
+              f"</thead><tbody>{body}</tbody></table></div>"
+              f'<p class="about-independent">{html.escape(INDEPENDENT)}</p>')
+    return Section("competitions", "Competitions and their sources", markup,
+                   answers=COVERAGE_ANSWERS)
+
+
+def _hours(seconds: int) -> str:
+    if seconds < 3600:
+        minutes = seconds // 60
+        return f"{minutes} minute{'s' if minutes != 1 else ''}"
+    if seconds < 86400:
+        hours = seconds // 3600
+        return f"{hours} hour{'s' if hours != 1 else ''}"
+    days = seconds // 86400
+    return "a day" if days == 1 else f"{days} days"
+
+
+FD_POINTS: tuple[tuple[str, str], ...] = (
+    ("What it supplies",
+     "Where this site reads football-data.org, the season pages take their fixtures, "
+     "results, tables, squads and lists of scorers from it, for the competitions the table "
+     "above names it for."),
+    ("Terms",
+     "Its General Terms and Conditions, last updated 1 June 2018, were read on 27 November "
+     "2026 on its registration page, the one place they are published. They ask for its "
+     "credit wherever its data shows, so every page that shows it carries the line above in "
+     "its footer. They grant no redistribution: nothing from football-data.org is offered as "
+     "a download, and its replies are kept only in the server’s memory and cache, never "
+     "stored. Crests and photos belong to their owners and are not shown."),
+    ("How fresh",
+     "Its results reach it with a delay. A match in play shows the last result it reports "
+     "and the time that result was read (“In play · as of 18:04”), never a minute. A day "
+     f"with a match in play is read again after {_hours(DAY_TTL['live'])}, the rest of "
+     f"today after {_hours(DAY_TTL['today'])}, a season’s fixtures after "
+     f"{_hours(TTL['season_matches'])}, tables after {_hours(TTL['standings'])}, and squads "
+     f"and scorers after {_hours(TTL['scorers'])}. Each page says when its data was read."),
+    ("What it leaves out",
+     "It carries no goal minutes, no scorer of each goal, no assists by goal, no bookings, "
+     "no substitutions, no line-ups, no formations and no match statistics, and nothing "
+     "before the 2023/24 season, so a head-to-head goes back to 2023/24. Its lists of "
+     "scorers give assists among scorers only, and the matches a player was named for, never "
+     "the minutes he played. Scorers and minutes on a match page come from the free feeds "
+     "and Wikipedia instead, where they name them."),
+)
+"""football-data.org's section, one paragraph per heading, after its credit."""
+
+
+def football_data(catalog: Any) -> Section | None:
+    """football-data.org's section, where the app reads it (``catalog.football``); else
+    none: an app that does not read it says nothing about it."""
+    if getattr(catalog, "football", None) is None:
+        return None
+    items = "".join(f"<li><strong>{html.escape(head)}.</strong> {html.escape(text)}</li>"
+                    for head, text in FD_POINTS)
+    body = (f'<p class="about-credit">{html.escape(FD_ATTRIBUTION)}</p>'
+            f'<ul class="about-list">{items}</ul>')
+    return Section("football-data", "football-data.org", body, answers=FD_ANSWERS)
+
+
+WIKIDATA_POINT = (
+    "Height and place of birth",
+    "A Real Madrid player’s height and place of birth come from Wikidata (CC0), read from the "
+    "item his own Wikipedia article names, and from nowhere else; a player whose item states "
+    "neither shows neither. Nothing else on these pages comes from Wikidata.")
+"""Wikidata's two facts (PR 2.3, DC 2.2), a point of the season section."""
+
+
+def season_sections(catalog: Any) -> tuple[Callable[[], Section | None], ...]:
+    """The current season's sections, in page order, as the shell's ``about`` calls them:
+    how the results, tables and goals are gathered, which source covers each competition,
+    and football-data.org's, where the app reads it."""
+    return (current_season, lambda: coverage(catalog), lambda: football_data(catalog))
+
+
+def season_sources(catalog: Any) -> tuple[str, ...]:
+    """The sources the season pages may read beyond the pages' own credits, for the About
+    page's table: football-data.org where the app reads it, and Wikidata."""
+    found = ("football_data_org",) if getattr(catalog, "football", None) is not None else ()
+    return (*found, "wikidata")

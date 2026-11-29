@@ -1,6 +1,7 @@
 """The site shell, written once and filled into every page by the app that serves it.
 
-Claim: the skip link, the header (wordmark, navigation, season chip, theme switch), the phone
+Claim: the skip link, the header (wordmark, navigation, search, season chip, theme switch), the
+phone
 tab bar and the footer ("About the numbers" and the data credits of the page) of every HTML
 page have one definition, here. A page file carries three placeholders, ``<!--shell:head-->``,
 ``<!--shell:header-->`` and ``<!--shell:footer-->``; ``page`` reads the file and fills them.
@@ -10,14 +11,16 @@ and the hosted one (``galactico.match_centre.public``).
 The navigation is deployment-aware. It lists a destination only when the serving app
 registers one of its routes, and links to the first of them that it registers, so a link to
 a page that does not exist is never drawn (it would be a 404). Five destinations, in this
-order everywhere: Matches, Table, Players, Lineup, Squad & signings. Exactly one carries
-``aria-current``: ``page`` when its link is the page shown, ``true`` when the page shown is
-another page of that destination.
+order everywhere (PR 3.1, ADR-0037): Matches, Leagues, Real Madrid, Lineup, Following. Exactly
+one carries ``aria-current``: ``page`` when its link is the page shown, ``true`` when the page
+shown is another page of that destination.
 
-A destination with more than one page the app serves (Matches: the board and the archive
-match reports; Players; Lineup; Squad & signings) gets a second row under the header, the
-sub-navigation: every such page, named and labelled with its season, the one shown marked
-``aria-current="page"``. So every page the app serves is one or two links from any other.
+A destination with more than one page the app serves (Matches: the season page and the
+archive match reports; Leagues: the competitions and the table worked out from results; Real
+Madrid: the club page, Goals by opponent and, locally, the archive's Player profiles, Squad
+depth and Signings; Lineup) gets a second row under the header, the sub-navigation: every such
+page, named and labelled with its season, the one shown marked ``aria-current="page"``. So
+every page the app serves is one or two links from any other.
 
 The season chip says which season every number on the page comes from: the current season
 ("2026/27") on the current-season pages, "2017/18 archive · La Liga" on the archive pages. A
@@ -78,6 +81,7 @@ __all__ = [
     "search_markup",
     "SEARCH_LABEL",
     "SEARCH_PATH",
+    "SEARCH_SCRIPT",
     "nav_markup",
     "not_found",
     "page",
@@ -120,18 +124,24 @@ class NavItem:
 NAV: tuple[NavItem, ...] = (
     NavItem("matches", "Matches", ("/match-centre", "/"),
             '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 2.9-1.5 4.6h-5L8 10.4z"/>'),
-    NavItem("table", "Table", ("/match-centre/leagues",),
+    NavItem("leagues", "Leagues", ("/competitions", "/match-centre/leagues"),
             '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16"/>'),
-    NavItem("players", "Players", ("/match-centre/scouting", "/player"),
-            '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>'),
-    NavItem("lineup", "Lineup", ("/lineup", "/xi"),
+    # A plate outline with "RM" drawn as strokes: never a crest (PR 3.1, 4.1).
+    NavItem("madrid", "Real Madrid", ("/teams/86-real-madrid", "/match-centre/scouting",
+                                      "/player"),
+            '<rect x="3" y="3" width="18" height="18" rx="5"/><g stroke-width="1.5">'
+            '<path d="M6.6 15.5V8.5h2.3a2 2 0 0 1 0 4H6.6M8.9 12.5l2 3"/>'
+            '<path d="M12.9 15.5V8.5l2.4 3.6 2.4-3.6v7"/></g>', "Madrid"),
+    NavItem("lineup", "Lineup", ("/lineup/builder", "/lineup", "/xi"),
             '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/>'
             '<circle cx="12" cy="12" r="3"/>'),
-    NavItem("squad", "Squad & signings", ("/squad", "/transfer"),
-            '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/>'
-            '<path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.3c2.1.7 3.5 2.6 3.5 5.7"/>', "Squad"),
+    NavItem("following", "Following", ("/following",),
+            '<path d="M12 3.6l2.55 5.17 5.7.83-4.13 4.02.98 5.68L12 16.62l-5.1 2.68.98-5.68'
+            '-4.13-4.02 5.7-.83z"/>'),
 )
-"""The five destinations, in the one order every page shows them."""
+"""The five destinations, in the one order every page shows them (PR 3.1; switched once, in
+wave P4, under ADR-0037: Table became Leagues, Players became Real Madrid, Squad & signings left
+the bar for Real Madrid's sub-navigation, and Following joined it)."""
 
 
 @dataclass(frozen=True)
@@ -201,11 +211,13 @@ class Page:
 
 
 PAGES: dict[str, Page] = {item.key: item for item in (
-    # The season pages (PLAN P0-A). Each is served by its group's wave (P1 to P3, the builder
-    # in L3) and named by its destination until the navigation switch (P4): Matches, Table,
-    # Players and Lineup. An entity page (``pattern``) has no landing path of its own (``""``):
-    # it is never a sub-navigation item, and its view hands over its name, its sources and its
-    # canonical address. The season Matches page is served at / and /match-centre (P1-A).
+    # The season pages (PLAN P0-A), each served by its group's wave (P1 to P3, the builder in
+    # L3), under the destinations of PR 3.1 since the navigation switch (P4, ADR-0037). An
+    # entity page (``pattern``) has no landing path of its own (``""``): it is never a
+    # sub-navigation item, and its view hands over its name, its sources, its canonical
+    # address and, where it depends on the entity, its destination (a Real Madrid player is
+    # Real Madrid's, another club's player Leagues'). The season Matches page is served at /
+    # and /match-centre (P1-A).
     Page("matches", "season/matches.html", "/match-centre", "matches", "current", "Matches",
          ("openfootball", "openligadb"), aliases=("/",),
          description="Each day’s fixtures and results in every competition this site reads, "
@@ -220,41 +232,44 @@ PAGES: dict[str, Page] = {item.key: item for item in (
          pattern="/matches/{key}",
          description="One match: its result or kick-off, the goals the sources name, the "
                      "table and the head-to-head."),
-    Page("table", "leagues.html", "/match-centre/leagues", "table", "current", "Table",
+    Page("leagues", "season/competitions.html", "/competitions", "leagues", "current",
+         "Leagues",
+         description="Every competition this site reads this season, Real Madrid’s first."),
+    Page("competition", "season/competition.html", "", "leagues", "current", "Competition",
+         pattern="/competitions/{slug}",
+         description="A competition this season: its table, matches, goals and clubs."),
+    Page("team", "season/team.html", "", "leagues", "current", "Club", pattern="/teams/{key}",
+         description="A club this season: its matches, squad and season, from the sources "
+                     "this site reads."),
+    # The table worked out from the free feeds' results: it answers as before, with "Open La
+    # Liga" in its actions, until its own ADR moves it (P-D3).
+    Page("table", "leagues.html", "/match-centre/leagues", "leagues", "current", "Table",
          ("openfootball", "openligadb"),
          description="This season’s league tables, worked out from the reported results: "
                      "La Liga, the Champions League, the Premier League, the Bundesliga, "
                      "Serie A and Ligue 1."),
-    Page("leagues", "season/competitions.html", "/competitions", "table", "current", "Leagues",
-         description="Every competition this site reads this season, Real Madrid’s first."),
-    Page("competition", "season/competition.html", "", "table", "current", "Competition",
-         pattern="/competitions/{slug}",
-         description="A competition this season: its table, matches, goals and clubs."),
-    Page("team", "season/team.html", "", "table", "current", "Club", pattern="/teams/{key}",
-         description="A club this season: its matches, squad and season, from the sources "
-                     "this site reads."),
-    Page("scouting", "scouting.html", "/match-centre/scouting", "players", "current",
-         "Goals by opponent", ("openligadb", "openfootball", "wikipedia"),
-         description="Who scores for Real Madrid this season, and against which opponents."),
     # Real Madrid's club page is the team page at its one address (B6: the Real Madrid
     # destination's first link), so the navigation marks it as the page shown.
-    Page("madrid", "season/team.html", "/teams/86-real-madrid", "players", "current",
+    Page("madrid", "season/team.html", "/teams/86-real-madrid", "madrid", "current",
          "Real Madrid",
          description="Real Madrid this season: matches, squad, goals, appearances and "
                      "transfers."),
-    Page("season_player", "season/player.html", "", "players", "current", "Player",
+    Page("season_player", "season/player.html", "", "madrid", "current", "Player",
          pattern="/players/{key}",
          description="A player this season: his club, position, goals and the matches he "
                      "was named for."),
-    Page("lineup", "studio.html", "/lineup", "lineup", "current", "Lineup",
-         ("wikipedia", "openligadb", "openfootball", "pappalardo"),
-         description="Real Madrid’s XI by most appearances this season, on a board you can "
-                     "change and share."),
+    Page("scouting", "scouting.html", "/match-centre/scouting", "madrid", "current",
+         "Goals by opponent", ("openligadb", "openfootball", "wikipedia"),
+         description="Who scores for Real Madrid this season, and against which opponents."),
     Page("builder", "season/builder.html", "/lineup/builder", "lineup", "current",
          "Lineup builder",
          description="Real Madrid’s XI against an opponent, picked by criteria you set and "
                      "can change."),
-    Page("player", "index.html", "/player", "players", "archive", "Player profiles",
+    Page("lineup", "studio.html", "/lineup", "lineup", "current", "Lineup board",
+         ("wikipedia", "openligadb", "openfootball", "pappalardo"),
+         description="Real Madrid’s XI by most appearances this season, on a board you can "
+                     "change and share."),
+    Page("player", "index.html", "/player", "madrid", "archive", "Player profiles",
          ("pappalardo",),
          description="Player profiles from the 2017/18 La Liga archive: each measure as a "
                      "percentile among players in the same position."),
@@ -265,16 +280,17 @@ PAGES: dict[str, Page] = {item.key: item for item in (
     Page("xi", "xi.html", "/xi", "lineup", "archive", "Check against targets", ("pappalardo",),
          description="Check a Real Madrid XI against targets you set, from the 2017/18 La Liga "
                      "archive."),
-    Page("squad", "squad.html", "/squad", "squad", "archive", "Squad depth", ("pappalardo",),
+    Page("squad", "squad.html", "/squad", "madrid", "archive", "Squad depth", ("pappalardo",),
          description="Where is Real Madrid’s cover thin? Squad depth by position, from the "
                      "2017/18 La Liga archive."),
-    Page("transfer", "transfer.html", "/transfer", "squad", "archive", "Signings",
+    Page("transfer", "transfer.html", "/transfer", "madrid", "archive", "Signings",
          ("pappalardo",),
          description="Who could fill a position in Real Madrid’s squad, from the 2017/18 La "
                      "Liga archive."),
     Page("search", "season/search.html", "/search", None, "current", "Search",
          description="Search the clubs, players and competitions this site reads."),
-    Page("following", "season/following.html", "/following", None, "current", "Following",
+    Page("following", "season/following.html", "/following", "following", "current",
+         "Following",
          description="The clubs, players and matches you follow, kept on this device."),
     Page("about", "about.html", "/about", None, None, "About the numbers",
          description="How every number on this site is gathered, and where it comes from."),
@@ -431,14 +447,24 @@ _MAGNIFIER = ('<svg class="site-search-icon" viewBox="0 0 20 20" aria-hidden="tr
               '</svg>')
 
 
+SEARCH_SCRIPT = "season/search.js"
+"""The suggestions under a search field (PR 3.2, 6.7): the header loads it on every page whose
+header holds the field; it needs no other script."""
+
+
 def search_markup(spec: Page, routes: Collection[str]) -> str:
     """The header's search (PR 3.2), where the app serves the Search page and the page shown
     is not it (its own field is the page's): a GET form to ``/search`` (it works without
-    script) with a visible magnifier and a visually hidden label, and the icon button that
-    opens ``/search`` where the header has no room for the field (960 to 1279 px, and a
-    phone). The sheet shows one or the other by width."""
+    script) with a visible magnifier and a visually hidden label, the suggestions script
+    (``SEARCH_SCRIPT``, deferred), and the icon button that opens ``/search`` where the header
+    has no room for the field (960 to 1279 px, and a phone). The sheet shows one or the other
+    by width."""
     if SEARCH_PATH not in routes or spec.path == SEARCH_PATH:
         return ""
+    try:
+        script = f'<script src="{_e(asset_url(SEARCH_SCRIPT))}" defer></script>'
+    except ValueError:
+        script = ""
     return (
         f'<form class="site-search" role="search" action="{SEARCH_PATH}" method="get" '
         'data-search-suggest><label class="sr-only" for="site-search-q">'
@@ -446,8 +472,8 @@ def search_markup(spec: Page, routes: Collection[str]) -> str:
         '<input class="site-search-input" id="site-search-q" type="search" name="q" '
         f'maxlength="{SEARCH_LIMIT}" autocomplete="off" spellcheck="false" '
         'enterkeyhint="search" placeholder="Search"></span></form>'
-        f'<a class="site-search-link" href="{SEARCH_PATH}">{_MAGNIFIER}'
-        f'<span class="sr-only">{_e(SEARCH_LABEL)}</span></a>'
+        f'<a href="{SEARCH_PATH}" class="site-search-link">{_MAGNIFIER}'
+        f'<span class="sr-only">{_e(SEARCH_LABEL)}</span></a>{script}'
     )
 
 
@@ -460,8 +486,14 @@ def header_markup(spec: Page, routes: Collection[str], *, today: date | None = N
     season = _season_label(spec.season, today)
     chip = ""
     if season is not None:
+        label = _e(season)
+        if spec.season == "archive" and season.startswith(ARCHIVE_SHORT):
+            # The league after the archive's season gives way on a narrow phone, where the
+            # header holds the mark, the search, the chip and the theme switch on one line.
+            label = (f'{_e(ARCHIVE_SHORT)}<span class="season-chip-more">'
+                     f'{_e(season[len(ARCHIVE_SHORT):])}</span>')
         chip = (f'<span class="season-chip" data-season="{spec.season}">'
-                f'<span class="sr-only">Season </span>{_e(season)}</span>')
+                f'<span class="sr-only">Season </span>{label}</span>')
     return (
         '<a class="skip-link" href="#main" data-shell>Skip to content</a>'
         '<header class="site-header" data-shell><div class="site-frame site-header-inner">'
@@ -655,7 +687,7 @@ def page(request: Any, key: str, *, slots: dict[str, str] | None = None,
     credited that the reply did not use); ``canonical``, the view's one address (a path, or a
     full URL), written as the canonical link and the card's ``og:url``; ``nav``, the
     destination of this view where it depends on the entity (PR 3.3: a Real Madrid player is
-    Players', another club's player Table's), a key of ``NAV``."""
+    Real Madrid's, another club's player Leagues'), a key of ``NAV``."""
     spec = PAGES[key]
     if nav is not None:
         if nav not in _NAV_KEYS:
@@ -775,12 +807,15 @@ class Section:
             raise ValueError(f"{self.key!r} is not a plain anchor")
 
 
-def sources_section(routes: Collection[str]) -> Section:
-    """The data sources of the pages this app serves, with their licences, and the type."""
+def sources_section(routes: Collection[str], extra: Sequence[str] = ()) -> Section:
+    """The data sources of the pages this app serves, with their licences, and the type.
+    ``extra``: the sources the app's season views may read beyond the pages' own credits
+    (their footers credit each view's own), keys of ``SOURCES``."""
     used: list[str] = []
     for spec in PAGES.values():
         if spec.path in routes:
             used += [key for key in spec.sources if key not in used]
+    used += [key for key in extra if key in SOURCES and key not in used]
     rows = "".join(
         f'<tr><th scope="row" data-label="Source"><a href="{_e(s.url)}">{_e(s.name)}</a></th>'
         f'<td data-label="Used for">{_e(s.used_for)}</td>'
@@ -813,14 +848,16 @@ def about(request: Any) -> str:
     """"About the numbers": the sections the serving app hands over, then the sources.
 
     ``app.state.about_sections`` is a sequence of callables, each returning a ``Section`` or
-    ``None``. The hosted app hands over none: it serves no archive, so the page lists its
-    sources only.
+    ``None``; ``app.state.about_sources``, where set, a callable giving the sources the app's
+    season views may read beyond the pages' own credits (football-data.org where the app
+    reads it, Wikidata), which the sources table lists too.
     """
     routes = served_paths(request.app)
     state = getattr(request.app, "state", None)
     builders: Sequence[AboutBuilder] = getattr(state, "about_sections", ()) or ()
     sections = [section for build in builders if (section := build()) is not None]
-    sections.append(sources_section(routes))
+    extra = getattr(state, "about_sources", None)
+    sections.append(sources_section(routes, tuple(extra()) if callable(extra) else ()))
     answer = _answer(sections)
     return page(request, "about", description=answer or None, slots={
         "answer": _e(answer),

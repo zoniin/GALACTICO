@@ -6,32 +6,57 @@ An open football decision laboratory.
 
 Every page is one site with one header, one navigation and one design system, light by
 default with a dark theme (ADR-0033). The navigation lists the same five places in the same
-order on every page, and on a phone it is a tab bar at the bottom of the screen:
+order on every page (ADR-0037), and on a phone it is a tab bar at the bottom of the screen
+("Madrid" there for Real Madrid). A search field sits in the header of every page: type a
+club, a player or a competition, with accents, case and punctuation set aside.
 
 | Place | Current season (2026/27) | 2017/18 archive (local, with the corpus) |
 |---|---|---|
-| **Matches** | `/` and `/match-centre`: fixtures, results and match reports | `/match`: Match reports (Match Lab) |
-| **Table** | `/match-centre/leagues`: tables and club schedules | — |
-| **Players** | `/match-centre/scouting`: goals by opponent | `/player`: Player profiles (Player Lab) |
-| **Lineup** | `/lineup`: pick and share an XI | `/xi`: Check against targets (XI Lab) |
-| **Squad & signings** | — | `/squad` and `/transfer`: Squad depth and Signings (Squad Lab and Transfer Lab) |
+| **Matches** | `/` and `/match-centre`: every competition's matches by day, Real Madrid's first, with In play now and your Following; `/matches/{id}-{home}-v-{away}-{date}`: one match | `/match`: Match reports (Match Lab) |
+| **Leagues** | `/competitions`: every competition, Real Madrid's first; `/competitions/{slug}`: its table, matches, goals and clubs; `/teams/{id}-{slug}`: a club; `/match-centre/leagues`: the tables worked out from results | — |
+| **Real Madrid** | `/teams/86-real-madrid`: the club this season (overview, matches, squad, season, transfers); `/players/{id}-{slug}`: a player; `/match-centre/scouting`: goals by opponent | `/player`: Player profiles (Player Lab); `/squad` and `/transfer`: Squad depth and Signings (Squad Lab and Transfer Lab) |
+| **Lineup** | `/lineup`: the Lineup board, pick and share an XI | `/xi`: Check against targets (XI Lab) |
+| **Following** | `/following`: the clubs, players and matches you follow, kept on this device (Real Madrid by default); no account and no cookie | — |
 
-Each place opens its current-season page first where one exists, on both apps (ADR-0035): the
-Players link goes to goals by opponent, and Player profiles is the second page under it.
+`/search` answers the header's search with clubs, players and competitions in a declared order
+(exact matches, then names that start with the search, then the rest; Real Madrid first in
+each, then A to Z), asking no source anything new. Each place opens its current-season page
+first, on both apps; the archive pages sit in the place's second row, the sub-navigation,
+tagged "2017/18 archive", and only on a local install.
+
+These captures are of the invented season the browser tests run on (`e2e/season_stub_app.py`):
+its clubs and players are made up, so no football-data.org reply is in the repository (B10).
+
+![Matches: the day's matches, Real Madrid's competitions first](docs/screenshots/19-matches.png)
+
+![The Real Madrid page, in the dark theme](docs/screenshots/20-real-madrid.png)
+
+![A Real Madrid player's season by competition](docs/screenshots/21-player.png)
+
+![A match on a phone: the result card, then the goals](docs/screenshots/22-match-mobile.png)
 
 Every page opens the same way (ADR-0034): a chip saying which season its numbers come from,
 a heading that names the page's object or question, **one answer sentence the server writes**,
 then the main picture, then detail in tabs and disclosures that start closed, then "About
-these numbers", closed. No football sentence is put together in the browser. The hosted site
-serves the current-season pages and lists only those; the local app serves both columns. The
-footer of every page links **About the numbers** (`/about`): how this season's results, tables
-and goals are gathered, the data sources and licences of the pages the app serves and, on the
-local app, why only five measures survive, the evidence classes, the verdict registry and what
-is not measured. Old links keep working: `/?player=` opens Player profiles at `/player`, and
-`/?day=` and `/?match=` open the match board. An address the app does not serve gets the
-site's own "That page isn’t here" page, with the navigation as the ways on; on the hosted site
-an archive address says the archive runs only on a local install. A shared link shows the
-page's own description, and a shared lineup or match its server sentence, in the preview card.
+these numbers", closed. No football sentence and no order is put together in the browser: the
+season pages are written on the server, a tab is a plain link (`?tab=`) that works with
+script off, and with script the page swaps in the server's fragment and polls only a match in
+play, once a minute while it is in view. A match in play shows the last result the source
+reports and the time it was read ("In play · as of 18:04"), never a minute. There are no
+crests, logos, photos or flags: a club is a plate with its three-letter code. No player has a
+rating or a score. The hosted site serves the current-season pages and lists only those; the
+local app serves both columns. The footer of every page credits the sources its numbers came
+from and links **About the numbers** (`/about`): how this season's results, tables and goals
+are gathered, which source covers each competition, football-data.org's terms and what it
+leaves out (where the app reads it), the data sources and licences and, on the local app,
+why only five measures survive, the evidence classes, the verdict registry and what is not
+measured. Galáctico is an independent site, not affiliated with Real Madrid CF. Old links
+keep working: `/?player=` opens Player profiles at `/player`, `/?day=` opens that day's
+matches, and `/?match=` opens the match (or the old match board where the match can't be
+joined). An address the app does not serve gets the site's own "That page isn’t here" page,
+with the navigation as the ways on; on the hosted site an archive address says the archive
+runs only on a local install. A shared link shows the page's own description, and a shared
+lineup or match its server sentence, in the preview card.
 
 ## Lineup
 
@@ -59,7 +84,7 @@ The studio’s measured maps require event locations.
 
 ## Goals by opponent
 
-The public Players page answers with Real Madrid's scorers this season in every competition
+Goals by opponent (under Real Madrid) answers with Real Madrid's scorers this season in every competition
 (Wikipedia's counts, by goals then name), then reads OpenLigaDB’s current Champions League, Premier League and
 Bundesliga match reports without an API key. It opens on Madrid's next opponent where the feed
 carries its competition, else on Madrid in the Champions League, and says which. Choose a club,
@@ -79,39 +104,37 @@ season, so there is no free source of its goals.
 Run `python -m pip install -e ".[api]"` and `python -m galactico.match_centre.local` from the checkout.
 Open [the match centre](http://127.0.0.1:8091/match-centre). No historical data download is needed.
 
-The public scoreboard reads this season’s fixtures and reported results for La Liga,
-the Premier League, Bundesliga, Serie A, Ligue 1 and the Champions League. It opens on the
-nearest day with fixtures, with one sentence on Madrid's last result (and its scorers, where the
-feed names every goal) and next match. Kick-offs are shown in your time zone: the server turns
-each source's published time into one instant, from the source's known zone (OpenFootball's
-Premier League in UK time, its other leagues in Central European time; OpenLigaDB states UTC),
-and a time whose zone is unknown is shown as published, and the page says so. One line says how
-current the feeds are, the late ones flagged. A season the free feeds hold no fixtures for says
-so, with a way back to today. Filter by competition, save matches across dates, or
-inspect either club’s last five reported results before a fixture. **Table** opens on the
-competition of Madrid's latest result, with one sentence on where Madrid stand in each of their
-competitions, and shows tables from reported scores as of a chosen date, ordered by points, goal difference and goals scored, says
-where Madrid stand in one sentence, and links every club’s season schedule back to individual
-match reports. Each competition says how current it is from its own rows: "Results through
-<date>", and "Table after matchday N of M" with the count of later fixtures without a result
-where its file lags. OpenFootball publishes community-maintained season files whose scores can
-lag; a Bundesliga or Premier League result they have not reported is filled from OpenLigaDB once
-both clubs and the matchday match, and a result they have is never replaced. The Champions
-League comes from OpenLigaDB alone. La Liga has no free fill, so its table says where its
-results stop. Nothing missing is estimated.
+**Matches** (`/`, the same page as `/match-centre`) lists each day's matches in every
+competition the site reads, Real Madrid's competitions first, with a date strip that marks
+Real Madrid's days, filters by competition, In play now and your Following, and one sentence on
+Real Madrid's match of the day, else their next or last. Every match row opens its match page:
+the result card with the scorers the sources name and their minutes, the goals timeline, Real
+Madrid's matchday squad where every check holds and who appeared for them (Wikipedia's
+appearance table), the table before kick-off, after full time and now, both clubs' form and
+the head-to-head. Kick-offs are shown in your time zone: the server turns each source's
+published time into one instant, and a time whose zone is unknown is shown as published, and
+the page says so. Each page says how current its sources are ("Results through <date>", "as of
+18:00"), and a part a cold server has not read yet says so ("Part of this page is still
+loading."). **Leagues** lists every competition with Real Madrid's place in each of theirs;
+a competition's page holds its table (with zones from its organiser's published rules, home,
+away and the table after a date), its matches by matchday, its scorers ("The source lists N
+players with at least one goal.") and its clubs. Without a football-data.org key the pages read
+OpenFootball's community-maintained files (a Bundesliga or Premier League result they lack is
+filled from OpenLigaDB once both clubs and the matchday match; La Liga has no free fill, so its
+table says where its results stop) and OpenLigaDB's Champions League. Nothing missing is
+estimated. The tables worked out from results stay at `/match-centre/leagues`, with "Open La
+Liga" in their actions.
 [OpenFootball](https://github.com/openfootball/football.json) · [OpenLigaDB](https://www.openligadb.de/)
 
 For in-play coverage, copy `.env.example` to `.env` in the checkout and set
 `API_FOOTBALL_KEY` there before starting the same command. An exported environment
 variable takes precedence over the file. An account with access to the relevant season and competitions is
-required. Switch the source to **API-Football** for match clocks, events, lineups and
-team and player totals. A match in play, on the board or in an open report, refreshes every
-minute while the page is visible; nothing else is polled.
-The private server binds to loopback. The regular lab server also serves the public
-scoreboard at `/match-centre`.
-The home page of every app is the match board (`/`, the same page as `/match-centre`), and it
-accepts existing fixture links. The lineup studio is at `/lineup`. A local installation reads
-the subscription key for private match reports; the source control appears only there.
+required. Open `/match-centre?source=api_football` for the private match board, with match
+clocks, events, lineups and team and player totals; a match in play, on the board or in an open
+report, refreshes every minute while the page is visible. The private server binds to
+loopback, and the hosted site never serves that board. The old public board stays for its old
+links (`/?match=` where the match can't be joined to its page). The lineup studio is at
+`/lineup`.
 [API-Football documentation](https://www.api-football.com/documentation-v3)
 
 **Scouting** shows Madrid’s scoring and conceding rates against the rest of La Liga
@@ -126,20 +149,20 @@ It ranks players on one selected need and applies no assumed league-strength bon
 The former scouting demo, which printed invented figures beside real players' names, is
 removed (ADR-0033); its old address opens the match centre.
 
-**This season's data layer** (ADR-0036). Both apps now build one season catalogue
-(`galactico/match_centre/season/`) that the coming season pages and the Real Madrid lineup
-builder will read; today's pages still render from the free feeds above. With a
-[football-data.org](https://www.football-data.org/) key in `FOOTBALL_DATA_KEY`, it reads that
-API's free plan (twelve competitions, La Liga and the Champions League among them, ten requests a
-minute) for fixtures, results, tables, squads and scorers, which closes La Liga's gap: the free La
-Liga file stops weeks behind play, football-data.org does not. Its data is shown under its terms
-with "Football data provided by the Football-Data.org API", held only in memory, never stored,
-committed or offered for download. Real Madrid's own season (squad, appearances by match from the
-article's revisions, cup ties, goals) comes from Wikipedia through the MediaWiki API, and heights
-and places of birth from Wikidata. **Without the key the app behaves exactly as before:** no
-request leaves for football-data.org, and the catalogue serves the six competitions OpenFootball
-and OpenLigaDB carry. football-data.org's scores are delayed by an amount it does not publish, so
-nothing here is called live.
+**This season's data layer** (ADR-0036) and **the football app** (ADR-0037). Both apps build
+one season catalogue (`galactico/match_centre/season/`), which the season pages above read.
+With a [football-data.org](https://www.football-data.org/) key in `FOOTBALL_DATA_KEY`, it reads
+that API's free plan (twelve competitions, La Liga and the Champions League among them, ten
+requests a minute) for fixtures, results, tables, squads and scorers, which closes La Liga's
+gap: the free La Liga file stops weeks behind play, football-data.org does not. Its data is
+shown under its terms with "Football data provided by the Football-Data.org API", held only in
+memory, never stored, committed or offered for download. Real Madrid's own season (squad,
+appearances by match from the article's revisions, cup ties, goals) comes from Wikipedia
+through the MediaWiki API, and heights and places of birth from Wikidata. **Without the key the
+pages read the free sources only:** no request leaves for football-data.org, and the
+catalogue serves the six competitions OpenFootball and OpenLigaDB carry and Real Madrid's
+cups. football-data.org's scores are delayed by an amount it does not publish, so nothing here
+is called live.
 
 ## Historical decision labs
 

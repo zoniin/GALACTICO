@@ -1,8 +1,9 @@
-/* Search's suggestions (PRODUCT 6.7), on top of the kit. A classic script, deferred after
-   kit.js; it declares no global.
+/* Search's suggestions (PRODUCT 3.2 and 6.7). A classic script, deferred; it declares no
+   global and needs nothing else (the header loads it on every page of both apps, where the
+   season kit may not be).
 
    Every search field the server marks (form[data-search-suggest]: the Search page's own, and
-   the header's on a page that loads this script) is a GET form to /search that works without
+   the header's, site_nav.search_markup) is a GET form to /search that works without
    script. This script adds the suggestions: two characters or more and a quarter of a second
    after the reader stops typing, it asks the server's suggestions panel
    (/api/season/search/panel?q=, the search in its normal form, so the panel's address is its
@@ -28,10 +29,18 @@
     return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, LIMIT).trim();
   }
 
+  // The one address this script asks: this site's own suggestions panel for q.
+  function panel(q) {
+    var address;
+    try { address = new URL(PANEL + '?q=' + encodeURIComponent(q), window.location.href); }
+    catch (error) { return null; }
+    return address.origin === window.location.origin ? address : null;
+  }
+
   function enhance(form) {
     if (form.hasAttribute('data-suggest-ready')) return;
     var input = form.querySelector('input[name="q"]');
-    if (!input || !window.Kit) return;
+    if (!input || !window.fetch || !window.DOMParser) return;
     form.setAttribute('data-suggest-ready', '');
     made += 1;
     var id = 'search-suggest-' + made;
@@ -114,7 +123,7 @@
       }
       if (q === asked) return;
       asked = q;
-      var url = window.Kit.fragment(PANEL + '?q=' + encodeURIComponent(q));
+      var url = panel(q);
       if (!url) return;
       window.fetch(url.href, { headers: { Accept: 'text/html' } })
         .then(function (reply) { return reply.ok ? reply.text() : Promise.reject(reply.status); })

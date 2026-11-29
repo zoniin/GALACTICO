@@ -120,17 +120,22 @@ def test_the_index_addresses_go_to_their_pages_for_good_with_the_query(every_pag
 
 
 @pytest.mark.parametrize("app", ["hosted", "local"])
-def test_an_index_address_goes_only_to_a_page_the_app_serves(app, request):
+def test_an_index_address_goes_only_to_a_page_the_app_serves(app, request, offline_feeds):
     # P0 root step: "/" is both apps' front door, so /matches goes there now; /teams and
-    # /players wait for Search (P3-A), since a redirect to a page no route answers would only
-    # lead to a 404. Re-pinned by P3-A once /search is served.
+    # /players waited for Search, since a redirect to a page no route answers would only lead
+    # to a 404. Re-pinned in wave P3 (PLAN P3-A, ADR-0037): Search is served on both apps, so
+    # /teams and /players go to it with their type, and it answers (from what is held: the
+    # free feeds answer an empty season here, offline_feeds).
     client = request.getfixturevalue(app)
     moved = get(client, "/matches?day=2026-11-28")
     assert moved.status_code == 308 and moved.headers["location"] == "/?day=2026-11-28"
-    for path in ("/teams", "/teams/", "/players", "/players?q=kai"):
-        reply = client.get(path, headers=BROWSER)
-        assert reply.status_code == 404 and not reply.history, path
-        assert "<h1>That page isn’t here</h1>" in html.unescape(reply.text), path
+    for path, location in (("/teams", "/search?type=club"), ("/teams/", "/search?type=club"),
+                           ("/players", "/search?type=player"),
+                           ("/players?q=kai", "/search?q=kai&type=player")):
+        reply = get(client, path, headers=BROWSER)
+        assert reply.status_code == 308 and reply.headers["location"] == location, path
+        landed = client.get(location, headers=BROWSER)
+        assert landed.status_code == 200 and "<h1>Search</h1>" in landed.text, path
 
 
 def test_a_trailing_slash_goes_to_the_address_without_it_where_a_view_answers_it():
@@ -168,11 +173,18 @@ def test_no_redirect_loops_where_the_season_pages_are_not_served_yet(app, reques
     # too, and look their key up (Match reads its day; Team, with no key, the free feeds), so
     # the free feeds answer an empty season (offline_feeds): "/teams/nope" is the view's
     # designed 404 and "/teams/nope/" its one slash redirect.
+    # Re-pinned in wave P3 (PLAN P3-A, P3-B, ADR-0037): Player's, Search's and Following's
+    # views are served, so "/players/x/" is one slash redirect to the view's designed 404, and
+    # "/search/" and "/following/" one each to their page.
     for path in ("/teams/nope", "/teams/nope/", "/competitions/xyz",
-                 "/players/x/", "/matches/1-a-v-b-2026-01-01/", "/search/", "/following/"):
+                 "/players/x/", "/matches/1-a-v-b-2026-01-01/"):
         reply = client.get(path, headers=BROWSER)
         assert reply.status_code == 404, path
         assert len(reply.history) <= 1, (path, [r.status_code for r in reply.history])
+    reply = client.get("/search/", headers=BROWSER)
+    assert reply.status_code == 200 and [r.status_code for r in reply.history] == [308]
+    moved = client.get("/following/", headers=BROWSER, follow_redirects=False)
+    assert moved.status_code == 308 and moved.headers["location"] == "/following"
 
 
 @pytest.mark.parametrize(("asked", "canonical"), [
@@ -321,7 +333,9 @@ def test_an_unknown_entity_gets_its_designed_404_on_both_apps(app, path, heading
     # nothing has looked the key up, so nothing may say the sources lack it (P0 root step;
     # Real Madrid's own address must never read "Club not found").
     before = html.unescape(request.getfixturevalue(app).get(path, headers=BROWSER).text)
-    if not path.startswith(("/competitions/", "/matches/", "/teams/")):
+    # Re-pinned in wave P3 (PLAN P3-A, ADR-0037): and Player's (its key isn't the grammar's
+    # here, so the view answers its own variant).
+    if not path.startswith(("/competitions/", "/matches/", "/teams/", "/players/")):
         # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Competition's view is served, so its
         # namespace answers with the view's own variant before the stand-in views are added.
         # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): so are Match's and Team's (no key
@@ -374,8 +388,10 @@ def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sen
         # Search answers: it is the first way on, the navigation after it.
         ways = re.findall(r'<a class="ui-btn[^"]*" href="([^"]+)">([^<]+)</a>', text)
         assert ways[0] == ("/search?type=club", "Search clubs and players")
-        assert [href for href, _ in ways[1:]] == ["/match-centre", "/match-centre/leagues",
-                                                  "/match-centre/scouting", "/lineup"]
+        # Re-pinned in wave P4 (the nav switch, ADR-0037): PR 3.1's destinations.
+        assert [href for href, _ in ways[1:]] == ["/match-centre", "/competitions",
+                                                  "/teams/86-real-madrid", "/lineup",
+                                                  "/following"]
         assert page.headers["vercel-cdn-cache-control"] == "s-maxage=300, stale-if-error=86400"
         covered = html.unescape(client.get("/competitions/europa-league", headers=BROWSER).text)
         assert "<h1>Competition not covered</h1>" in covered
@@ -561,8 +577,9 @@ def test_each_view_reads_the_catalogue_of_the_app_that_serves_it(monkeypatch):
     for app, mounted in ((hosted, False), (private, True)):
         with TestClient(app) as client:
             reply = client.get("/teams/86-real-madrid").json()
+            # Re-pinned in wave P3 (PLAN P3-A, ADR-0037): Player's pages are served.
             assert reply == {"catalog": id(app.state.catalog), "private": mounted,
-                             "teams": True, "players": False}
+                             "teams": True, "players": True}
             # The view answers its namespace, so its slashed address redirects to it now.
             moved = get(client, "/teams/86-real-madrid/")
             assert moved.status_code == 308
@@ -573,8 +590,9 @@ def test_each_view_reads_the_catalogue_of_the_app_that_serves_it(monkeypatch):
 def test_links_follow_what_the_app_serves(hosted):
     # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Competition's pages are served.
     # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): and Match's and Team's.
+    # Re-pinned in wave P3 (PLAN P3-A, ADR-0037): and Player's.
     assert season_routes.links_of(hosted.app) == Links(matches=True, teams=True,
-                                                       competitions=True)
+                                                       players=True, competitions=True)
     app = FastAPI()
 
     @app.get("/matches/{key}")
@@ -629,6 +647,10 @@ with TestClient(stub.app) as client:
     out["club"] = [club.status_code, "That page isn’t here</h1>" in club.text]
     madrid = client.get("/teams/86-real-madrid", headers={"accept": "text/html"})
     out["madrid"] = [madrid.status_code, "<h1>Real Madrid</h1>" in madrid.text]
+    # No skeleton at a page's own address (wave P4, ADR-0037): the builder's, which no view
+    # answers until L3, is the hosted app's 404, so the stub's Lineup opens the board.
+    out["builder"] = client.get("/lineup/builder", headers={"accept": "text/html"}).status_code
+    out["lineup"] = re.findall(r'<a href="([^"]+)" data-nav="lineup"', client.get("/").text)
 print(json.dumps(out))
 '''
     env = {**os.environ, "PYTHONPATH": str(ROOT), "GALACTICO_STUB_MODE": "keyed"}
@@ -644,6 +666,7 @@ print(json.dumps(out))
     assert found["rows"] >= 9 and found["attribution"] is True
     assert found["world"] > 0, "football-data.org's invented world answered the catalogue"
     assert found["club"] == [404, True] and found["madrid"] == [200, True]
+    assert found["builder"] == 404 and found["lineup"] == ["/lineup"]
     stub = (ROOT / "e2e" / "season_stub_app.py").read_text(encoding="utf-8")
     assert "handle_async_request = _refused" in stub, "the stub refuses the network"
     include = json.loads((ROOT / "vercel.json").read_text())["builds"][0]["config"][
@@ -665,7 +688,8 @@ def test_each_view_module_names_its_wave_and_routes_nothing_yet():
              "player": "P3-A", "search": "P3-A", "following": "P3-B"}
     # Re-pinned in wave P1 (PLAN P1-A, P1-B, ADR-0037): a view its wave has built routes.
     # Re-pinned in wave P2 (PLAN P2-A, P2-B, ADR-0037): Match and Team.
-    built = {"matches", "competitions", "match", "team"}
+    # Re-pinned in wave P3 (PLAN P3-A, P3-B, ADR-0037): Player, Search and Following.
+    built = {"matches", "competitions", "match", "team", "player", "search", "following"}
     assert tuple(waves) == GROUPS
     for group, wave in waves.items():
         module = importlib.import_module(f"galactico.match_centre.season.views.{group}")

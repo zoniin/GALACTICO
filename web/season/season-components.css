@@ -1521,6 +1521,21 @@
     font: var(--weight-bold) var(--text-lg) / 1 var(--font-display);
   }
 
+  /* A match in play: its last reported result where the "v" stands. */
+  .ui-next-match-result {
+    display: inline-flex;
+    gap: var(--space-2);
+    align-self: center;
+    margin-top: -18px;
+    color: var(--text);
+    font: var(--weight-bold) var(--text-2xl) / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ui-next-match-result > [aria-hidden] {
+    color: var(--text-muted);
+  }
+
   .ui-next-match-when {
     display: flex;
     flex-wrap: wrap;

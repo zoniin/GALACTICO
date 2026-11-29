@@ -194,13 +194,18 @@ def not_measured() -> Section:
 
 
 def sections(constructs: Callable[[], dict[str, Any]], *, note_base: str,
-             player_lab: str = "/player") -> tuple[Callable[[], Section], ...]:
+             player_lab: str = "/player",
+             catalog: Any = None) -> tuple[Callable[[], Section | None], ...]:
     """The archive sections, then the current season's, in page order, as the shell's
-    ``about`` calls them."""
+    ``about`` calls them. ``catalog`` is the app's season catalogue, whose sources the season
+    sections describe (``methods.season_sections``); without one, the free feeds' section
+    alone."""
+    season = (methods.season_sections(catalog) if catalog is not None
+              else (methods.current_season,))
     return (
         lambda: why_only_five(constructs, player_lab),
         evidence_classes,
         lambda: verdict_registry(note_base),
         not_measured,
-        methods.current_season,
+        *season,
     )

@@ -192,6 +192,14 @@
     border-color: var(--header-muted);
   }
 
+  /* A narrow phone: the archive's chip keeps its season ("2017/18 archive") and drops the
+     league, so the mark, the search, the chip and the theme switch stay on one line. */
+  @media (max-width: 400px) {
+    .season-chip-more {
+      display: none;
+    }
+  }
+
   .theme-toggle {
     display: inline-grid;
     flex: none;
@@ -313,7 +321,184 @@
     height: 20px;
   }
 
-  @media (min-width: 961px) and (max-width: 1279px), (max-width: 640px) {
+  /* The suggestions under the header's field (search.js inserts the server's panel): a card
+     hung from the field's right edge, a row a result, the row search.js marks chosen tinted. */
+  .site-search {
+    position: relative;
+  }
+
+  .site-search .search-popup {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    z-index: var(--z-toast);
+    width: min(400px, calc(100vw - 2 * var(--gutter)));
+    max-height: min(70vh, 480px);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-2);
+    color: var(--text);
+  }
+
+  .site-search .search-popup[hidden] {
+    display: none;
+  }
+
+  .site-search .search-list {
+    margin: 0;
+    padding: var(--space-1) 0;
+    list-style: none;
+  }
+
+  .site-search .search-row + .search-row {
+    border-top: 1px solid var(--border);
+  }
+
+  .site-search .search-row-link {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 52px;
+    padding: var(--space-2) var(--space-4);
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .site-search a.search-row-link:hover,
+  .site-search [role="option"][aria-selected="true"] {
+    background: var(--accent-soft);
+  }
+
+  .site-search [role="option"][aria-selected="true"] {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  .site-search .search-row-link > .ui-club {
+    justify-self: center;
+  }
+
+  /* The club plate (PR 4.1) as the season sheet draws it, for a page that doesn't load it. */
+  .site-search .ui-club {
+    --plate: 32px;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--plate);
+    height: var(--plate);
+    overflow: hidden;
+    border: 1px solid var(--border-control);
+    border-radius: calc(var(--plate) * 0.28);
+    background: var(--surface-2);
+    color: var(--text);
+    font: var(--weight-bold) max(12px, calc(var(--plate) * 0.42)) / 1 var(--font-display);
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .site-search .ui-club-24 {
+    --plate: 24px;
+  }
+
+  .site-search .search-row-mark {
+    display: inline-grid;
+    justify-self: center;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border-control);
+    border-radius: 50%;
+    background: var(--surface-2);
+    color: var(--text);
+    font: var(--weight-bold) 14px / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .site-search .search-row-mark[data-kind="league"],
+  .site-search .search-row-mark[data-kind="cup"] {
+    border-radius: var(--radius-control);
+    color: var(--accent-strong);
+  }
+
+  .site-search .search-row-mark[data-kind="position"] {
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  .site-search .search-row-icon {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .site-search .search-row-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .site-search .search-row-name {
+    overflow: hidden;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .site-search .search-row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .site-search .search-row-club {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+  }
+
+  .site-search .search-suggest-all {
+    display: flex;
+    align-items: center;
+    min-height: var(--target-touch);
+    padding: 0 var(--space-4);
+    border-top: 1px solid var(--border);
+    color: var(--link);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+  }
+
+  .site-search .search-suggest-all:hover {
+    background: var(--surface-2);
+  }
+
+  /* The icon link in place of the field: 961 to 1279 px, beside the five destinations,
+     and a phone. (Two queries: the naming guard reads a selector list by its commas.) */
+  @media (min-width: 961px) and (max-width: 1279px) {
+    .site-search {
+      display: none;
+    }
+
+    .site-search-link {
+      display: inline-grid;
+    }
+  }
+
+  @media (max-width: 640px) {
     .site-search {
       display: none;
     }
@@ -332,6 +517,10 @@
   @media (forced-colors: active) {
     .site-search-input {
       border-color: CanvasText;
+    }
+
+    .site-search [role="option"][aria-selected="true"] {
+      outline: 2px solid Highlight;
     }
   }
 

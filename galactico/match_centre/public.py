@@ -36,7 +36,8 @@ def create_centre(title: str, private: ApiFootball | None = None,
     server.include_router(router)
     server.state.catalog = router.catalog
     server.mount("/static", Assets(directory=str(WEB), allow=HOSTED), name="static")
-    server.state.about_sections = (methods.current_season,)
+    server.state.about_sections = methods.season_sections(router.catalog)
+    server.state.about_sources = lambda: methods.season_sources(router.catalog)
     errors.install(server)
     if private is None:
         # The CDN may keep the shell's pages (PLATFORM 3.6); a private feed's never.

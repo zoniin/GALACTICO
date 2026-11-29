@@ -652,9 +652,20 @@ def next_match(match: Match, *, team: TeamRef | None = None, links: Links = NO_L
         return (f'<span class="ui-next-match-team" data-side="{name}">{club_plate(ref, 48)}'
                 f'<span class="ui-club-name">{e(ref.short)}</span></span>')
 
+    middle = '<span class="ui-next-match-v" aria-hidden="true">v</span>'
+    live = match.status in _LIVE
+    if live and match.result.home is not None and match.result.away is not None:
+        # In play: the last result the source reports, then "as of" its read time (P-D4),
+        # never a minute (P4 root step: a card titled "In play now" shows its result).
+        middle = (f'<span class="ui-next-match-result">{match.result.home}'
+                  f'<span aria-hidden="true">–</span><span class="sr-only"> to </span>'
+                  f'{match.result.away}</span>')
     if match.status == "TIMED":
         when = time_tag(match.kickoff_utc, "day-time") + " " + _until(match.kickoff_utc,
                                                                       "ui-next-match-until")
+    elif live:
+        checked = next((ref.checked for ref in match.sources if ref.checked), None)
+        when = status(match, checked)
     else:
         day = time_tag(match.kickoff_utc, "day")
         when = (f"{day} · " if day else "") + e(STATUS_WORDS.get(match.status, "TBC")
@@ -667,8 +678,7 @@ def next_match(match: Match, *, team: TeamRef | None = None, links: Links = NO_L
         elif crosswalk.same_club(team, match.away):
             venue = '<span class="ui-next-match-venue">Away</span>'
     body = (f'<span class="ui-next-match-eyebrow">{e(eyebrow)}</span>'
-            f'<span class="ui-next-match-teams">{side("home")}'
-            f'<span class="ui-next-match-v" aria-hidden="true">v</span>{side("away")}</span>'
+            f'<span class="ui-next-match-teams">{side("home")}{middle}{side("away")}</span>'
             f'<span class="ui-next-match-when">{when}</span>{venue}')
     return _a(links.match(match), body, "ui-next-match", data_match=match.key)
 

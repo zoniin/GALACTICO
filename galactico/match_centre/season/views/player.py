@@ -1,5 +1,5 @@
-"""The season view of Player (``/players/{key}``), its JSON and panel (PR 6.6). Built by wave
-P3-A.
+"""The season view of Player (``/players/{key}``), its JSON and panel (PR 6.6).
+Built by wave P3-A.
 
 **The page**, top to bottom (ADR-0034's answer-first template): the scope line (the club and
 the season), the H1 (the player's name: Wikipedia's squad list's for a Real Madrid player,
@@ -67,7 +67,7 @@ from ..budget import DEFERRED_LINE, Deferred, RequestBudget
 from ..catalog import CATALOG_GATES, CREDIT_ORDER, NO_NAMED, Catalog, MadridFacts, cut_line
 from ..competitions import BY_SLUG, COMPETITIONS, CompetitionConfig
 from ..football_data import Unknown, madrid_day
-from ..keys import fold, parse
+from ..keys import MADRID_KEY, fold, parse
 from ..model import (
     Freshness,
     GoalEvent,
@@ -123,21 +123,22 @@ ABOUT_NAMED = ("Matches named for: football-data.org’s list of the La Liga and
                "League matches he was in the matchday squad for.")
 ABOUT_GOALS = ("Goals by match: Wikipedia’s match reports for Real Madrid and OpenLigaDB’s "
                "goal reports, joined to him by name; own goals aren’t his and aren’t counted.")
-ABOUT_LACKS = ("The free sources carry no minutes, starts, ratings, injuries or market values, "
-               "so this page has none.")
+ABOUT_LACKS = ("The free sources say nothing of line-ups, substitutions, injuries or market "
+               "values, so this page doesn’t either.")
 ABOUT_NO_FD = ("football-data.org can’t be read right now, so this page holds what Wikipedia "
                "carries.")
 NOT_LOADED = "This player’s page is still loading."
 COPY_LINK = "Copy link"
 FULL_SQUAD = "Full squad"
 NEXT_MATCH = "Next match"
+IN_PLAY_NOW = "In play now"
 TILE_APPS = "Appearances"
 TILE_GOALS = "Goals"
 TILE_ASSISTS = "Assists"
 TILE_SHEETS = "Clean sheets"
 LINES: tuple[str, ...] = (
     ABOUT_HEAD, ABOUT_WIKIDATA, ABOUT_AGE, ABOUT_LISTS, ABOUT_NAMED, ABOUT_GOALS, ABOUT_LACKS,
-    ABOUT_NO_FD, NOT_LOADED, COPY_LINK, FULL_SQUAD, NEXT_MATCH, TILE_APPS, TILE_GOALS,
+    ABOUT_NO_FD, NOT_LOADED, COPY_LINK, FULL_SQUAD, NEXT_MATCH, IN_PLAY_NOW, TILE_APPS, TILE_GOALS,
     TILE_ASSISTS, TILE_SHEETS, *copy.LINES,
 )
 """Every fixed string this module serves, for the copy-guard test."""
@@ -151,6 +152,7 @@ _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augu
 _SHORT_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
                  "Dec")
 _DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_OUTCOME_WORDS = {"W": "Won", "D": "Drew", "L": "Lost"}
 
 e = ui.e
 
@@ -287,8 +289,8 @@ class Facts:
     lists_read: list[str] = field(default_factory=list)
     lists_wanted: list[str] = field(default_factory=list)
     named: list[Named] | None = None
+    named_outside: bool = False
     schedule: dict[str, Match] = field(default_factory=dict)
-    schedule_read: bool = False
     goal_matches: dict[str, Match] = field(default_factory=dict)
 
     @property
@@ -321,28 +323,61 @@ def _same(entry: PersonRef, person: Person) -> bool:
     return parsed is not None and parsed.fd_id is not None and parsed.fd_id == person.fd_id
 
 
+def _holding(found: View, person: Person) -> Team | None:
+    return next((team for team in found.value
+                 if any(_same(entry.person, person) for entry in team.squad)), None)
+
+
 async def _club_of(catalog: Catalog, person: Person) -> tuple[Team | None, int]:
-    """The club whose squad, among those held, lists ``person`` (no request is made: a
-    squad no view has read is not looked in), and how many competitions' squads aren't held.
-    The competitions are asked in the fixed order, so Real Madrid's is found in La Liga's."""
+    """The club whose squad lists ``person``, and how many competitions' squads are still
+    unread. The squads held are looked in first (no request); then, within what is left of the
+    view's cap, the squads not read yet, in the fixed order (PLAN 3.6: "the teams resource
+    that holds him"), until one lists him or the cap is reached (the next view goes on). Real
+    Madrid's is found in La Liga's."""
     fd = _fd_on(catalog)
+    if not fd:
+        # Without football-data.org the only squad is Real Madrid's (Wikipedia's list).
+        try:
+            with RequestBudget(0):
+                madrid = await catalog.team(MADRID_KEY)
+        except FeedError:
+            return None, 1
+        found = madrid.value
+        listed = any(_same(entry.person, person) for entry in found.squad)
+        return (found, 0) if listed else (None, 0)
     configs = [c for c in COMPETITIONS if _listed(catalog, c) and not c.madrid_only
-               and (c.fd_code is not None if fd else c.slug == "la-liga")]
-    unheld = 0
+               and c.fd_code is not None]
+    unheld: list[CompetitionConfig] = []
     with RequestBudget(0):
         for config in configs:
             try:
                 found = await catalog.teams(config.slug)
             except FeedError:
-                unheld += 1
+                unheld.append(config)
                 continue
             if found.freshness.partial and not found.value:
-                unheld += 1
+                unheld.append(config)
                 continue
-            for team in found.value:
-                if any(_same(entry.person, person) for entry in team.squad):
-                    return team, unheld
-    return None, unheld
+            team = _holding(found, person)
+            if team is not None:
+                return team, 0
+    for config in list(unheld):
+        try:
+            found = await catalog.teams(config.slug)
+        except Deferred:
+            break
+        except FeedError as error:
+            if str(error) == DEFERRED_LINE:
+                break
+            unheld.remove(config)  # its source has no squads for it: nothing more to read
+            continue
+        if found.freshness.partial and not found.value:
+            break
+        unheld.remove(config)
+        team = _holding(found, person)
+        if team is not None:
+            return team, 0
+    return None, len(unheld)
 
 
 async def _read(request: Request, key: str, ask: Ask, reads: Reads, *, api: bool) -> Facts:
@@ -366,6 +401,9 @@ async def _read(request: Request, key: str, ask: Ask, reads: Reads, *, api: bool
     if facts.ref.key != key:
         return facts  # the route answers with a 308 to the player's own key
     facts.club, facts.squads_unheld = await _club_of(catalog, facts.person)
+    if facts.club is None and facts.squads_unheld:
+        # A squad not held yet may list him: the page is partial, never "in no squad".
+        reads.partial = True
     facts.madrid = facts.club is not None and crosswalk.is_madrid(facts.club.ref)
     if facts.madrid:
         mine = await _try(reads, catalog.madrid, required=False)
@@ -405,6 +443,12 @@ async def _named(catalog: Catalog, reads: Reads, facts: Facts) -> None:
     player (the warm run reads his list each day), one request more for anyone else."""
     if not facts.fd:
         return
+    if (not facts.madrid and facts.club is not None
+            and not set(facts.club.competitions) & set(LIST_COMPETITIONS)):
+        # football-data.org's list covers La Liga and the Champions League only: for a club
+        # in neither it would be empty, and say nothing true. No request; the tab says so.
+        facts.named_outside = True
+        return
     if facts.madrid:
         view = await _try(reads, lambda: catalog.named(facts.ref.key))
     else:
@@ -429,14 +473,19 @@ async def _schedule(catalog: Catalog, reads: Reads, facts: Facts, *, cold: bool)
 
         view = (await _try(reads, call, required=False) if cold else await _held(reads, call))
         if view is not None:
-            facts.schedule_read = True
             for match in view.value:
                 facts.schedule[match.key] = match
     wanted = {n.match for n in facts.named or ()} - set(facts.schedule)
     for slug in LIST_COMPETITIONS if wanted else ():
         if not _listed(catalog, BY_SLUG[slug]):
             continue
-        view = await _held(reads, lambda s=slug: catalog.season_matches(s))
+
+        def season_call(s=slug):
+            return catalog.season_matches(s)
+
+        # The Matches tab reads a season it needs within the cap (partial past it); the
+        # other tabs only look in what is held.
+        view = (await _try(reads, season_call) if cold else await _held(reads, season_call))
         if view is not None:
             for match in view.value:
                 if match.key in wanted:
@@ -495,8 +544,20 @@ def other_figures(facts: Facts) -> list[copy.Listed]:
             for r in season_rows(facts)]
 
 
+def _loading(facts: Facts) -> bool:
+    """Whether what the answer needs isn't read yet: a squad that may list him, Real Madrid's
+    season article, or every scorers list of his club's leagues."""
+    if facts.club is None:
+        return bool(facts.squads_unheld)
+    if facts.madrid:
+        return facts.mine is None
+    return bool(facts.lists_wanted) and not facts.lists_read
+
+
 def _answer(facts: Facts) -> str:
     name = facts.ref.name
+    if _loading(facts):
+        return copy.loading_answer(name)
     if facts.club is None:
         return copy.no_squad_answer(name)
     if facts.madrid:
@@ -571,8 +632,8 @@ def _facts_list(facts: Facts) -> list[tuple[str, str | None]]:
     born = _long_date(person.born)
     age_text = (f"{years} ({born})" if years is not None and born else
                 str(years) if years is not None else born)
+    # His position is the card's eyebrow, over his name (PR 6.6's facts line, in the head).
     items: list[tuple[str, str | None]] = [
-        ("Position", _position(facts)),
         ("Age", age_text),
         ("Nationality", person.nationality),
     ]
@@ -609,7 +670,8 @@ def _tiles(facts: Facts) -> tuple[str, list[dict[str, Any]]]:
 def _club_line(facts: Facts, links: ui.Links) -> str:
     club = facts.club
     if club is None:
-        return f'<p class="pl-club pl-club-none">{e(copy.NOT_IN_SQUAD)}</p>'
+        line = DEFERRED_LINE if facts.squads_unheld else copy.NOT_IN_SQUAD
+        return f'<p class="pl-club pl-club-none">{e(line)}</p>'
     href = links.team(club.ref)
     name = (f'<a class="ui-club-name" href="{e(href)}">{e(club.ref.short)}</a>' if href
             else f'<span class="ui-club-name">{e(club.ref.short)}</span>')
@@ -629,8 +691,7 @@ def _hero(facts: Facts, links: ui.Links) -> tuple[str, list[dict[str, Any]]]:
     if facts.person.fd_id is not None:
         actions.append(ui.follow_button("player", facts.person.fd_id, facts.ref.name))
     actions.append(_copy_button())
-    eyebrow = " · ".join(p for p in (facts.club.ref.short if facts.club else None,
-                                     _position(facts)) if p)
+    eyebrow = _position(facts)
     tiles, tiles_json = _tiles(facts)
     body = ui.fact_list(_facts_list(facts), label="Player facts")
     html = (f'<section class="season-hero pl-hero ui-person-head" aria-labelledby="pl-hero-name"'
@@ -687,23 +748,34 @@ def _table(rows: Sequence[dict[str, Any]], columns: Sequence[tuple[str, str, str
     return table, dashes
 
 
+def _pct(n: int, top: int) -> str:
+    return f"{n / top * 100:.1f}%"
+
+
 def _bars(rows: Sequence[dict[str, Any]]) -> str:
-    """Goals beside appearances by competition (Real Madrid): one block a match, the goals
-    over them; drawn from the table's own rows, hidden from assistive technology (the table
-    says it)."""
+    """Appearances and goals by competition (Real Madrid), one pair of bars a competition on
+    one scale, drawn from the table's own rows: hidden from assistive technology, since the
+    table says every number. Drawn as SVG (no inline style)."""
     known = [r for r in rows if r.get("appearances") is not None]
     if not known or not any(r["appearances"] for r in known):
         return ""
     top = max(max(r["appearances"], r["goals"] or 0) for r in known) or 1
     items = []
     for row in known:
-        apps, goals = row["appearances"], row["goals"] or 0
+        apps, goals = row["appearances"], row["goals"]
+        shapes = ['<rect class="pl-bar-rail" x="0" y="1" width="100%" height="10" rx="5"/>',
+                  '<rect class="pl-bar-rail" x="0" y="15" width="100%" height="6" rx="3"/>']
+        if apps:
+            shapes.append(f'<rect class="pl-bar-apps" x="0" y="1" width="{_pct(apps, top)}" '
+                          'height="10" rx="5"/>')
+        if goals:
+            shapes.append(f'<rect class="pl-bar-goals" x="0" y="15" width="'
+                          f'{_pct(goals, top)}" height="6" rx="3"/>')
         items.append(
             f'<li class="pl-bar"><span class="pl-bar-name">{e(_comp_name(row["competition"]))}'
-            f'</span><span class="pl-bar-track" style="--of: {top}">'
-            f'<span class="pl-bar-apps" style="--n: {apps}"></span>'
-            f'<span class="pl-bar-goals" style="--n: {goals}"></span></span>'
-            f'<span class="pl-bar-nums">{apps} · {goals}</span></li>')
+            f'</span><svg class="pl-bar-svg" width="100%" height="22" focusable="false">'
+            f'{"".join(shapes)}</svg><span class="pl-bar-nums"><b data-kind="apps">{apps}</b>'
+            f'<b data-kind="goals">{_figure(goals)}</b></span></li>')
     legend = ('<ul class="pl-bar-legend"><li data-kind="apps">Appearances</li>'
               '<li data-kind="goals">Goals</li></ul>')
     return (f'<figure class="pl-bars" aria-hidden="true">{legend}'
@@ -717,7 +789,7 @@ def _season_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
                                "sources": copy.MADRID_SOURCES if facts.madrid
                                else copy.OTHER_SOURCES}
     if facts.club is None:
-        return ui.empty(copy.NOT_IN_SQUAD), payload
+        return ui.empty(DEFERRED_LINE if facts.squads_unheld else copy.NOT_IN_SQUAD), payload
     if not rows:
         if facts.madrid:
             line = DEFERRED_LINE if facts.mine is None else copy.madrid_answer(
@@ -736,22 +808,24 @@ def _season_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
                                                          "Second yellow cards"),
                       ("red", "R", "Red cards")]
         keeper = facts.person.group == "GK"
-        if keeper:
-            cards_cols.append(("clean_sheets", "CS", "Clean sheets"))
+        carded = any(r[f] is not None for r in rows for f in ("yellow", "second_yellow", "red"))
         legend = (f'<p class="ui-leader-legend">{e(ui.NONE_RECORDED)}</p>'
                   if dash_main else "")
-        carded = any(r[f] is not None for r in rows for f in ("yellow", "second_yellow", "red"))
         foot = ""
-        if not carded and not keeper:
+        if not carded:
             # No row of Wikipedia's disciplinary table names him (or the table couldn't be
-            # read, which the article's own line says): one line, never a table of dashes.
+            # read, which the article's own line says): one line, never a column of dashes.
             foot = f'<p class="pl-note">{e(_cards_line(facts))}</p>'
         parts.append(_card("By competition", main + legend + foot + _bars(rows),
                            meta=site_nav.current_season(facts.today), cls="pl-season-card"))
-        if carded or keeper:
-            title = "Cards and clean sheets" if keeper else "Cards"
-            cards, dash_cards = _table(rows, cards_cols, copy.CARDS_SOURCES, links,
-                                       cls="pl-table-cards")
+        columns = ((cards_cols if carded else [])
+                   + ([("clean_sheets", "CS", "Clean sheets")] if keeper else []))
+        if columns:
+            title = ("Cards and clean sheets" if carded and keeper else
+                     "Cards" if carded else "Clean sheets")
+            sources = (copy.CARDS_SOURCES if carded and keeper else
+                       copy.DISCIPLINE_SOURCES if carded else copy.SHEETS_SOURCES)
+            cards, dash_cards = _table(rows, columns, sources, links, cls="pl-table-cards")
             legend = (f'<p class="ui-leader-legend">{e(ui.NONE_RECORDED)}</p>'
                       if dash_cards else "")
             parts.append(_card(title, cards + legend, cls="pl-cards-card"))
@@ -764,8 +838,9 @@ def _season_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
         notes = "".join(f'<p class="pl-note">{e(ui_line)}</p>' for ui_line in _cut_lines(facts))
         parts.append(_card("By competition", main + legend + notes,
                            meta=site_nav.current_season(facts.today), cls="pl-season-card"))
+    # The order is printed where the table has an "All" row to order rows before.
     html = (f'<div class="pl-season">{"".join(parts)}</div>'
-            + ui.order_line(copy.SEASON_ORDER))
+            + (ui.order_line(copy.SEASON_ORDER) if len(rows) > 1 else ""))
     return html, payload
 
 
@@ -828,6 +903,8 @@ def _matches_panel(facts: Facts, links: ui.Links, checked: str) -> tuple[str, di
     subtitle = f'<p class="pl-subtitle">{e(copy.NAMED_SUBTITLE)}</p>'
     payload: dict[str, Any] = {"subtitle": copy.NAMED_SUBTITLE, "order": copy.NAMED_ORDER,
                                "matches": []}
+    if facts.named_outside:
+        return subtitle + ui.empty(copy.NAMED_OUTSIDE), payload
     if facts.named is None:
         return subtitle + ui.empty(DEFERRED_LINE if facts.fd else NO_NAMED), payload
     if not facts.named:
@@ -865,19 +942,23 @@ def _goal_side(goal: GoalEvent, match: Match) -> TeamRef:
 
 
 def _track(goals: Sequence[GoalEvent]) -> str:
-    """The match's 90 minutes with a mark at each of his goals (aria-hidden: the list beside
-    it says each minute)."""
+    """The match's 90 minutes, half-time marked, a dot at each of his goals (a ring for a
+    penalty); hidden from assistive technology, since the list beside it says each minute.
+    Drawn as SVG (no inline style)."""
     marks = []
     for goal in goals:
         if goal.minute is None:
             continue
         at = min(goal.minute, 90) / 90 * 100
-        marks.append(f'<span class="pl-track-goal" style="--at: {at:.1f}%"'
-                     + (' data-penalty' if goal.penalty else "") + "></span>")
+        kind = "pen" if goal.penalty else "goal"
+        marks.append(f'<circle class="pl-track-goal" data-kind="{kind}" cx="{at:.1f}%" '
+                     'cy="9" r="6"/>')
     if not marks:
         return ""
-    return ('<span class="pl-track" aria-hidden="true"><span class="pl-track-half"></span>'
-            f'{"".join(marks)}</span>')
+    return ('<svg class="pl-track" width="100%" height="18" aria-hidden="true" '
+            'focusable="false"><rect class="pl-track-line" x="0" y="7" width="100%" '
+            'height="4" rx="2"/><rect class="pl-track-half" x="50%" y="2" width="1" '
+            f'height="14"/>{"".join(marks)}</svg>')
 
 
 def _goals_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
@@ -909,8 +990,13 @@ def _goals_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
             + f'<span class="sr-only">{e(_goal_words(g))}</span></li>' for g in goals)
         result = ""
         if match.result.home is not None and match.result.away is not None:
-            result = (f'<span class="pl-goal-result">{match.result.home}–{match.result.away}'
-                      "</span>")
+            letter = (derive.outcome(facts.club.ref, match) if facts.club is not None
+                      else None)
+            chip = (f'<span class="ui-outcome" data-outcome="{letter}"><span aria-hidden="true">'
+                    f'{letter}</span><span class="sr-only">{_OUTCOME_WORDS[letter]}, </span>'
+                    "</span>" if letter else "")
+            result = (f'<span class="pl-goal-result">{chip}<span class="pl-goal-score">'
+                      f"{match.result.home}–{match.result.away}</span></span>")
         venue_word = {"home": "Home", "away": "Away", "neutral": "Neutral"}[venue]
         head = (f'<span class="pl-goal-when">{_meta(match)}</span>'
                 f'<span class="pl-goal-opp">{ui.club_plate(other, 24)}<span class="pl-goal-v">'
@@ -992,7 +1078,8 @@ def _rail(facts: Facts, links: ui.Links) -> str:
     upcoming = _upcoming(facts)
     if upcoming is not None and facts.club is not None:
         card = ui.next_match(upcoming, team=facts.club.ref, links=links)
-        parts.append(_card(NEXT_MATCH, f'<div class="season-card-body">{card}</div>',
+        title = IN_PLAY_NOW if upcoming.status in _LIVE else NEXT_MATCH
+        parts.append(_card(title, f'<div class="season-card-body">{card}</div>',
                            cls="pl-next"))
     parts.append(_squad_rail(facts, links))
     return "".join(parts)
@@ -1177,7 +1264,7 @@ async def player_page(request: Request, key: str) -> Response:
         return canon.permanent(composed.canonical, private=private)
     page = site_nav.page(request, "season_player", slots=composed.slots, name=composed.name,
                          sources=composed.credits, canonical=composed.canonical,
-                         nav="players" if composed.madrid else "table")
+                         nav="madrid" if composed.madrid else "leagues")
     return http.html(page, composed.state, private=private)
 
 

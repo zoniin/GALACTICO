@@ -93,8 +93,11 @@ test('with no position in the link the page opens on the thinnest one and answer
   // The goalkeeper is shown as not offered.
   await expect(page.locator('#slot option[value="gk"]')).toHaveAttribute('disabled', '');
   await expect(page.locator('#slot option[value="gk"]')).toContainText('not measured here');
-  // The site shell: Squad & signings is the current destination.
-  await expect(page.locator('header nav a[aria-current]')).toHaveAttribute('data-nav', 'squad');
+  // The site shell: Real Madrid is the current destination (re-pinned in wave P4, the nav
+  // switch, ADR-0037: Signings sits in Real Madrid's sub-navigation; was data-nav="squad").
+  await expect(page.locator('header nav a[aria-current]')).toHaveAttribute('data-nav', 'madrid');
+  await expect(page.locator('header nav a[aria-current]')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('nav.site-subnav a[aria-current="page"]')).toHaveAttribute('href', '/transfer');
   // The address is the server's link to this problem, so it can be shared.
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(answer.share_href);
   await expect(page.locator('#eyebrow')).toHaveText(answer.scope_line);

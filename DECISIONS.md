@@ -2579,3 +2579,210 @@ neither box joins, by the rule).
 football-data.org row is held anywhere else). A field-names contract failure in the daily probe:
 the normalisers are fixed before any page reads the changed resource. A licensed paid feed for
 events: a new provider entry and ADR, not a change to this tier.
+
+---
+
+## ADR-0037 — The football app: five destinations, entity pages, server-rendered views
+
+**Problem.** ADR-0036 built one season data layer, and no page read it. The current-season
+pages were five pages over the free feeds (a match board, six tables, goals by opponent, the
+lineup), arranged under a navigation written for the 2017/18 labs: Table, Players and Squad &
+signings named the labs, not a reader's questions. A FotMob-level football app (product.md)
+needs pages for the objects a reader asks about — a day, a match, a competition, a club, a
+player — linked to each other, answering first, honest about what the free sources lack, and
+cheap enough for a free plan of ten requests a minute and a Hobby CDN.
+
+**Decision.** Phase P of the build plan (waves P0 to P3 and this root step P4): eight page
+types served by both apps from `galactico/match_centre/season/views/`, on the catalogue, and the
+navigation switched once.
+
+- *The information architecture (P-D1, B6, PR 3).* Five destinations, in this order on every
+  page of both apps: **Matches** (`/match-centre`, `/`), **Leagues** (`/competitions`), **Real
+  Madrid** (`/teams/86-real-madrid`, phone label "Madrid", its icon a plate outline with "RM" in
+  strokes, never a crest), **Lineup** (`/lineup/builder` once served, else `/lineup`) and
+  **Following** (`/following`). Sub-navigation: Matches holds Matches and the archive's Match
+  reports; Leagues the competitions and the table worked out from results; Real Madrid the club
+  page, Goals by opponent and, locally, the archive's Player profiles, Squad depth and Signings;
+  Lineup the builder (from L4), the Lineup board and, locally, Check against targets. Squad &
+  signings left the bar. A Real Madrid player's page is under Real Madrid, another club's player
+  and club under Leagues (the view names its destination, P0 root step). Search is under none:
+  the header's form shows it.
+- *The URL scheme (PR 3.3).* `/matches/{id}-{home}-v-{away}-{yyyy-mm-dd}`,
+  `/competitions/{slug}`, `/teams/{id}-{slug}`, `/players/{id}-{slug}`, `/search`, `/following`,
+  each with a normalised query; any other form of the address gets a 308 to the canonical one
+  (`season/canon.py`), kept an hour on the CDN. `/matches` → `/`, `/teams` → `/search?type=club`,
+  `/players` → `/search?type=player`. An entity 404 comes only from a view that looked its key up
+  (P0 root step).
+- *Matches rebuilt, the private board kept (P-D2, B9).* `/` and `/match-centre` serve the season
+  Matches page (date strip with Real Madrid's days marked, filters, In play now, Following,
+  competition groups in PR 2.1's order, the desktop rail, the minute poll of in-play rows). The
+  old board (`match-centre.html`) stays for its old links (`/?match=` where the crosswalk has not
+  joined the id) and, with the private feed mounted, `?source=api_football`, byte for byte; the
+  hosted app never serves that private path.
+- *Table linked, its move left to a later ADR (P-D3).* `/match-centre/leagues` answers as before,
+  with one "Open La Liga" link in its actions, under Leagues' sub-navigation.
+- *"In play" and "as of" (P-D4).* A match in play shows the last result the source reports and
+  the time it was read ("In play · as of 18:04"), never a minute; "Paused" never reads
+  "Half-time" until the live watch measures the delay.
+- *Madrid first (P-D6, B17).* Real Madrid's competitions first, then a fixed order by country;
+  Real Madrid followed by default on a new device; Real Madrid first within each group of
+  Search; every such order is printed where the list is.
+- *The matchday squad gate (P-D7).* Real Madrid's matchday squad on a Match page is shown only
+  where every check of `following_copy.CHECKS` holds at runtime: PR 6.2's four (every named list
+  read, none cut at the source's 50 and each read three hours or more after kick-off; the match
+  in each player's list; Wikipedia names every Real Madrid goal, own goals aside; every squad-list
+  player joined) and a fifth, everyone Wikipedia records as appearing is among the named. Else one
+  line says which check failed. The lists are read only where held (no request from the Match
+  page). "Named for this match: started or on the bench. The source doesn't say which."
+- *Zones (P-D8).* Table zones from rules in `season/zones.py` citing each organiser's 2026/27
+  rules, drawn only on a table of their size; no European places are claimed.
+- *The Copa Libertadores (P-D9)* is listed (`catalog.PASSED_GATES`); the Europa League waits for
+  P5-B.
+- *Hero tokens (P-D10).* `--plate-hero-bg` and `--plate-hero-text`.
+- *Server-rendered views, no client router (PLATFORM 6).* Each view composes its page on the
+  server: the answer sentence, every football sentence and every order (R10). A tab is a full
+  navigation by `?tab=` without script; with script, `kit.js` swaps the server's panel fragment
+  (`/api/season/*/panel`, same origin only), polls only what the server marks `data-live` while
+  the page is in view, writes local and relative times and keeps the reader's follow list on the
+  device. `.sort(` is banned in `web/season/**`. Page-shaped JSON at `/api/season/*` (B16, with
+  `X-Robots-Tag: noindex`); no export, calendar file or bulk endpoint. Cache lifetimes by state
+  (`season/http.py`, PLATFORM 3.6), never on a 5xx, never with the private feed.
+- *The pages.* Matches; Match (`/matches/{key}`: result card, goals timeline where a source
+  names them, matchday squad, appeared list, facts, Table, Form, Head-to-head); Leagues and
+  Competition (Table with zones, Home, Away and the table after a date; Matches; Goals, with B2's
+  lines; Clubs; the cup and finished-tournament variants); Team and the Real Madrid page
+  (Overview, Matches, Squad, Season, Transfers); Player (`/players/{key}`: Season by competition
+  in the fixed order, Matches he was named for, Goals for a Real Madrid player; no rating, no
+  minutes, no starts); Search (`/search`: the declared matching rule — accents, case, hyphens,
+  apostrophes and full stops set aside; exact, then prefix, then the rest, Real Madrid first, then
+  A to Z — no football-data.org request, and suggestions as a server fragment); Following
+  (`/following`: Real Madrid's card in the cached HTML; a stored list asks one cacheable panel
+  with each kind's ids sorted, 30 of a kind at most; a shared read-only view at
+  `?team=…&player=…`; no cookie).
+- *The header search on every page (P3-A R2).* `site_nav.header_markup` writes a GET form to
+  `/search` (works with script off) with a visible magnifier and a visually hidden label, a
+  44 px icon link where the bar has no room (961 to 1279 px and a phone), and `season/search.js`,
+  which needs nothing else, so archive pages get suggestions too.
+- *The order of Following (P3-B R3).* PR 6.8's "in the order you followed them" cannot be kept:
+  the panel's ids travel in one canonical order as the cache key, and the browser never orders a
+  list. The printed order is "Real Madrid first while you follow them, then clubs A to Z; players
+  A to Z; saved matches by kick-off."
+- *The premium additions (PLAN 1.7).* "Appeared for Real Madrid" on a Match page (Wikipedia's
+  appearance table by revision, in squad-list order); "Who appeared in each match" on Real
+  Madrid's Squad tab, never ordered by a count; the Match page's Table tab "Before kick-off ·
+  After full time · Now" with the movement line.
+- *About the numbers (PR 6.10).* The season sections: how this season's results, tables and
+  goals are gathered (with Wikidata's two facts, height and place of birth, CC0), which source
+  covers each competition (PR 2.1's table, built from `season.competitions` and the catalogue's
+  gates, so it lists what the app lists), football-data.org's section where the app reads it
+  (its credit verbatim, the terms read, how fresh, what it leaves out; the lifetimes are the
+  client's own constants), and "Galáctico is an independent site, not affiliated with Real
+  Madrid CF." The sources table adds the sources the season views may read (football-data.org
+  where read, Wikidata). Footer credits are per view, from the reply's sources, with
+  football-data.org's line verbatim wherever its data shows.
+- *B1, B2, B10, B16 hold on every page.* No appearances column and no appearance count for
+  another club's player; every scorers list says how many players the source lists; committed
+  screenshots show only the keyless mode or the invented stub; JSON is page-shaped.
+- *The browser tests.* `e2e/season_stub_app.py` is the hosted app on invented data;
+  `--project=season` runs `e2e/season-*.spec.js` against it with the shared gates
+  (`e2e/season-gates.js`: overflow at 1440, 390 and 320 px, the 12 px floor, 44 px targets, gold
+  only on the selected subject, light and dark, the copy sweep with every disclosure open), and
+  CI's new `season-browser` job runs them with no corpus and no key. The stub serves no skeleton
+  at a page's own address, so its navigation is the shipped one.
+
+**The R13 override (in the form of W8).** No existing page's bytes or reply changes, except
+these, each named old → new. The frozen lab APIs and files are untouched.
+
+- *`match-centre.html`'s role.* Served at `/` and `/match-centre` → served only for `/?match=`
+  links the crosswalk has not joined and, with the private feed, `?source=api_football` (page key
+  `board`, no address of its own); `/` and `/match-centre` serve `season/matches.html`.
+- *`web/leagues.html`.* One "Open La Liga" link in the page actions (`/competitions/la-liga`);
+  nothing else (`leagues.js` unchanged).
+- *`site_nav.NAV`.* Matches `("/match-centre", "/")`, Table `("/match-centre/leagues",)`, Players
+  `("/match-centre/scouting", "/player")`, Lineup `("/lineup", "/xi")`, Squad & signings
+  `("/squad", "/transfer")`, short label "Squad" → Matches `("/match-centre", "/")`, Leagues
+  `("/competitions", "/match-centre/leagues")`, Real Madrid `("/teams/86-real-madrid",
+  "/match-centre/scouting", "/player")`, short label "Madrid", Lineup `("/lineup/builder",
+  "/lineup", "/xi")`, Following `("/following",)`.
+- *`site_nav.PAGES`.* New entries `season_match`, `leagues`, `competition`, `team`, `madrid`,
+  `season_player`, `builder`, `search`, `following`; `matches` → `season/matches.html` (the old
+  board is `board`). Destinations: `table` and `leagues` table → leagues; `scouting`, `player`
+  players → madrid; `squad`, `transfer` squad → madrid; `following` none → following. The
+  studio's name "Lineup" → "Lineup board", so titles read "Lineup board · Lineup · Galáctico".
+  Titles follow: "Table · Galáctico" → "Table · Leagues · Galáctico", "Goals by opponent ·
+  Players" → "· Real Madrid", "Player profiles · Players" → "· Real Madrid", "Squad depth · Squad
+  & signings" and "Signings · Squad & signings" → "· Real Madrid".
+- *`site_nav` header and About.* The header gains the search form, its icon link and
+  `season/search.js` before the season chip; `sources_section(routes)` →
+  `sources_section(routes, extra)` and `app.state.about_sources`; `methods.current_season`
+  gains the Wikidata point, and both apps hand over `methods.season_sections(catalog)`.
+- *The re-pinned tests, old → new.* `tests/test_site_nav.py`:
+  `test_five_destinations_in_one_order` (the five labels, keys, hrefs and the short label
+  "Squad" → "Madrid"), `test_the_nav_lists_only_what_the_app_serves_and_links_its_first_route`,
+  `test_every_page_has_one_title_in_one_pattern`,
+  `test_a_destination_with_two_pages_lists_both_under_the_header` (the rows above),
+  `test_every_page_is_served_inside_the_shell_with_links_the_app_serves` (the season pages
+  served on both apps; Search under no destination),
+  `test_slash_is_matches_on_both_apps_and_old_links_keep_working`,
+  `test_a_missing_page_is_the_sites_own_page_and_an_api_keeps_its_json` and
+  `test_the_local_app_answers_a_missing_page_with_the_same_designed_page` (the ways on: PR 3.1's
+  five), `test_about_the_numbers_lists_what_this_app_serves` (sections `this-season`, `sources`
+  → `this-season`, `competitions`, `sources`; the opening sentence),
+  `test_the_hosted_bundle_ships_what_the_hosted_app_reads_and_no_archive_page` (the season
+  templates); `tests/test_season_routes.py` (each wave's served views, slash redirects, entity
+  404s, `built`, `Links`, the index redirects, the 404's ways on, the stub's builder address);
+  `tests/test_season_keys.py` (each wave's `/api/season/*` samples); `tests/test_static_cache.py`
+  (`/competitions` among the hosted pages; titles "La Liga · Table" → "La Liga · Leagues", "Kai
+  Delantero · Players" → "· Real Madrid", "Ciro Arco · Table" → "· Leagues");
+  `tests/test_squad_api.py` and `tests/test_transfer_api.py` (`data-nav="squad"
+  aria-current="page"` → the title under Real Madrid; served alone, the router's app serves no
+  Real Madrid link, so none is drawn); `tests/test_lineup_studio.py` ("Lineup · Galáctico" →
+  "Lineup board · Lineup · Galáctico"); `tests/test_matches_table.py`,
+  `tests/test_hosted_bundle.py`, `tests/test_season_competitions.py`,
+  `tests/test_season_matches.py` (wave P1 and P2 pins). `e2e/shell.spec.js` (the five labels; the
+  season landing pages in the shell check and the crawl; the sub-navigation rows; the narrow tab
+  bar's "Madrid"), `e2e/transfer.spec.js` (`data-nav="squad"` → `"madrid"`, `aria-current="true"`,
+  the row marking Signings), `e2e/match-centre.spec.js` (wave P1: the old board only by its old
+  links; this step: the club's "Real Madrid" link looked for inside `main`, since the bar now
+  has a destination of that name).
+- *The archive's season chip.* `2017/18 archive · La Liga` → `2017/18 archive<span
+  class="season-chip-more"> · La Liga</span>`, the league hidden at 400 px and under, so the
+  header's mark, search link, chip and theme switch fit 320 px on an archive page;
+  `test_the_season_chip_names_the_season_of_every_number` reads the chip's text through the
+  span.
+
+**Evidence.** The tests: `test_season_routes.py`, `test_season_markup.py`, `test_season_keys.py`
+(every `/api/season/*` reply's keys guarded), `test_season_matches.py`,
+`test_season_competitions.py`, `test_zones.py`, `test_season_match.py`, `test_season_team.py`,
+`test_season_player.py`, `test_season_search.py`, `test_season_following.py`,
+`test_about_season.py`, `test_site_nav.py`, `test_static_cache.py`, `test_hosted_bundle.py`, and
+the re-pins above. The browser specs on the stub: `season-shell`, `season-matches`,
+`season-competitions`, `season-match`, `season-team`, `season-player`, `season-search` and
+`season-following`, each through the shared gates at 1440, 390 and 320 px in light and dark;
+`shell.spec.js` and the archive specs on the local app. Every number in a test comes from the
+invented worlds of `tests/season_v4.py` and `tests/season_wiki.py`, never from a recorded reply.
+
+**Alternatives rejected.** A sixth, local-only "Archive" destination (it breaks "current season
+first, archive second" under each job, puts six items on a 320 px bar, and splits the two apps'
+bars). A client-side router and JSON-rendered pages (football sentences and orders would be
+written in the browser, R10). Switching the navigation page by page as each wave landed (one
+switch, one re-pin, one ADR). A match minute worked out from the kick-off (invented, R8). The
+order a reader followed clubs in (the cache key cannot carry it without a cookie). Showing a
+matchday squad that fails a check with a caveat (P-D7: withheld, with the check named).
+
+**Open.** The live watch for P-D4 (the delay and "Half-time"). The old Table's 308 to
+`/competitions/{slug}?tab=table` (P-D3). The lineup builder joins Lineup in L4. Following a
+competition (PR 3.5's storage has no such kind). Another club's player's goals per match on his
+Matches tab ("Goals —": OpenLigaDB's reports are not joined to other clubs' players by name).
+The zone citations are to be confirmed against the organisers' 2026/27 documents.
+
+**Confidence.** High that no page writes a football sentence or an order in the browser, that
+every served string passes the copy guard, that the pages work with script off, and that a cold
+view stays within its cap (the tests and specs above). Medium on the hosted lifetimes until a
+deployment confirms the CDN honours them under the legacy `builds` key.
+
+**Reversal.** A licensed feed with minutes or line-ups: the Match and Player pages gain them under
+a new ADR; nothing here pretends to them. Readers who cannot find the archive's labs under Real
+Madrid: a separate archive entry in the sub-navigation of each destination, not a sixth bar
+item. football-data.org's access ending: the pages fall back to the free feeds by construction
+(ADR-0036), and the About sections say so because they are built from the catalogue.

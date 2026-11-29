@@ -490,7 +490,9 @@ def test_studio_routes_preserve_fixture_links_and_separate_missing_data(monkeypa
     with TestClient(create_centre("Test")) as client:
         # "/" is Matches on every app; the studio is /lineup. Old fixture links on "/" still
         # open the board.
-        assert "<title>Lineup · Galáctico</title>" in client.get("/lineup").text
+        # Re-pinned in wave P4 (the nav switch, PR 3.1, ADR-0037): the studio is the Lineup
+        # destination's board, named so beside the builder.
+        assert "<title>Lineup board · Lineup · Galáctico</title>" in client.get("/lineup").text
         for url in ("/", "/?day=2026-09-01"):
             assert "<title>Matches · Galáctico</title>" in client.get(url).text
         assert client.get("/api/studio/squad").status_code == 503

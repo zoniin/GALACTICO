@@ -26,10 +26,9 @@ Never shipped: it lives under ``e2e/``, imports the test builders and is not in 
 
 - ``/__stub/health``: 200 once the app is up (Playwright's ``webServer.url``);
 - ``/__skeleton/<page key>``: each season page's template (``site_nav.PAGES``, ``season/…``)
-  through the shell with its slots empty; ``/__skeleton/`` lists them. An index page's
-  template is also served at its own address (``/competitions``, ``/search``, …) until a view
-  answers it; an entity namespace (``/teams/{key}``) is not, so an address there gets the
-  designed 404 the hosted app ships until its view is written;
+  through the shell with its slots empty; ``/__skeleton/`` lists them. Never at the page's
+  own address (since wave P4): an address no view answers yet (the lineup builder's, until
+  L3) gets what the hosted app ships, its designed 404;
 - ``/__gallery``: every shared component of ``season.markup`` drawn from the stub's catalogue
   and framed as the pages frame them (cards, the rail, the hero), in light and dark (the review
   page for the component sheet).
@@ -191,13 +190,21 @@ def _fd(title: str) -> int:
     return player.fd_id if player else 0
 
 
+POSITIONS = {"GK": "[[Goalkeeper (association football)|Goalkeeper]]",
+             "DF": "[[Defender (association football)#Centre-back|Centre-back]]",
+             "MF": "[[Midfielder (association football)|Midfielder]]",
+             "FW": "[[Forward (association football)|Forward]]"}
+"""The infobox's first position per squad-list group, so a keeper's card reads "Goalkeeper"
+(P3-A R5; the Player page's eyebrow is the infobox's first position, PR 6.6)."""
+
+
 def _infobox(title: str) -> str | None:
     player = _player(title)
     if player is None:
         return None
     born = tuple(int(n) for n in player.born.split("-"))
-    return wiki.infobox(name=player.wp_name, position="[[Forward (association football)|"
-                        "Forward]]", born=born)
+    return wiki.infobox(name=player.wp_name, position=POSITIONS[player.group or "FW"],
+                        born=born)
 
 
 def mediawiki(request: httpx.Request) -> httpx.Response:
@@ -325,23 +332,11 @@ def _stub_routes(app: FastAPI) -> None:
     async def gallery(request: Request) -> HTMLResponse:
         return HTMLResponse(await _gallery(request))
 
-    # Each index page's skeleton at its own address, until a view answers it (a view's route
-    # was registered first, so it wins once it exists). An entity namespace (``/teams/{key}``)
-    # is never given a skeleton: an address there gets the designed 404 the hosted app ships,
-    # until the view that answers it is written.
-    served = {key: spec for key, spec in SKELETONS.items() if spec.path}
-    for key, spec in served.items():
-        address = spec.path
-        if any(route.matches({"type": "http", "method": "GET", "path": address,
-                              "root_path": "", "query_string": b"", "headers": []})[0].name
-               == "FULL" for route in app.routes):
-            continue
-
-        def page(request: Request, _key: str = key) -> HTMLResponse:
-            return _skeleton(request, _key)
-
-        app.add_api_route(address, page, methods=["GET"], include_in_schema=False,
-                          response_class=HTMLResponse)
+    # No skeleton at a page's own address (wave P4, ADR-0037): every index page but the
+    # lineup builder is answered by its view, and the builder's address is served only once its
+    # wave (L3) builds it, so the stub draws the navigation the hosted app ships (Lineup opens
+    # the board, and no page offers the builder's action). Each template stays at
+    # /__skeleton/<page>.
 
 
 # ------------------------------------------------------------------ the component gallery
