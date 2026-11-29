@@ -15,6 +15,10 @@ const { test, expect } = require('@playwright/test');
 // Table opens on Madrid's latest competition with the server's sentence across competitions
 // (H36), shows a date only when one was chosen, with "Latest table" (H16), and keeps Pts in
 // view on a 320 px phone (H4).
+// Re-pinned in wave P1 (PLAN P1-A, P0-A R4, ADR-0037): /match-centre and / are the season
+// Matches page (its own spec is season-matches.spec.js). The old board stays for its old
+// links, which carry ?match=: each board test opens it that way (`boardAt`), and the board
+// marks Matches as the current destination (aria-current="true"), not as the page shown.
 // Kick-off is shown in the reader's own time zone (D2): the tests read it in Madrid's.
 test.use({timezoneId: 'Europe/Madrid'});
 const day = '2026-10-10';
@@ -53,6 +57,10 @@ const europeReport = report(europe, {
   form: {'Test Roma': [], 'Real Madrid': [{day: '2026-09-16', opponent: 'Test Inter', score: '2–0', venue: 'H', result: 'W'}]},
 });
 
+// The old board, as an old link opens it now: ?match= names a report (MH-14, B9).
+const boardAt = (query = '', match = europe.id) =>
+  '/match-centre?' + (query ? query + '&' : '') + 'match=' + match;
+
 async function stubSummary(page, body = summary) {
   await page.route('**/api/match-centre/summary', route => route.fulfill({json: body}));
   await page.route('**/api/match-centre/fixtures/' + europe.id, route => route.fulfill({json: europeReport}));
@@ -64,7 +72,7 @@ test('browse, filter, save and reopen a public fixture on mobile', async ({ page
   await page.route('**/api/match-centre/fixtures?**', route => route.fulfill({json: board}));
   await page.route('**/api/match-centre/fixtures/' + game.id, route => route.fulfill({json: report(game)}));
   await page.route('**/api/match-centre/saved?**', route => route.fulfill({json: {matches: [game], missing: [], warnings: []}}));
-  await page.goto('/match-centre?day=' + day);
+  await page.goto(boardAt('day=' + day, game.id));
   // Answer first: the server's sentence, verbatim, above the board.
   await expect(page.locator('.page-answer')).toHaveText(summary.answer);
   await expect(page.getByRole('heading', {name: 'La Liga'})).toBeVisible();
@@ -94,7 +102,7 @@ test('browse, filter, save and reopen a public fixture on mobile', async ({ page
   // The site shell: on a phone the navigation is a bottom tab bar of 44 px targets, Matches
   // is current, and the invented-figures demo is no longer linked from anywhere.
   const nav = page.getByRole('navigation', {name: 'Main'});
-  await expect(nav.getByRole('link', {name: 'Matches'})).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', {name: 'Matches'})).toHaveAttribute('aria-current', 'true');
   for (const link of await nav.getByRole('link').all()) {
     const box = await link.boundingBox();
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -114,7 +122,7 @@ test('the board opens on the day the server picks and the report answers who sco
     asked.push(new URL(route.request().url()).searchParams.get('day'));
     route.fulfill({json: board});
   });
-  await page.goto('/match-centre');
+  await page.goto(boardAt());
   // No day asked for: the server chose the nearest day with fixtures, and the page shows it.
   await expect(page.getByRole('heading', {level: 2, name: 'Sat 10 Oct 2026'})).toBeVisible();
   expect(asked[0]).toBeNull();
@@ -131,7 +139,7 @@ test('the board opens on the day the server picks and the report answers who sco
   await expect(page.getByRole('button', {name: 'Go to a date'})).toBeVisible();
   expect((await page.locator('#day').boundingBox()).width).toBeLessThanOrEqual(2);
   await expect(page.locator('#lag')).toHaveText(summary.lag);
-  // Nothing chosen: the report is Madrid's latest result, goals and minutes as the feed gives them.
+  // The old link's report (Madrid's latest result), goals and minutes as the feed gives them.
   const goals = page.locator('#report .mc-goal');
   await expect(goals).toHaveCount(4);
   await expect(goals.nth(1)).toContainText('K. Forward (pen.)');
@@ -142,8 +150,9 @@ test('the board opens on the day the server picks and the report answers who sco
   await expect(page.locator('#report .mc-club-table')).toHaveCount(0);
   await expect(page.locator('#report').getByRole('link', {name: 'Table'})).toHaveCount(0);
   await expect(page.locator('#report')).toContainText('OpenFootball');
-  // The default report is not written into the address; choosing one is.
-  await expect(page).not.toHaveURL(/match=/);
+  // The old link named its report, so the address keeps it (re-pinned in wave P1: the board
+  // is opened only by an old link, which carries ?match=).
+  await expect(page).toHaveURL(new RegExp('match=' + europe.id));
   // The day steps go from one day with fixtures to the next.
   await expect(page.locator('#forward')).toContainText('Sat 17 Oct');
   await page.locator('#forward').click();
@@ -170,7 +179,7 @@ test('Back undoes a step, the filter stays in the address, and a phone shows the
     asked.push(at);
     route.fulfill({json: {...board, day: at}});
   });
-  await page.goto('/match-centre?day=' + day);
+  await page.goto(boardAt('day=' + day));
   await expect(page.getByRole('heading', {level: 2, name: 'Sat 10 Oct 2026'})).toBeVisible();
   // On a phone Madrid's report comes before the board of the day (H2).
   const report = await page.locator('#report').boundingBox();
@@ -198,7 +207,7 @@ test('a season the feeds hold no schedule for says so and leads back to today', 
       ? route.fulfill({status: 404, json: {detail: 'The free feeds have no fixtures for 2030/31 yet.'}})
       : route.fulfill({json: board});
   });
-  await page.goto('/match-centre?day=2031-01-01');
+  await page.goto(boardAt('day=2031-01-01'));
   const box = page.locator('.mc-missing');
   await expect(box).toContainText('The free feeds have no fixtures for 2030/31 yet.');
   await expect(page.locator('#fixtures')).not.toContainText('can’t be loaded');
@@ -214,7 +223,7 @@ test('unavailable feeds get a plain sentence and a retry, never a developer mess
     ? route.fulfill({status: 503, json: {detail: 'No league schedules could be loaded for this season.'}})
     : route.fulfill({json: board}));
   await page.route('**/api/match-centre/fixtures/' + game.id, route => route.fulfill({json: report(game)}));
-  await page.goto('/match-centre?day=' + day);
+  await page.goto(boardAt('day=' + day, game.id));
   await expect(page.locator('.page-answer')).toContainText('Real Madrid’s fixtures can’t be loaded right now.');
   const box = page.locator('#fixtures .ui-callout');
   await expect(box).toContainText('Fixtures can’t be loaded right now.');
@@ -234,7 +243,7 @@ test('only a match in play is polled', async ({ page }) => {
   await stubSummary(page);
   let calls = 0;
   await page.route('**/api/match-centre/fixtures?**', route => { calls++; route.fulfill({json: board}); });
-  await page.goto('/match-centre?day=' + day);
+  await page.goto(boardAt('day=' + day));
   await expect(page.getByRole('button', {name: 'Real Madrid v Test Club, FT'})).toBeVisible();
   await page.clock.runFor(125000);
   expect(calls).toBe(1);
@@ -244,7 +253,7 @@ test('only a match in play is polled', async ({ page }) => {
   await page.unroute('**/api/match-centre/fixtures?**');
   calls = 0;
   await page.route('**/api/match-centre/fixtures?**', route => { calls++; route.fulfill({json: {matches: [live], checked, warnings: []}}); });
-  await page.goto('/match-centre?day=' + day);
+  await page.goto(boardAt('day=' + day));
   await expect(page.getByRole('button', {name: 'Real Madrid v Test Club, 64′'})).toBeVisible();
   const before = calls;
   await page.clock.runFor(61000);
@@ -262,7 +271,7 @@ test('private report exposes timelines, lineups and player totals', async ({ pag
     statistics: [{team: 'Real Madrid', values: {'Shots on goal': 3}}],
     players: [{team: 'Real Madrid', name: 'Test scorer', goals: 1, minutes: 64, key_passes: 0}]
   }}));
-  await page.goto('/match-centre');
+  await page.goto(boardAt());
   await expect(page.getByLabel('Data source')).toBeVisible();
   await page.getByRole('button', {name: 'Live', exact: true}).click();
   await page.getByRole('button', {name: 'Real Madrid v Test Club, 64′'}).click();
@@ -353,7 +362,7 @@ for (const width of [390, 320]) {
     await stubSummary(page);
     await page.route('**/api/match-centre/fixtures?**', route => route.fulfill({json: board}));
     await page.route('**/api/match-centre/leagues/es.1?**', r => r.fulfill({json: table}));
-    for (const path of ['/match-centre?day=' + day, '/match-centre/leagues?league=es.1']) {
+    for (const path of [boardAt('day=' + day), '/match-centre/leagues?league=es.1']) {
       await page.goto(path);
       await expect(page.locator('.page-answer')).not.toBeEmpty();
       await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);

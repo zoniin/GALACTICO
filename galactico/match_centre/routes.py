@@ -47,7 +47,9 @@ from .season.catalog import PASSED_GATES, Catalog
 from .season.football_data import FootballData
 from .season.infobox import Infoboxes
 from .season.revisions import Revisions
-from .season.routes import season_router
+from .season.routes import links_of, season_router
+from .season.views import Season
+from .season.views import matches as season_matches
 from .season.wiki_season import MadridSeason
 from .season.wikidata import Wikidata
 from .studio import ANALYST_TOOLS, Studio, next_card, opponent_goals_link
@@ -106,7 +108,13 @@ def make_router(private: ApiFootball | None = None, *,
         if (parsed := parse_key(key)) is not None:
             found = await in_time(public.detail(*parsed, key, datetime.now(UTC).date()))
             line = (found or {}).get("line")
-        return site_nav.page(request, "matches", description=line)
+        # The old board (B9), served for its old links and the private feed's view.
+        return site_nav.page(request, "board", description=line)
+
+    def season_context(request: Request) -> Season:
+        # The season context the season router binds to its own views (``views.Season``).
+        return Season(catalog=router.catalog, private=private is not None,
+                      links=links_of(request.app))
 
     @router.get("/", include_in_schema=False, response_class=HTMLResponse)
     async def home(request: Request):
@@ -116,7 +124,9 @@ def make_router(private: ApiFootball | None = None, *,
             query = urlencode(list(request.query_params.multi_items()))
             # Player Lab moved for good: a permanent redirect that keeps the method (308).
             return RedirectResponse(player_lab + (f"?{query}" if query else ""), 308)
-        return await match_page(request)
+        # The season Matches page (PLAN P1-A); the old board only for its own old links.
+        return await season_matches.front(request, season_context(request),
+                                          old_board=match_page)
 
     @router.get("/about", include_in_schema=False, response_class=HTMLResponse)
     def about(request: Request):
@@ -207,7 +217,8 @@ def make_router(private: ApiFootball | None = None, *,
 
     @router.get("/match-centre", include_in_schema=False, response_class=HTMLResponse)
     async def centre(request: Request):
-        return await match_page(request)
+        return await season_matches.front(request, season_context(request),
+                                          old_board=match_page)
 
     @router.get("/match-centre/leagues", include_in_schema=False, response_class=HTMLResponse)
     def leagues_page(request: Request):

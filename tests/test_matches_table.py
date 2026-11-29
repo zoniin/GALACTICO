@@ -591,8 +591,9 @@ def test_the_private_centre_never_sends_an_edge_cache_header(monkeypatch):
 # ------------------------------------------------------------------ the pages
 
 
-@pytest.mark.parametrize(("path", "heading"), [("/match-centre", "Matches"),
-                                                ("/match-centre/leagues", "League tables")])
+# Re-pinned in wave P1 (PLAN P1-A, ADR-0037): /match-centre is the season Matches page, whose
+# own tests are test_season_matches.py; the old board is kept for its old links only.
+@pytest.mark.parametrize(("path", "heading"), [("/match-centre/leagues", "League tables")])
 def test_each_page_answers_first_and_its_words_are_clean(hosted, path, heading):
     page = hosted.get(path).text
     main = page[page.index("<main"):page.index("</main>")]

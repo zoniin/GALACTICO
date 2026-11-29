@@ -223,8 +223,11 @@ def test_a_row_is_one_link_to_its_match_and_its_clubs_are_text_inside_it():
 
 def test_a_row_shows_the_result_it_holds_and_marks_the_winner_in_words_and_weight():
     row = ui.match_row(game(result=(1, 2), home=NORTE, away=MADRID))
-    goals = re.findall(r'class="ui-match-row-goals">(\d+)<', row)
+    goals = re.findall(r'class="ui-match-row-goals"[^>]*>(\d+)<', row)
     assert goals == ["1", "2"]
+    # Each count carries the kit's key, so a result a poll changes fades in (P1 root step).
+    key = re.findall(r'data-kit-key="([^"]+)"', row)
+    assert key == [f"{game().key}:home", f"{game().key}:away"]
     assert re.search(r'data-side="away" data-won', row)
     assert 'data-side="home" data-won' not in row
     draw = ui.match_row(game(result=(2, 2)))

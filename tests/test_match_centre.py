@@ -175,7 +175,8 @@ def test_league_table_counts_reported_results_and_ties_and_links_team_schedule(m
         assert client.get("/api/match-centre/leagues/unknown?day=2026-09-01").status_code == 404
 
 
-def test_hosted_entrypoint_serves_current_app_without_private_data(monkeypatch):
+def test_hosted_entrypoint_serves_current_app_without_private_data(monkeypatch,
+                                                                  offline_feeds):
     from api.index import app as hosted
 
     monkeypatch.setenv("API_FOOTBALL_KEY", "example")

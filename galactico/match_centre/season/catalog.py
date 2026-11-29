@@ -331,11 +331,18 @@ class Catalog:
 
     # -- time and configuration
 
-    def _now(self) -> datetime:
+    def now(self) -> datetime:
+        """The catalogue's clock, in UTC: the instant its reads are for. A view takes its
+        "today" from here, so a page's day is the day its rows were read for (the stub app and
+        the tests fix the clock)."""
         return self._clock().astimezone(UTC)
 
-    def _today(self) -> date:
-        return madrid_day(self._now())
+    def today(self) -> date:
+        """``now``'s Europe/Madrid calendar day (D2)."""
+        return madrid_day(self.now())
+
+    _now = now
+    _today = today
 
     def _listed(self, config: CompetitionConfig) -> bool:
         gate = config.gate or CATALOG_GATES.get(config.slug)
@@ -849,24 +856,37 @@ class Catalog:
         ``derive.table`` (its ``order`` says so); "after" is the table as it stood at the end
         of day ``after``, counting results on or before it."""
         with self._call() as trace:
-            config = self._config(slug)
-            if config.zones is None:
-                raise NotCovered()
-            if view == "all" and after is None and self._fd_covers(config):
-                try:
-                    tables = await self._fd(trace, lambda fd: fd.standings(
-                        config.fd_code, version=self.standings_version(slug)))
-                except Unknown:
-                    tables = None
-                    if slug not in adapters.FREE:
-                        raise
-                if tables:
-                    if len(tables) > 1:
-                        trace.line(GROUP_TABLES)
-                    return self._view(trace, tables[0])
-            matches = await self._season(trace, slug)
-            value = _derived_table(slug, matches, view, after)
-        return self._view(trace, value)
+            found = await self._tables(trace, slug, view, after)
+            if len(found) > 1:
+                trace.line(GROUP_TABLES)
+        return self._view(trace, found[0])
+
+    async def tables(self, slug: str, view: Literal["all", "home", "away", "after"] = "all",
+                     after: date | None = None) -> View[list[Table]]:
+        """``table``'s tables, every one of them: one for a league or a league phase, one per
+        group of a group stage (each with its ``group``, in the source's order). The views
+        worked out here are one table (``derive.table`` keeps one stage)."""
+        with self._call() as trace:
+            found = await self._tables(trace, slug, view, after)
+        return self._view(trace, found)
+
+    async def _tables(self, trace: _Trace, slug: str, view: str,
+                      after: date | None) -> list[Table]:
+        config = self._config(slug)
+        if config.zones is None:
+            raise NotCovered()
+        if view == "all" and after is None and self._fd_covers(config):
+            try:
+                tables = await self._fd(trace, lambda fd: fd.standings(
+                    config.fd_code, version=self.standings_version(slug)))
+            except Unknown:
+                tables = None
+                if slug not in adapters.FREE:
+                    raise
+            if tables:
+                return list(tables)
+        matches = await self._season(trace, slug)
+        return [_derived_table(slug, matches, view, after)]
 
     async def scorers(self, slug: str) -> View[list[ScorerLine]]:
         """``slug``'s scorers: FD's list, with B2's lines; else counted from OpenLigaDB's

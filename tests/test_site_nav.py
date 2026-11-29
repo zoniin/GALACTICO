@@ -36,6 +36,12 @@ HOSTED_ROUTES = frozenset({"/", "/match-centre", "/match-centre/leagues",
 NAV_LINK = re.compile(r'<a href="([^"]+)" data-nav="(\w+)"((?: aria-current="\w+")?)>')
 
 
+@pytest.fixture(autouse=True)
+def free_feeds_answer_empty(offline_feeds):
+    """No request leaves the process (``conftest.offline_feeds``), so a season page the
+    server composes (wave P1 on) reads no network in this module."""
+
+
 @pytest.fixture(scope="module")
 def hosted():
     with TestClient(create_centre("Hosted")) as client:
@@ -218,7 +224,9 @@ def test_every_page_has_one_title_in_one_pattern():
         "about": "About the numbers · Galáctico",
         # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season pages, under the current
         # destinations until P4. An entity page's view hands over its own name ("Real Madrid").
-        "season_matches": "Matches · Galáctico", "season_match": "Match · Matches · Galáctico",
+        # Re-pinned in wave P1 (P1 root step, P0-A R4, ADR-0037): "matches" is the season
+        # Matches page; the old board, kept for its old links, is "board".
+        "board": "Matches · Galáctico", "season_match": "Match · Matches · Galáctico",
         "leagues": "Leagues · Table · Galáctico",
         "competition": "Competition · Table · Galáctico", "team": "Club · Table · Galáctico",
         "madrid": "Real Madrid · Players · Galáctico",
@@ -370,10 +378,13 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
     pages = _pages_served(client)
     # Re-pinned in wave P0 (PLAN P0-A, ADR-0037): the season pages (web/season/) are served
     # from their own waves; each wave adds its paths here.
+    # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Leagues (/competitions) is served on both;
+    # Matches (/match-centre) is the season page (P1 root step, P0-A R4).
     assert set(pages) == ({"/match-centre", "/match-centre/leagues", "/match-centre/scouting",
-                           "/lineup", "/about"} if app == "hosted"
+                           "/lineup", "/about", "/competitions"} if app == "hosted"
                           else {spec.path for spec in site_nav.PAGES.values()
-                                if not spec.file.startswith("season/")})
+                                if spec.path and not spec.file.startswith("season/")}
+                          | {"/match-centre", "/competitions"})
     for path in [*pages, "/"]:
         reply = client.get(path)
         assert reply.status_code == 200 and reply.headers["content-type"].startswith("text/html")
@@ -428,8 +439,11 @@ def test_slash_is_matches_on_both_apps_and_old_links_keep_working(hosted, local)
     for path in ("/match", "/xi", "/squad", "/transfer", "/match?id=2565907"):
         assert local.get(path).status_code == 200, path
     # The hosted app has no Player Lab: the same link opens Matches there, never a 404.
+    # Re-pinned in wave P1 (PLAN P1-A): the Matches page sends a query it does not read to its
+    # canonical address (308), where Matches opens.
     stays = hosted.get("/?player=3359", follow_redirects=False)
-    assert stays.status_code == 200 and "<title>Matches · Galáctico" in stays.text
+    assert (stays.status_code, stays.headers["location"]) == (308, "/")
+    assert "<title>Matches · Galáctico" in hosted.get("/?player=3359").text
     assert hosted.get("/player").status_code == 404
 
 
@@ -646,9 +660,12 @@ def test_the_hosted_bundle_ships_what_the_hosted_app_reads_and_no_archive_page(h
     patterns = include[1:-1].split(",")
     hosted_pages = {spec.file for spec in site_nav.PAGES.values()
                     if spec.path in site_nav.served_paths(hosted.app)}
-    assert hosted_pages == {"match-centre.html", "leagues.html", "scouting.html",
-                            "studio.html", "about.html"}
-    for name in sorted(hosted_pages | {site_nav.MISSING.file} | set(HOSTED)):
+    # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Leagues' page, shipped by web/season/**;
+    # Matches is the season page, and the old board (its old links) still ships (P0-A R4).
+    assert hosted_pages == {"season/matches.html", "leagues.html", "scouting.html",
+                            "studio.html", "about.html", "season/competitions.html"}
+    board = site_nav.PAGES["board"].file
+    for name in sorted(hosted_pages | {board, site_nav.MISSING.file} | set(HOSTED)):
         assert _shipped(f"web/{name}", patterns), name
     for module in [*(ROOT / "galactico" / "match_centre").rglob("*.py"),
                    *(ROOT / "galactico" / "providers").rglob("*.py"),

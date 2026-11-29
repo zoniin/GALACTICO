@@ -179,6 +179,15 @@ def test_model_keys_pass_the_reply_key_guard():
 SEASON_SECRET = "a-long-random-test-secret"
 SEASON_REPLIES: dict[str, tuple[str, dict[str, str]]] = {
     "/api/season/warm": ("/api/season/warm", {"authorization": f"Bearer {SEASON_SECRET}"}),
+    # The Matches page's JSON, Following panel and in-play fragment (PLAN P1-A).
+    "/api/season/day": ("/api/season/day?day=2026-11-27", {}),
+    "/api/season/day/panel": ("/api/season/day/panel?day=2026-11-27&teams=86,90003", {}),
+    "/api/season/day/live": ("/api/season/day/live?day=2026-11-27", {}),
+    # Leagues and Competition (PLAN P1-B, ADR-0037).
+    "/api/season/competitions": ("/api/season/competitions", {}),
+    "/api/season/competitions/{slug}": ("/api/season/competitions/la-liga?tab=goals", {}),
+    "/api/season/competitions/{slug}/panel": (
+        "/api/season/competitions/la-liga/panel?tab=matches", {}),
 }
 """Each ``/api/season/*`` GET route -> (an address of it, the headers it needs). A wave that
 adds a season API adds its route here, or the test below fails and says which."""
@@ -205,6 +214,17 @@ def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refused)
     monkeypatch.setenv("SEASON_WARM_SECRET", SEASON_SECRET)
+    # The keyless app reads the free feeds for its season pages (wave P1): none of their
+    # rows here (an empty season).
+    from galactico.match_centre.feed import Snapshot
+    from galactico.match_centre.openfootball import OpenFootball
+    from galactico.match_centre.openligadb import OpenLigaDB
+
+    async def nothing_held(self, *args):
+        return Snapshot([], "2026-11-27T18:00:00+00:00")
+
+    monkeypatch.setattr(OpenFootball, "season", nothing_held)
+    monkeypatch.setattr(OpenLigaDB, "season", nothing_held)
     world = v4.sample_world()
     world.available = 1000
     nothing = httpx.MockTransport(lambda request: httpx.Response(404))

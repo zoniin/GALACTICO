@@ -155,6 +155,34 @@ def lab_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., TestCl
 
 
 @pytest.fixture
+def offline_feeds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """No request leaves the process: the free feeds (OpenFootball, OpenLigaDB) answer an
+    empty season, and any other upstream (Wikipedia, Wikidata) answers 404. For a test that
+    opens a season page the server composes (wave P1 on: ``/``, ``/match-centre``,
+    ``/competitions``) on an app whose readers are not stubbed. Returns the hosts that were
+    asked, in order (PLAN P1 root step, requests/P1-A.md R2)."""
+    import httpx
+
+    from galactico.match_centre.feed import Snapshot
+    from galactico.match_centre.openfootball import OpenFootball
+    from galactico.match_centre.openligadb import OpenLigaDB
+
+    asked: list[str] = []
+
+    async def empty(self: object, *args: object) -> Snapshot:
+        return Snapshot([], "2026-11-27T18:00:00+00:00")
+
+    async def not_here(self: object, request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        return httpx.Response(404, request=request)
+
+    monkeypatch.setattr(OpenFootball, "season", empty)
+    monkeypatch.setattr(OpenLigaDB, "season", empty)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", not_here)
+    return asked
+
+
+@pytest.fixture
 def synthetic_snapshot() -> SimpleNamespace:
     """The 12-candidate shape of ``test_decision_api.py``, with four worlds and one hole.
 

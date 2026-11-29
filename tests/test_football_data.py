@@ -1016,4 +1016,18 @@ def test_a_snapshot_is_what_tier_three_keeps(clock):
     assert snap.checked == START.isoformat()
     assert all(isinstance(r, dict) for r in snap.rows)
     assert FootballData.key_for("/matches", {"dateTo": "b", "dateFrom": "a"}, 3) == \
-        "fd:v2:/matches?dateFrom=a&dateTo=b@3"
+        "fd:v3:/matches?dateFrom=a&dateTo=b@3"
+
+
+def test_a_season_winner_and_end_day_are_read_where_the_source_reports_them():
+    """P1 root step (requests/P1-B.md R2): ``currentSeason.winner`` and ``endDate`` become
+    ``Competition.winner`` and ``ends``; a season with no winner yet has ``None``."""
+    from galactico.match_centre.season.model import Competition, from_json
+
+    body = v4.competitions(winners={"WC": v4.TESTLAND})
+    rows = [from_json(Competition, row) for row in fdmod.normalise_competitions(body, "x")]
+    by = {c.slug: c for c in rows}
+    assert by["world-cup"].winner is not None and by["world-cup"].winner.name == "Testland"
+    assert by["la-liga"].winner is None
+    assert all(c.ends is None or date.fromisoformat(c.ends) for c in rows)
+    assert by["la-liga"].ends == v4.COMPETITION_META["PD"]["end"]

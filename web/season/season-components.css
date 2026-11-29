@@ -1752,8 +1752,10 @@
 
   /* Cross-document view transitions (PLATFORM 6.3): the H1 and the match header carry over,
      and the kit names an opened row's plates for the header they grow into. Nothing moves
-     under reduced motion; a browser without them simply navigates. */
-  @media (prefers-reduced-motion: no-preference) {
+     under reduced motion; a browser without them simply navigates. Only with script on: with
+     script off Chromium left the root hit-testing the finished transition, so the next click
+     on the new page never landed (P1 root step, requests/P1-B.md R5). */
+  @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
     @view-transition {
       navigation: auto;
     }

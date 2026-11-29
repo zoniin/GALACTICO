@@ -1,0 +1,666 @@
+/* The Matches page (PRODUCT 6.1): the date strip, the filter strip, "In play now", Following,
+   the competition groups and the rail. The rows, cards, plates and statuses are the shared
+   components (season-components.css); this sheet lays them out and draws the page's own
+   parts, in the page layer.
+
+   Every value is a role from tokens.css. The shown day is drawn in the page's ink, inverted
+   (dark tile, light number), never in gold: no subject is selected on this page. A day Real
+   Madrid play carries a small dot, read out in words. */
+
+@layer tokens, base, legacy, components, page;
+
+@layer page {
+  /* ============================================================== the header's controls */
+
+  .season-page[data-season-page="matches"] .page-controls {
+    display: grid;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .season-page[data-season-page="matches"] .page-controls > * {
+    min-width: 0;
+  }
+
+  /* -------------------------------------------------------------- the date strip */
+
+  .mh-dates {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mh-step {
+    display: inline-grid;
+    place-items: center;
+    width: var(--target-touch);
+    height: var(--target-touch);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface-1);
+    color: var(--text);
+    text-decoration: none;
+    box-shadow: var(--shadow-1);
+    transition: background-color var(--duration-fast) var(--ease),
+      border-color var(--duration-fast) var(--ease);
+  }
+
+  .mh-step:hover {
+    border-color: var(--border-control);
+    background: var(--surface-2);
+  }
+
+  .mh-step > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mh-days {
+    display: grid;
+    grid-auto-columns: minmax(52px, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 2px;
+    list-style: none;
+  }
+
+  .mh-days > li {
+    min-width: 0;
+  }
+
+  .mh-day {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto auto;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-height: 60px;
+    padding: var(--space-2) var(--space-1) var(--space-3);
+    border-radius: var(--radius-chip);
+    color: var(--text);
+    text-decoration: none;
+    transition: background-color var(--duration-fast) var(--ease),
+      color var(--duration-fast) var(--ease);
+  }
+
+  .mh-day:hover {
+    background: var(--surface-2);
+  }
+
+  .mh-day-name {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .mh-day-num {
+    font: var(--weight-bold) var(--text-xl) / 1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+  }
+
+  .mh-day[data-today] .mh-day-name {
+    color: var(--accent-strong);
+  }
+
+  /* The shown day: the page's ink, inverted (navy on a light page, mist on a dark one). */
+  .mh-day[aria-current="date"] {
+    background: var(--text);
+    color: var(--bg);
+    box-shadow: var(--shadow-2);
+  }
+
+  .mh-day[aria-current="date"] .mh-day-name {
+    color: var(--bg);
+    opacity: 0.85;
+  }
+
+  /* A day Real Madrid play: a small rounded mark under the number, like a plate's corner. */
+  .mh-day-dot {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: var(--accent);
+    transform: translateX(-50%);
+  }
+
+  .mh-day[aria-current="date"] .mh-day-dot {
+    background: var(--bg);
+  }
+
+  /* "Go to a date": a date field and its Go button without script; with it, one button that
+     opens the browser's own calendar and goes on the choice. */
+  .mh-goto {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+  }
+
+  .mh-goto-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--target-touch);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+
+  .mh-goto-label > svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  .mh-goto-input {
+    width: auto;
+    min-height: 40px;
+  }
+
+  .mh-goto[data-enhanced] .mh-goto-submit {
+    display: none;
+  }
+
+  .mh-goto[data-enhanced] .mh-goto-label {
+    position: relative;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-1);
+    color: var(--text);
+    box-shadow: var(--shadow-1);
+    cursor: pointer;
+    transition: border-color var(--duration-fast) var(--ease);
+  }
+
+  .mh-goto[data-enhanced] .mh-goto-label:hover {
+    border-color: var(--border-control);
+  }
+
+  .mh-goto[data-enhanced] .mh-goto-label:focus-within {
+    outline: var(--focus-width) solid var(--focus-inner);
+    outline-offset: 2px;
+  }
+
+  /* The field stays in the label, under its words, and still takes focus and the choice. */
+  .mh-goto[data-enhanced] .mh-goto-input {
+    position: absolute;
+    inset: -1px;
+    width: calc(100% + 2px);
+    min-height: 0;
+    height: calc(100% + 2px);
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  /* -------------------------------------------------------------- the filter strip */
+
+  .mh-tabs {
+    margin: 0;
+  }
+
+  .mh-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    white-space: nowrap;
+  }
+
+  .mh-tabs > .mh-tab[aria-current="page"] {
+    color: var(--text);
+  }
+
+  .mh-tabs > .mh-tab[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    right: var(--space-2);
+    bottom: -1px;
+    left: var(--space-2);
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--accent);
+  }
+
+  .mh-tab[data-tab="in-play"] {
+    color: var(--live);
+  }
+
+  .mh-tab .ui-status-dot,
+  .mh-section-head .ui-status-dot {
+    animation: season-pulse 1.6s ease-in-out infinite;
+  }
+
+  /* ============================================================== the day's list */
+
+  .mh-board {
+    display: grid;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+
+  .mh-board > * {
+    min-width: 0;
+  }
+
+  .mh-board > .ui-order {
+    margin-top: calc(var(--space-2) * -1);
+  }
+
+  .mh-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    margin: 0 0 var(--space-3);
+  }
+
+  .mh-section-head > h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    font: var(--weight-bold) var(--text-xl) / var(--leading-tight) var(--font-display);
+    letter-spacing: 0.005em;
+  }
+
+  .mh-section-head > h2 > .ui-status-dot {
+    align-self: center;
+  }
+
+  .mh-count {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+  }
+
+  .mh-section-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-touch);
+    margin-left: auto;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+  }
+
+  .mh-section-link:hover {
+    text-decoration: underline;
+  }
+
+  /* -------------------------------------------------------------- in play now */
+
+  .mh-live .mh-section-head > h2 {
+    color: var(--text);
+  }
+
+  .mh-live .mh-section-head .ui-status-dot {
+    width: 10px;
+    height: 10px;
+  }
+
+  .mh-live-strip {
+    margin: 0 calc(var(--space-1) * -1);
+    padding: var(--space-1) var(--space-1) var(--space-2);
+  }
+
+  .mh-live-strip .ui-match-card {
+    width: 232px;
+    border-color: var(--border);
+    box-shadow: var(--shadow-1), inset 0 3px 0 var(--live);
+  }
+
+  /* From a tablet's width the cards wrap into rows of equal width; a phone scrolls them. */
+  @media (min-width: 641px) {
+    .mh-live-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      overflow: visible;
+    }
+
+    .mh-live-strip .ui-match-card {
+      width: auto;
+    }
+  }
+
+  /* -------------------------------------------------------------- following */
+
+  .mh-card {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-1);
+  }
+
+  .mh-following-empty {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px dashed var(--border-control);
+    border-radius: var(--radius-card);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .mh-following-empty > svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+
+  .mh-following[aria-busy="true"] .kit-skeleton {
+    padding: 0;
+  }
+
+  /* -------------------------------------------------------------- the competition groups */
+
+  .mh-board > .mh-group + .mh-group {
+    margin-top: calc(var(--space-6) * -1 + var(--space-4));
+  }
+
+  .mh-group {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-1);
+  }
+
+  .mh-group-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--space-3);
+    min-height: 52px;
+    padding: var(--space-2) var(--space-4);
+    list-style: none;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease);
+  }
+
+  .mh-group-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .mh-group-head:hover {
+    background: var(--surface-2);
+  }
+
+  .mh-group-box[open] > .mh-group-head {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mh-group[data-linked] .mh-group-head {
+    padding-right: 104px;
+  }
+
+  .mh-group-name {
+    font: var(--weight-bold) var(--text-md) / var(--leading-snug) var(--font-sans);
+  }
+
+  .mh-group-round {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .mh-group-count {
+    margin-left: auto;
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+
+  .mh-group-chevron {
+    flex: none;
+    order: -1;
+    width: 18px;
+    height: 18px;
+    margin-left: calc(var(--space-1) * -1);
+    color: var(--text-muted);
+    transform: rotate(-90deg);
+    transition: transform var(--duration-fast) var(--ease);
+  }
+
+  .mh-group-box[open] .mh-group-chevron {
+    transform: none;
+  }
+
+  .mh-group-table {
+    position: absolute;
+    top: 4px;
+    right: var(--space-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: var(--target-touch);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+  }
+
+  .mh-group-table::after {
+    content: "›";
+    font-size: var(--text-lg);
+    line-height: 1;
+  }
+
+  .mh-group-table:hover {
+    background: var(--surface-2);
+  }
+
+  .mh-group-note {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  /* ============================================================== the rail */
+
+  .season-page[data-season-page="matches"] .season-rail {
+    gap: var(--space-6);
+  }
+
+  @media (min-width: 1100px) {
+    .season-page[data-season-page="matches"] .season-rail {
+      position: sticky;
+      top: var(--space-5);
+    }
+  }
+
+  .mh-rail-next > .season-section-head > h2,
+  .mh-rail-table h2 {
+    margin: 0;
+  }
+
+  .mh-rail-table .season-card-head > h2 {
+    font: var(--weight-bold) var(--text-xl) / var(--leading-tight) var(--font-display);
+  }
+
+  .mh-rail-next .ui-match-card {
+    width: auto;
+  }
+
+  /* Real Madrid's next match: the broadcast card (the hero roles, dark in both themes), the
+     plates light on it, the time to kick-off in the brand's mark. */
+  .mh-rail-next .ui-next-match {
+    border-color: var(--header-line);
+    background:
+      radial-gradient(120% 150% at 50% -35%, var(--hero-mid) 0%, var(--hero-from) 52%,
+        var(--header-bg) 100%);
+    color: var(--on-hero);
+    box-shadow: var(--shadow-2);
+  }
+
+  .mh-rail-next a.ui-next-match:hover {
+    border-color: var(--on-hero-muted);
+  }
+
+  .mh-rail-next .ui-next-match .ui-club {
+    border-color: transparent;
+    background: var(--plate-hero-bg);
+    color: var(--plate-hero-text);
+    box-shadow: var(--shadow-2);
+  }
+
+  .mh-rail-next .ui-next-match-eyebrow,
+  .mh-rail-next .ui-next-match-v {
+    color: var(--on-hero-muted);
+  }
+
+  .mh-rail-next .ui-next-match-when {
+    border-top-color: var(--header-line);
+    color: var(--on-hero);
+  }
+
+  .mh-rail-next .ui-next-match-until {
+    color: var(--brand-mark);
+  }
+
+  .mh-rail-next .ui-next-match-venue {
+    border-color: var(--on-hero-muted);
+    color: var(--on-hero);
+  }
+
+  .mh-rail-next a.ui-next-match:focus-visible {
+    outline-color: var(--focus-outer);
+    box-shadow: 0 0 0 calc(var(--focus-width) * 2) var(--on-hero);
+  }
+
+  /* ============================================================== a phone */
+
+  @media (max-width: 640px) {
+    .mh-dates {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      column-gap: var(--space-1);
+    }
+
+    .mh-goto:not([data-enhanced]) {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+
+    /* With script, "Go to a date" is the calendar alone at the end of the row; its words
+       stay its name. */
+    .mh-dates:has(.mh-goto[data-enhanced]) {
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+    }
+
+    .mh-goto[data-enhanced] .mh-goto-label {
+      justify-content: center;
+      width: var(--target-touch);
+      padding: 0;
+      border-radius: 50%;
+    }
+
+    .mh-goto[data-enhanced] .mh-goto-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .mh-days {
+      grid-auto-columns: 50px;
+    }
+
+    .mh-day {
+      min-height: 58px;
+    }
+
+    .mh-board {
+      gap: var(--space-5);
+    }
+
+    .mh-board > .mh-group + .mh-group {
+      margin-top: calc(var(--space-5) * -1 + var(--space-3));
+    }
+
+    .mh-group-head {
+      min-height: 48px;
+      padding-inline: var(--space-3);
+    }
+
+    .mh-group[data-linked] .mh-group-head {
+      padding-right: 92px;
+    }
+
+    .mh-group-table {
+      top: 2px;
+      right: var(--space-1);
+    }
+
+    .mh-group-round {
+      flex-basis: 100%;
+      order: 2;
+      padding-left: calc(18px + var(--space-2));
+      font-size: var(--text-xs);
+    }
+  }
+
+  /* A narrow phone: the strip itself is the way to the day before and after (the shown day
+     sits in its middle with its neighbours either side), so it takes the arrows' room. */
+  @media (max-width: 480px) {
+    .mh-dates:has(.mh-goto[data-enhanced]) {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .mh-dates:has(.mh-goto[data-enhanced]) > .mh-step {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mh-tab .ui-status-dot,
+    .mh-section-head .ui-status-dot {
+      animation: none;
+    }
+
+    .mh-group-chevron {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .mh-day[aria-current="date"] {
+      forced-color-adjust: none;
+      border: 2px solid CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+
+    .mh-day-dot {
+      background: CanvasText;
+    }
+  }
+}

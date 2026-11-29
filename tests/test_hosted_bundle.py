@@ -166,14 +166,20 @@ def test_the_bundle_imports_alone_and_serves_its_pages(served, bundle):
     assert served["outside"] == [], "a module was loaded from the checkout, not the bundle"
     assert not any(name.startswith(("galactico.domain", "galactico.api",
                                     "galactico.optimization")) for name in served["modules"])
-    for path in ("/", "/about", "/lineup", "/match-centre", "/match-centre/leagues",
-                 "/match-centre/scouting"):
+    for path in ("/about", "/lineup", "/match-centre/leagues", "/match-centre/scouting"):
         page = served["pages"][path]
         assert page == {"status": 200, "html": True, "header": 1, "footer": 1,
                         "placeholders": 0}, (path, page)
+    # Re-pinned in wave P1 (PLAN P1-A, ADR-0037): the Matches page reads its day as it
+    # renders; with no network it is the designed "can't be reached" page, in the shell.
+    for path in ("/", "/match-centre"):
+        page = served["pages"][path]
+        assert page == {"status": 503, "html": True, "header": 1, "footer": 1,
+                        "placeholders": 0}, (path, page)
     missing = served["pages"]["/nope"]
     assert (missing["status"], missing["header"], missing["footer"]) == (404, 1, 1)
-    assert served["reached"] == [], "a page reached an upstream while it rendered"
+    assert set(served["reached"]) <= {"raw.githubusercontent.com", "api.openligadb.de",
+                                      "en.wikipedia.org"}, "only the Matches page's free feeds"
 
 
 def test_every_file_the_bundled_pages_load_is_shipped(served):

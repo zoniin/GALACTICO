@@ -198,19 +198,21 @@ class Page:
 
 
 PAGES: dict[str, Page] = {item.key: item for item in (
-    Page("matches", "match-centre.html", "/match-centre", "matches", "current", "Matches",
-         ("openfootball", "openligadb"), aliases=("/",),
-         description="Real Madrid’s latest result and next match, and each day’s fixtures "
-                     "and results in six competitions this season."),
     # The season pages (PLAN P0-A). Each is served by its group's wave (P1 to P3, the builder
     # in L3) and named by its destination until the navigation switch (P4): Matches, Table,
     # Players and Lineup. An entity page (``pattern``) has no landing path of its own (``""``):
     # it is never a sub-navigation item, and its view hands over its name, its sources and its
-    # canonical address. The new Matches page is served at / and /match-centre from P1-A, which
-    # moves the "matches" entry onto it; until then it has no address.
-    Page("season_matches", "season/matches.html", "", "matches", "current", "Matches",
+    # canonical address. The season Matches page is served at / and /match-centre (P1-A).
+    Page("matches", "season/matches.html", "/match-centre", "matches", "current", "Matches",
+         ("openfootball", "openligadb"), aliases=("/",),
          description="Each day’s fixtures and results in every competition this site reads, "
                      "Real Madrid’s first."),
+    # The old board (match-centre.html): kept for its old links (``?match=``) and, with the
+    # private feed mounted, ``?source=api_football`` (B9). It has no address of its own.
+    Page("board", "match-centre.html", "", "matches", "current", "Matches",
+         ("openfootball", "openligadb"),
+         description="Real Madrid’s latest result and next match, and each day’s fixtures "
+                     "and results in six competitions this season."),
     Page("season_match", "season/match.html", "", "matches", "current", "Match",
          pattern="/matches/{key}",
          description="One match: its result or kick-off, the goals the sources name, the "

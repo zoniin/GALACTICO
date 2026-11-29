@@ -348,7 +348,9 @@ def _row_team(match: Match, side: str, won: str | None) -> str:
     ref: TeamRef = getattr(match, side)
     goals = _goals(match, side)
     mark = " data-won" if won == side else ""
-    count = f'<span class="ui-match-row-goals">{goals}</span>' if goals is not None else ""
+    # The kit fades in a count a poll changed ([data-kit-key], PL 6.2).
+    count = (f'<span class="ui-match-row-goals" data-kit-key="{e(match.key)}:{side}">'
+             f'{goals}</span>' if goals is not None else "")
     return (f'<span class="ui-match-row-team" data-side="{side}"{mark}>{club_plate(ref, 24)}'
             f'<span class="ui-match-row-name">{e(ref.short)}</span>{count}</span>')
 
@@ -395,7 +397,8 @@ def match_card(match: Match, *, checked: str | None = None, links: Links = NO_LI
     def side(name: str) -> str:
         ref: TeamRef = getattr(match, name)
         goals = _goals(match, name)
-        count = f'<span class="ui-match-card-goals">{goals}</span>' if goals is not None else ""
+        count = (f'<span class="ui-match-card-goals" data-kit-key="{e(match.key)}:{name}">'
+                 f'{goals}</span>' if goals is not None else "")
         return (f'<span class="ui-match-card-team" data-side="{name}">{club_plate(ref, 24)}'
                 f'<span class="ui-match-card-name">{e(ref.short)}</span>{count}</span>')
 
@@ -702,7 +705,10 @@ def leader_list(lines: Sequence[ScorerLine], *, value: str = "goals",
                 missing = True
             else:
                 extra.append(f"{line.assists} {'assist' if line.assists == 1 else 'assists'}")
-            if line.penalties:
+            if line.penalties is None:
+                extra.append("penalties —")
+                missing = True
+            elif line.penalties:
                 extra.append(f"{line.penalties} "
                              f"{'penalty' if line.penalties == 1 else 'penalties'}")
         who = (_a(links.player(line.person, line.team), e(line.person.name), "ui-leader-name")

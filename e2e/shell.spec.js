@@ -213,6 +213,10 @@ test('every page carries a description and the card a shared link shows', async 
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('meta[name="description"]')).toHaveCount(1);
     expect(await page.locator('meta[property="og:description"]').getAttribute('content'), path).toBeTruthy();
-    expect(await page.locator('meta[property="og:url"]').getAttribute('content'), path).toContain(path);
+    const shared = await page.locator('meta[property="og:url"]').getAttribute('content');
+    // Re-pinned in wave P1 (PLAN P1-A, ADR-0037): /match-centre is the season Matches page,
+    // whose one canonical address is /.
+    if (path === '/match-centre') expect(new URL(shared).pathname, path).toBe('/');
+    else expect(shared, path).toContain(path);
   }
 });

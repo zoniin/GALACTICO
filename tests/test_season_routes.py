@@ -49,7 +49,7 @@ from galactico.match_centre.season.budget import Budget
 from galactico.match_centre.season.catalog import Catalog
 from galactico.match_centre.season.football_data import FootballData
 from galactico.match_centre.season.infobox import Infoboxes
-from galactico.match_centre.season.markup import NO_LINKS, Links
+from galactico.match_centre.season.markup import Links
 from galactico.match_centre.season.model import Match, Side, TeamRef
 from galactico.match_centre.season.revisions import Revisions
 from galactico.match_centre.season.views import Season, season
@@ -161,7 +161,9 @@ def test_a_trailing_slash_goes_to_the_address_without_it_where_a_view_answers_it
 @pytest.mark.parametrize("app", ["hosted", "local"])
 def test_no_redirect_loops_where_the_season_pages_are_not_served_yet(app, request):
     client = request.getfixturevalue(app)
-    for path in ("/teams/nope", "/teams/nope/", "/competitions/", "/competitions/xyz",
+    # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): /competitions is served, so "/competitions/"
+    # is its one redirect and "/competitions/xyz" the view's designed 404 (no loop either way).
+    for path in ("/teams/nope", "/teams/nope/", "/competitions/xyz",
                  "/players/x/", "/matches/1-a-v-b-2026-01-01/", "/search/", "/following/"):
         reply = client.get(path, headers=BROWSER)
         assert reply.status_code == 404, path
@@ -258,8 +260,9 @@ def test_no_season_route_answers_an_archive_address_on_the_full_app(local):
                if route.path not in season_paths]
     for path in [*ARCHIVE_PATHS, *(_concrete(p) for p in archive)]:
         assert not season_routes._answers(router, path), path
-    # And every archive page still answers as before.
-    for path in ("/match", "/player", "/xi", "/squad", "/transfer", "/lineup", "/"):
+    # And every archive page still answers as before. (Re-pinned in wave P1, PLAN P1-A: "/"
+    # is the season Matches page, which reads its day; its own tests are test_season_matches.)
+    for path in ("/match", "/player", "/xi", "/squad", "/transfer", "/lineup"):
         assert local.get(path).status_code == 200, path
 
 
@@ -312,7 +315,10 @@ def test_an_unknown_entity_gets_its_designed_404_on_both_apps(app, path, heading
     # nothing has looked the key up, so nothing may say the sources lack it (P0 root step;
     # Real Madrid's own address must never read "Club not found").
     before = html.unescape(request.getfixturevalue(app).get(path, headers=BROWSER).text)
-    assert "<h1>That page isn’t here</h1>" in before and heading not in before
+    if not path.startswith("/competitions/"):
+        # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Competition's view is served, so its
+        # namespace answers with the view's own variant before the stand-in views are added.
+        assert "<h1>That page isn’t here</h1>" in before and heading not in before
     client = with_entity_views(app)
     reply = client.get(path, headers=BROWSER)
     assert reply.status_code == 404 and reply.headers["content-type"].startswith("text/html")
@@ -554,7 +560,8 @@ def test_each_view_reads_the_catalogue_of_the_app_that_serves_it(monkeypatch):
 
 
 def test_links_follow_what_the_app_serves(hosted):
-    assert season_routes.links_of(hosted.app) == NO_LINKS, "no season view is served yet"
+    # Re-pinned in wave P1 (PLAN P1-B, ADR-0037): Competition's pages are served.
+    assert season_routes.links_of(hosted.app) == Links(competitions=True)
     app = FastAPI()
 
     @app.get("/matches/{key}")
@@ -639,8 +646,11 @@ def test_each_view_module_names_its_wave_and_routes_nothing_yet():
 
     waves = {"matches": "P1-A", "competitions": "P1-B", "match": "P2-A", "team": "P2-B",
              "player": "P3-A", "search": "P3-A", "following": "P3-B"}
+    # Re-pinned in wave P1 (PLAN P1-A, P1-B, ADR-0037): a view its wave has built routes.
+    built = {"matches", "competitions"}
     assert tuple(waves) == GROUPS
     for group, wave in waves.items():
         module = importlib.import_module(f"galactico.match_centre.season.views.{group}")
-        assert isinstance(module.router, APIRouter) and module.router.routes == [], group
+        assert isinstance(module.router, APIRouter), group
+        assert (module.router.routes != []) == (group in built), group
         assert f"wave {wave}" in (module.__doc__ or ""), group

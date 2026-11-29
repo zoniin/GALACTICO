@@ -300,7 +300,7 @@ def test_competitions_are_in_pr_2_1_order_with_madrids_first():
         "bundesliga", "serie-a", "ligue-1", "europa-league", "eredivisie", "primeira-liga",
         "championship", "brasileirao", "copa-libertadores", "world-cup"]
     assert [c.order for c in comps.COMPETITIONS] == list(range(1, 16))
-    assert comps.ORDER_LINE == "Real Madrid’s competitions first, then a fixed order."
+    assert comps.ORDER_LINE == "Real Madrid’s competitions first, then a fixed order by country."
 
 
 def test_each_competition_names_its_sources_as_pr_2_1_does():

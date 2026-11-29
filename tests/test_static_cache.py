@@ -45,7 +45,10 @@ from galactico.match_centre.public import create_centre
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 HOSTED_PAGES = ("/", "/match-centre", "/match-centre/leagues", "/match-centre/scouting",
-                "/lineup", "/about")
+                "/lineup", "/about", "/competitions")
+SEASON_HOME = ("/", "/match-centre", "/competitions")
+"""The season views among them (wave P1: Matches, Leagues): each one's lifetime is its
+state's (``season.http.LIFETIMES``), never the shell's page lifetime."""
 VERSIONED_URL = re.compile(r'(?:href|src)="(/static/[^"?#]+)\?v=([0-9a-f]{8})"')
 
 
@@ -56,6 +59,12 @@ def sha8(path: Path) -> str:
 def lifetime(reply) -> dict[str, str | None]:
     return {name: reply.headers.get(name) for name in ("Cache-Control",
                                                        "Vercel-CDN-Cache-Control")}
+
+
+@pytest.fixture(autouse=True)
+def no_upstream(offline_feeds):
+    """No request leaves the process (``conftest.offline_feeds``): the Matches page and
+    Leagues read their season as they render (wave P1)."""
 
 
 @pytest.fixture(scope="module")
@@ -186,8 +195,17 @@ def test_the_page_lifetimes_are_installed_only_where_no_private_feed_is_mounted(
 
 
 def test_every_page_and_the_designed_404_carry_a_lifetime(hosted):
+    from galactico.match_centre.season import http as season_http
+
     for path in HOSTED_PAGES:
         reply = hosted.get(path)
+        if path in SEASON_HOME:
+            # Re-pinned in wave P1 (PLAN P1-A, ADR-0037): the day's state sets the lifetime.
+            states = {(browser, f"{cdn}, {season_http.STALE_IF_ERROR}")
+                      for cdn, browser in season_http.LIFETIMES.values()}
+            assert reply.status_code == 200, path
+            assert tuple(lifetime(reply).values()) in states, path
+            continue
         assert reply.status_code == 200 and lifetime(reply) == dict(PAGE), path
     assert PAGE == {"Cache-Control": "max-age=0", "Vercel-CDN-Cache-Control":
                     "s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400"}

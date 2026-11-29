@@ -69,7 +69,8 @@ def test_a_client_handed_over_is_the_catalogues_idle_and_closed_at_shutdown():
     app = create_centre("Stub", football=football)
     assert app.state.catalog.football is football
     with TestClient(app) as client:
-        for path in ("/", "/about", "/match-centre/leagues"):
+        # Re-pinned in wave P1 (PLAN P1-A): "/" is the Matches page, which reads its day.
+        for path in ("/about", "/match-centre/leagues"):
             assert client.get(path).status_code == 200, path
         assert closed == []
     assert closed == [True], "the router's lifespan closes the client once, at shutdown"

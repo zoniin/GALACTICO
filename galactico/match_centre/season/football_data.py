@@ -137,7 +137,7 @@ PROVIDER = "football_data_org"
 KEY_VARIABLE = "FOOTBALL_DATA_KEY"
 HEADER = "X-Auth-Token"
 TIMEOUT = httpx.Timeout(5.0, connect=2.0)
-SCHEMA = "v2"
+SCHEMA = "v3"
 """Part of every cache key: a change to a normaliser's output changes it, so rows another
 deployment stored in the old shape are never read as the new one."""
 STORE_TAG = "fd"
@@ -474,8 +474,13 @@ def normalise_competitions(body: object, checked: str) -> list[dict]:
         season = season if isinstance(season, Mapping) else {}
         start = _text(season.get("startDate"))
         year = date.fromisoformat(_need(start, "season start")).year
+        ends = _text(season.get("endDate"))
+        if ends is not None:
+            ends = date.fromisoformat(ends).isoformat()
+        winner = season.get("winner")
         rows.append(to_json(competition(
-            config, year, current_matchday=_count(season.get("currentMatchday")))))
+            config, year, current_matchday=_count(season.get("currentMatchday")),
+            winner=_team_ref(winner) if winner is not None else None, ends=ends)))
     return rows
 
 

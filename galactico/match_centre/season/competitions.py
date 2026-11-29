@@ -23,12 +23,13 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from .model import Competition, Kind
+from .model import Competition, Kind, TeamRef
 
 __all__ = ["CompetitionConfig", "COMPETITIONS", "ORDER_LINE", "BY_SLUG", "BY_FD_CODE",
            "by_slug", "by_fd_code", "season_year", "season_label", "competition"]
 
-ORDER_LINE = "Real Madrid’s competitions first, then a fixed order."
+ORDER_LINE = "Real Madrid’s competitions first, then a fixed order by country."
+"""PR 6.3's order line, which Leagues prints (one constant: requests/P1-B.md R10)."""
 
 
 @dataclass(frozen=True)
@@ -112,11 +113,15 @@ def season_label(config: CompetitionConfig, year: int) -> str:
 
 
 def competition(config: CompetitionConfig, year: int, *, current_matchday: int | None = None,
-                matchdays: int | None = None) -> Competition:
+                matchdays: int | None = None, winner: TeamRef | None = None,
+                ends: str | None = None) -> Competition:
     """The model object for ``config``'s season starting in ``year``. The matchday figures are
-    the caller's, read from a source or derived from the season's matches; none is assumed."""
+    the caller's, read from a source or derived from the season's matches; none is assumed.
+    ``winner`` and ``ends`` are football-data.org's season winner and end day, where it
+    reports them (P1 root step, requests/P1-B.md R2)."""
     return Competition(slug=config.slug, name=config.name, area=config.area, kind=config.kind,
                        order=config.order, fd_code=config.fd_code,
                        ol_shortcut=config.ol_shortcut, of_file=config.of_file,
                        madrid_only=config.madrid_only, season=season_label(config, year),
-                       current_matchday=current_matchday, matchdays=matchdays)
+                       current_matchday=current_matchday, matchdays=matchdays,
+                       winner=winner, ends=ends)

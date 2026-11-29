@@ -143,6 +143,8 @@ class Competition(_Checked):
     season: str              # "2026/27"
     current_matchday: int | None
     matchdays: int | None    # derived from season matches
+    winner: TeamRef | None = None  # FD currentSeason.winner: set once the season is decided
+    ends: str | None = None        # FD currentSeason.endDate, an ISO day
 
 
 @dataclass(frozen=True)
