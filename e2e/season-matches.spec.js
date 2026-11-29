@@ -160,6 +160,36 @@ test('the list is polled every minute while it is in play and in view, and no lo
   expect(calls).toBe(2);
 });
 
+test('a reply that lands after the tab comes back does not put off the catch-up', async ({ page }) => {
+  // The tab is hidden while the first poll is in flight and shown again before its reply
+  // lands: the next poll is due a minute after the last one was asked, not after its reply.
+  await page.clock.install({ time: NOW });
+  let calls = 0, release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/season/day/live?**', async route => {
+    calls++;
+    if (calls === 1) await held;
+    return route.fulfill({ response: await route.fetch() });
+  });
+  await page.goto('/');
+  const board = await page.locator('#mh-board').elementHandle();
+  await page.clock.runFor(61000);
+  await expect.poll(() => calls).toBe(1);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.pauseAt(NOW.getTime() + 240000);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  release();
+  await expect.poll(() => board.evaluate(node => !node.isConnected)).toBe(true);
+  await page.clock.runFor(2000);
+  await expect.poll(() => calls).toBe(2);
+});
+
 test('a past day is not live and polls nothing', async ({ page }) => {
   await page.clock.install({ time: NOW });
   let calls = 0;

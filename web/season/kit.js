@@ -356,9 +356,14 @@
       window.clearTimeout(timer);
       if (!stopped && document.visibilityState === 'visible') timer = window.setTimeout(ask, delay);
     }
+    // The next ask is due a minute after the last one was asked, not after its reply: a reply
+    // that lands after the tab comes back must not put off the catch-up wake() set.
+    function due() {
+      wait(Math.max(0, every - (Date.now() - last)));
+    }
     function wake() {
       if (document.visibilityState !== 'visible') { window.clearTimeout(timer); return; }
-      wait(Math.max(0, every - (Date.now() - last)));
+      due();
     }
     function ask() {
       if (stopped || document.visibilityState !== 'visible') return;
@@ -367,7 +372,7 @@
         .then(function (reply) { return reply.ok ? reply.text() : Promise.reject(reply.status); })
         .then(function (html) {
           var next = parse(html).firstElementChild;
-          if (!next) return wait(every);
+          if (!next) return due();
           var before = {};
           all(target, '[data-kit-key]').forEach(function (node) {
             before[node.getAttribute('data-kit-key')] = node.textContent;
@@ -384,8 +389,8 @@
           enhance(target);
           // The server no longer marks the view live: nothing more to ask.
           if (!target.hasAttribute('data-live')) return stop();
-          wait(every);
-        }, function () { wait(every); });
+          due();
+        }, due);
     }
     document.addEventListener('visibilitychange', wake);
     wait(every);
