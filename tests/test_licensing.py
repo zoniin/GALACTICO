@@ -343,6 +343,8 @@ NO_FIGURE_FORMED_FROM_STATSBOMB = {
     "experiments/preregistered/E-11-provider-agreement/PIPELINE.md":
         "readers, the mapping, hashes, and the credit block quoted in a fence for the "
         "report to draw; the roster share in its dissent is counted on the public side",
+    "experiments/preregistered/E-14-builder-agreement/preregistration.md":
+        "that its archive replay touches no StatsBomb data",
 }
 
 # Quotes figures of a credited report and cannot be given the block: nothing under

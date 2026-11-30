@@ -528,7 +528,7 @@ class Preset:
     withdrawn: str | None = None
 
 
-PRESET_RULE = "Every preset starts each position’s list with listed position."
+PRESET_RULE = "Every preset puts listed position first in each position’s list."
 ORDER_RULE = ("Each position’s list compares players on its first criterion and, where they "
               "are level, on the next, in the order you set. No criteria are added together.")
 MISSING_RULE = ("A missing value comes after every known one, in either direction; it is never "

@@ -208,6 +208,14 @@ SEASON_REPLIES: dict[str, tuple[str, dict[str, str]]] = {
     # Following's panel (PLAN P3-B, ADR-0037): a reader's own list, an HTML fragment.
     "/api/season/following/panel": (
         "/api/season/following/panel?teams=86,90001&players=70017", {}),
+    # The lineup builder's API (PLAN L2-A, ADR-0038): the menus and the opponent card answer
+    # from the schedules; a pick and an edited lineup need Wikipedia's squad list, which this
+    # test's Wikipedia does not give, so they answer the designed 503 (``UNAVAILABLE``).
+    "/api/season/lineup/builder/options": ("/api/season/lineup/builder/options", {}),
+    "/api/season/lineup/builder/pick": ("/api/season/lineup/builder/pick?preset=goals", {}),
+    "/api/season/lineup/builder/check": (
+        "/api/season/lineup/builder/check?xi=1-2-3-4-5-6-8-10-7-9-11", {}),
+    "/api/season/lineup/builder/opponent": ("/api/season/lineup/builder/opponent", {}),
 }
 """Each ``/api/season/*`` GET route -> (an address of it, the headers it needs). A wave that
 adds a season API adds its route here, or the test below fails and says which."""
@@ -217,6 +225,10 @@ ENTITY_REPLIES = frozenset({"/api/season/matches/{key}", "/api/season/matches/{k
 """An entity's routes: the keyless app with nothing held (an empty season) lists no such
 entity, and answers its designed 404 (``{"detail": ...}``, ``noindex``), whose keys are
 guarded too (re-pinned in wave P2, PLAN P2-A, ADR-0037)."""
+UNAVAILABLE = frozenset({"/api/season/lineup/builder/pick", "/api/season/lineup/builder/check"})
+"""The builder's routes that pick from Wikipedia's squad list: with Wikipedia answering
+nothing they answer the designed 503 (``{"detail": ..., "state": "unavailable"}``, never kept,
+``noindex``), whose keys are guarded too (re-pinned in wave L2, PLAN L2-A)."""
 
 
 def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
@@ -282,6 +294,7 @@ def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
                 reply = client.get(address, headers=headers)
                 keyless = app is not keyed
                 assert reply.status_code == (404 if keyless and path in ENTITY_REPLIES
+                                             else 503 if path in UNAVAILABLE
                                              else 200), (path, reply.status_code)
                 assert reply.headers["x-robots-tag"] == "noindex", path
                 if reply.headers["content-type"].startswith("application/json"):

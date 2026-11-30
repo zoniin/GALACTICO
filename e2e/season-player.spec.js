@@ -52,7 +52,7 @@ test('the first view: the name, the answer, his card and the Season table, no im
   const head = page.locator('.ui-person-head');
   await expect(head.locator('.pl-mark')).toHaveText('9');
   await expect(head.locator('.pl-mark')).toHaveAttribute('aria-hidden', 'true');
-  await expect(head.locator('.season-eyebrow')).toHaveText('Forward');
+  await expect(head.locator('.season-eyebrow')).toHaveText('Striker');
   await expect(head.locator('.pl-club a')).toHaveAttribute('href', '/teams/86-real-madrid');
   await expect(head.locator('.ui-fact-list')).toContainText('Height');
   await expect(page.getByRole('tab')).toHaveText(['Season', 'Matches', 'Goals']);

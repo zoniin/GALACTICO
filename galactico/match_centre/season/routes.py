@@ -7,6 +7,8 @@
 - each view module's ``router`` (``views.GROUPS``), with a dependency that binds the app's
   season context to the request (``views.Season``: the catalogue, whether the private feed is
   mounted, the entity pages the app serves);
+- the lineup builder's API (``builder.routes.router``, ``/api/season/lineup/builder/*``, PLAN
+  L2-A), with the same dependency and its own kept replies, one router per app;
 - ``/api/season/warm``, the scheduled warm run (``warm.run``), which answers 404 unless
   ``SEASON_WARM_SECRET`` is set and the request carries it (``Authorization: Bearer <it>``, or
   ``X-Season-Warm-Secret``), and is never kept (``no-store``).
@@ -28,6 +30,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.routing import Match as RouteMatch
 
+from ..builder import routes as builder
 from . import canon, http, warm
 from .catalog import Catalog
 from .markup import Links
@@ -109,6 +112,8 @@ def season_router(catalog: Catalog, *, private: bool = False) -> APIRouter:
     bound = [Depends(_binder(catalog, private))]
     for module in _VIEWS:
         router.include_router(module.router, dependencies=bound)
+    # The lineup builder's API (PLAN L2-A): JSON only, under /api/season/lineup/builder/.
+    router.include_router(builder.router(), dependencies=bound)
     # The redirects, after the views: a slashed address is redirected only where a view
     # answers the address without the slash.
     views = APIRouter()

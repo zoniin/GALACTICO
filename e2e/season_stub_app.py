@@ -194,8 +194,32 @@ POSITIONS = {"GK": "[[Goalkeeper (association football)|Goalkeeper]]",
              "DF": "[[Defender (association football)#Centre-back|Centre-back]]",
              "MF": "[[Midfielder (association football)|Midfielder]]",
              "FW": "[[Forward (association football)|Forward]]"}
-"""The infobox's first position per squad-list group, so a keeper's card reads "Goalkeeper"
-(P3-A R5; the Player page's eyebrow is the infobox's first position, PR 6.6)."""
+"""The infobox's first position per squad-list group, for a player ``PLAYER_POSITIONS`` does
+not name (P3-A R5; the Player page's eyebrow is the infobox's first position, PR 6.6)."""
+
+_FB = "[[Defender (association football)#Full-back|{}]]"
+_MF = "[[Midfielder (association football)#{}|{}]]"
+PLAYER_POSITIONS = {
+    "Inaki Portero": POSITIONS["GK"], "Bruno Guante": POSITIONS["GK"],
+    "Dario Lateral": _FB.format("Left-back"), "Hugo Central": POSITIONS["DF"],
+    "Tomas Muro": POSITIONS["DF"], "Leon Zaga": _FB.format("Right-back"),
+    "Ali Carril": f"{_FB.format('Left-back')}, Centre-back", "Rui Banda": POSITIONS["DF"],
+    "Pablo Medio": _MF.format("Central midfielder", "Central midfielder"),
+    "Santi Pivote": _MF.format("Defensive midfielder", "Defensive midfielder"),
+    "Nico Enlace": _MF.format("Attacking midfielder", "Attacking midfielder"),
+    "Oscar Volante": _MF.format("Central midfielder", "Central midfielder"),
+    "Kemal Olcu": POSITIONS["MF"],
+    "Ruben Banda": _MF.format("Defensive midfielder", "Defensive midfielder"),
+    "Joan Interior": _MF.format("Central midfielder", "Central midfielder"),
+    "Vinicio Ala": "[[Winger (association football)|Left winger]]",
+    "Kai Delantero": "[[Forward (association football)#Centre-forward|Striker]]",
+    "Rafa Extremo": "[[Winger (association football)|Right winger]]",
+    "Carlos Punta": POSITIONS["FW"], "Ferrito": POSITIONS["FW"],
+}
+"""The invented squad's infobox positions with sides and depths (root step L2, L2-A R8), as
+``tests/test_builder_api.POSITIONS`` gives them, so the lineup builder's lists differ by slot
+on the stub: full-backs and wingers listed first where they play, a defensive and an attacking
+midfielder, two forwards with no side and one midfielder with no depth."""
 
 
 def _infobox(title: str) -> str | None:
@@ -203,8 +227,8 @@ def _infobox(title: str) -> str | None:
     if player is None:
         return None
     born = tuple(int(n) for n in player.born.split("-"))
-    return wiki.infobox(name=player.wp_name, position=POSITIONS[player.group or "FW"],
-                        born=born)
+    position = PLAYER_POSITIONS.get(player.name, POSITIONS[player.group or "FW"])
+    return wiki.infobox(name=player.wp_name, position=position, born=born)
 
 
 def mediawiki(request: httpx.Request) -> httpx.Response:

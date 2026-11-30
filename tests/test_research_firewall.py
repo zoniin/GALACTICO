@@ -23,7 +23,8 @@ import pytest
 PACKAGE = Path(__file__).resolve().parents[1] / "galactico"
 VALIDATION = "galactico.validation"
 
-PRODUCT = ("api", "optimization", "profiles", "match_lab", "models", "features")
+PRODUCT = ("api", "optimization", "profiles", "match_lab", "models", "features",
+           "match_centre")
 
 # One tuple. A new experiment appends its galactico.validation modules here.
 RESEARCH_PIPELINES = (
@@ -37,6 +38,7 @@ RESEARCH_PIPELINES = (
     "provider_inputs",       # E-11
     "provider_agreement",    # E-11
     "provider_agreement_synthetic",  # E-11
+    "builder_agreement",     # E-14: the lineup builder's agreement with who played
 )
 
 # Validation modules product code may import. Empty on purpose: determined from
@@ -136,6 +138,10 @@ def planted(tmp_path: Path, directory: str, source: str) -> list[str]:
     ("optimization", "import importlib\nm = importlib.import_module("
      "'galactico.validation.partial_history')",
      "research pipeline galactico.validation.partial_history"),
+    # The lineup builder (match_centre/builder) never reads E-14's pipeline.
+    ("match_centre", "from ...validation.builder_agreement import run_part_a",
+     "research pipeline galactico.validation.builder_agreement"),
+    ("match_centre", "import experiments.run_builder_agreement", "imports from experiments"),
     ("api", "from experiments.run_partial_history import run", "imports from experiments"),
     ("features", "import experiments.run_replication", "imports from experiments"),
     # Not a pipeline, and still not allowed until someone decides it is.

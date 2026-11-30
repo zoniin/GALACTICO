@@ -28,3 +28,4 @@ the contradiction is the finding.
 | E-08 partial opening histories | executed; NOT_ESTABLISHED, development selection chose context only |
 | E-11 provider agreement | preregistered; pipeline built and acceptance stamped on synthetic data; not run |
 | E-10 conceded shape | preregistered, not run |
+| E-14 builder agreement | preregistered; pipeline built and acceptance run on synthetic data; not run |

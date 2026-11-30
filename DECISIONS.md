@@ -2786,3 +2786,102 @@ a new ADR; nothing here pretends to them. Readers who cannot find the archive's 
 Madrid: a separate archive entry in the sub-navigation of each destination, not a sixth bar
 item. football-data.org's access ending: the pages fall back to the free feeds by construction
 (ADR-0036), and the About sections say so because they are built from the catalogue.
+
+
+---
+
+## ADR-0039 — E-14 is registered; what the builder page says while it is not run
+
+**Problem.** The lineup builder picks an XI from criteria the reader orders (R1a; ADR-0038, which
+root step L4 writes when the page is complete). REC 6.4 and 6.5 define E-14, a sanity check of
+the machinery: how many of each preset's picks appeared in Real Madrid's 2026/27 matches (part A),
+and, in a replay of the 2017/18 archive where starters are known, how many started (part B). R5
+asks for the protocol and its frozen config to be committed before any outcome is computed.
+Wave L2 built the pipeline (`galactico/validation/builder_agreement.py`), its runner
+(`experiments/run_builder_agreement.py`) and the builder's API; the page comes in L3 and the run
+in L4. Between the registration and the run the page must say something true about E-14, and the
+protocol (section 6) leaves to this ADR where its not-run line goes.
+
+**Decision.** The two files are registered under `experiments/preregistered/E-14-builder-agreement/`
+in commit `5732636`, which holds them alone and is the first to add either.
+
+- `config.json` is the runner's `config` output on the integrated wave L2 tree, byte for byte
+  L2-B's draft. Its `frozen` block holds the presets, the formation menu and slot order, the four
+  arms, the windows, the verdict vocabulary and the fact keys.
+- `preregistration.md` is L2-B's draft with its draft banner replaced by a pointer to this ADR and
+  to the root decisions its R-numbers cite.
+- No acceptance stamp is committed (E-11 committed one). The stamp carries the digests of
+  `builder/criteria.py`, `builder/assign.py` and `studio.py`, which L3 and L4 may still edit. The
+  runner re-runs the twelve synthetic cases at `execute` and refuses if one fails, and each results
+  file records the digests at its own run.
+- The root confirmed the readings the protocol fixes (its section 4) before registering them: the
+  2 × 2 arms, (4-3-3 or "Most first choices") × (no one unavailable, or "not named in the previous
+  matchday squad"), arm 1 primary; a random draw uniform over the valid XIs, worked out exactly and
+  paired with each pick; one common sample, from which a match Wikipedia does not attribute whole
+  is left out and counted; consequence (2) graded in the two arms with no one unavailable; Lineup's
+  key (`studio.propose`) as part B's season-appearances baseline; the verdict on starters (`S_k`),
+  with the appeared gap beside it; part B on La Liga alone (the archive holds no Champions League);
+  the provider's player id as the archive's tie key; `p ≤ 1/20`; a pick with no XI is no value,
+  not 0.
+- The runner refuses to execute unless that commit is the first to add each file, no later
+  commit touches either, the working copies are the registered ones, the config's `frozen` block
+  equals the pipeline's (presets included) and the acceptance cases pass. It refuses a local
+  output folder inside the repository.
+- What may be committed after the run: rows whose inputs read only Wikipedia (CC BY-SA, credited)
+  or the public archive (credited), as `split_for_commit` leaves them. Rows that read
+  football-data.org stay in the local results file outside the repository: Recent appearances and
+  Rotation (matchday squads), Against this part of the table (its table is worked out from
+  football-data.org's results), arms 2 and 4, and every `N_k`. They stay there until the root
+  judges an aggregate within ADR-0036's reading and says so in `analysis.md`. No football-data.org
+  reply, row or per-player value is written anywhere.
+- B12 holds: `/api/season/lineup/builder/replay` answers 404 until L4 (L3-B builds it behind a flag
+  that stays off).
+
+**What the page says while E-14 is not run.** Every `/pick` reply carries `lines.agreement`,
+three sentences from `builder/sentences.AGREEMENT`, which the page prints in its About disclosure
+(L3-A):
+
+- "A registered check compares each preset’s picks with who appeared in Real Madrid’s matches, by
+  a plan committed before any figure was worked out."
+- "This comparison has not been run yet: it runs once, when this page is complete, and its
+  figures will be printed here." (the protocol's `ABOUT_NOT_RUN` with its reason)
+- "Agreement with who played is not a measure of the picks, and it is not a prediction." (its
+  `ABOUT_DENIAL`)
+
+The product keeps its own copy, because product code never imports `galactico.validation` (the
+firewall now scans `match_centre` as well, and `builder_agreement` is a research pipeline).
+`tests/test_builder_agreement.py` holds the two copies equal, so a change to either fails there.
+The lines hold no digit and no figure, and they pass the copy guard.
+
+After the run (L4), the About lines come only from `about_lines` over the committable report:
+the definition, the bound ("at least the number of picks who started"), the denial, one line per
+graded preset of arm 1, the matches not counted, and any withdrawal. The root copies them into
+the product with a test that ties them to the committed results file. If consequence (2)
+withdraws a preset, that is a `withdrawn` line in `criteria.PRESETS` naming the protocol, fixed in
+advance, not a new version. If a source refuses for good, part A is recorded as not run, with the
+reason, in the folder and in About, the reason replacing the one above. No figure is estimated,
+filled or invented (R8).
+
+**Evidence.** Before the registration commit, no E-14 outcome existed in the tree, the requests
+folder or the scratchpad (searched for results files and local outputs). Only the synthetic
+`acceptance()` had run: 12 of 12 cases pass. The runner's `refusal` answers `None` for `5732636`
+on the wave's tree. The tests are `tests/test_builder_agreement.py`, synthetic only, among them the
+one above, and `tests/test_research_firewall.py`, with the two planted cases for the builder.
+
+**Alternatives rejected.** Registering at L4 with the run. The page and its picks on real data
+would then be seen before the plan was frozen, which invites tuning a preset to the outcome (R5).
+Saying nothing of E-14 until it runs: the API already serves picks, and a reader of About would
+not learn that a check is registered or that it has no figure yet. Importing the pipeline's
+sentences into the builder: that breaks the firewall. Committing the acceptance stamp now: its
+digests would be stale by the run.
+
+**Confidence.** High that the registration precedes every outcome, and that the page states no
+figure until the run, because both are mechanical: the commit order, the runner's refusal, and
+the test holding the two copies equal. Medium that part A can run in this sandbox at L4, because
+Wikipedia's API sometimes answers 429; the protocol then records it as not run.
+
+**Reversal.** A defect in the pipeline found before the run is fixed in a commit that names this
+protocol and says what the fix changes (section 8); the acceptance cases and section 5's integrity
+steps must pass again before the run. A change to what is measured (a preset, a baseline, a rule of
+section 4) is E-14 v2, a new protocol registered before it runs. ADR-0038 is written at root step
+L4. It carries the R1a text and names this ADR for E-14.
