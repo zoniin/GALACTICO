@@ -2833,9 +2833,9 @@ letting a rating in by another door.
    - "Keep my formation".
 
    A level count goes to the earlier shape in the menu. An opponent fact chooses a formation
-   only through a rule the reader writes (wave L5), labelled HEURISTIC; no such rule ships by
-   default. "Keep my formation" and the reader's own rules are the only route from an opponent
-   to a shape.
+   only through a rule the reader writes (wave L5, below), labelled HEURISTIC; no such rule
+   ships by default. "Keep my formation" and the reader's own rules are the only route from an
+   opponent to a shape.
 5. *Explanation.* Every pick carries the server's sentence (R10) of the facts that placed him,
    and of the first criterion on which he is ahead of the next player on that list. Every number
    in it is in the reply (R8).
@@ -2912,6 +2912,62 @@ these, each named old → new. The frozen lab APIs and files are untouched.
   `/lineup/builder`, `/lineup`, `/xi`, and the tab bar's Lineup link `/lineup` →
   `/lineup/builder`. `e2e/studio.spec.js`: the builder's menus stubbed in `openStudio`, the two
   links pinned, and one test without the menus.
+
+**Wave L5: the reader's own formation rules (a note in the form of W8).** REC 4.5, built by
+PLAN L5 under item 4 and closing Phase L. It adds to the builder's own page and API; no other
+page's bytes or reply change.
+
+- *The grammar,* the link form of item 4's reader-written rule (`builder/rules.py`):
+  `rule=mine:<fact>.<op>.<value>.<shape>`, one to three clauses separated by commas, tried in
+  the order written; the first that applies names the formation. `fact` is one of eight
+  opponent facts (`place`, `points`, `scored`, `conceded`, `scored_venue`, `conceded_venue`,
+  `wins5`, `defeats5`), `op` is `ge` (at least; for `place`, "at or below") or `le` (at most;
+  "within the first"), `value` a whole number in the fact's bounds, `shape` a formation on the
+  menu. A form without script sends the four fields `rule_fact`, `rule_op`, `rule_value` and
+  `rule_shape`, which append one clause; every other spelling meets one 308 to the canonical
+  link. Refused, each with one plain sentence that never echoes the link: a fourth clause, two
+  clauses with one condition, a condition every opponent meets by the fact's bounds, a number
+  outside them, a shape off the menu, a bare `rule=mine`. A formation the reader chose drops
+  the rule.
+- *The facts* are the opponent card's derivations (`derive.table`, `derive.record`,
+  `derive.form`) over results before the fixture's day (R9; a poisoning test). A fact that
+  can't be read (no result yet, a cup with no table, a neutral ground for a home-or-away fact,
+  fewer than five results) is missing with its reason (R8): its clause "can't be read" and the
+  next is tried. Where none applies, or the shape named lacks a locked position or has no XI
+  while another shape has one, the formation is the default rule's (most first choices) and
+  the sentence says so ("Without it, …").
+- *The verdict* is REC 4.5's sentence, per clause ("Your rule applies: Norte have conceded 5
+  goals in 3 matches in La Liga, at least the 4 your rule names, so it picks 4-2-3-1."), and
+  the answer reads "pick this XI in the 4-2-3-1 your rule names". The opponent line becomes
+  "Only your rule connects Norte's record to a formation: …".
+- *Labelled as the reader's.* Any pick whose link carries a rule is HEURISTIC (`status.evidence`
+  and `formation.evidence`), whether or not it applied (ADR-0001: composition takes the weakest
+  class). On the page the rule card carries the heuristic badge, the board's status reads "Your
+  rule" with a dashed border, and the formation strip tags the shape the rule names.
+- *No default rule.* No preset, menu, default query, constant or script holds a rule:
+  `tests/test_builder_rules.py` scans the string constants of every builder module (server and
+  page) and the builder's and the Lineup board's scripts and templates, and holds `/options`'
+  `mine` (the editor's menus) free of any rule.
+- *The page* (`page.py`, `page_copy.py`, `builder.js`, `builder.css`): under "Formations
+  compared", the editor as a sentence ("If Norte's [fact] is [comparison] [number], pick
+  [shape]") with the chosen fact's value for this opponent under it; the number starts empty,
+  so nothing is written for the reader. With rules in force: the server's verdict, the rules in
+  the order tried, each with its state (applies, doesn't apply, can't be read, not tried, or
+  applies but its formation can't be taken), Move up and Remove (each a link the server wrote),
+  and the rules against Real Madrid's next five fixtures, each tried on the facts before its own
+  day and linked to the builder against that fixture. The script shows only the chosen fact's
+  comparisons and line and sends the form with its button alone; it never sorts or evaluates.
+- *Replies, old → new.* `/pick` (and the page and panel built from it): `formation` gains
+  `evidence`, `readings` (the eight facts for this opponent, for every pick) and `mine` (`null`
+  without a rule; with one, the clauses, each with its verdict and `without`, the order and
+  fallback lines, and `ahead`); `formation.comparison[]` gains `rule_names`. `/options` gains
+  `mine` (the editor's menus). `sentences.answer` gains `ruled` (root step L5, in place of a
+  string replacement in `routes`).
+- *Tests.* `tests/test_builder_rules.py` (the grammar, R9 poisoning, R8, the copy and key guards
+  on every sentence shape, no default rule, no football-data.org request) and
+  `tests/test_builder_rules_page.py` (the page reads only the reply and the menus), with
+  `e2e/season-builder-rules.spec.js`. `tests/test_builder_copy.py`'s sweep gains the answer's
+  `ruled` shapes. No existing test was re-pinned.
 
 **Evidence.**
 

@@ -19,6 +19,9 @@
      lineup is then the reader's, sent to the server as eleven shirt numbers in the board's
      slot order (xi=), and the server writes how it compares with the pick;
    - opens each position's list and the ties' membership when their disclosure opens;
+   - in the reader's own formation rule (PLAN L5-B), shows the chosen fact's line and number
+     bounds as the server wrote them on its option, offers only that fact's comparisons, and
+     sends the rule with its button alone (the server evaluates it and writes the verdict);
    - Copy link, Save on this device (localStorage, in try/catch) and Undo (the history).
 
    It computes no pick, orders no player and writes no football sentence: the only numbers it
@@ -149,7 +152,9 @@
       try { target.focus({ preventScroll: true }); } catch (error) { target.focus(); }
     }
     var answer = main.querySelector('.page-answer');
-    var said = [opts.said, answer && answer.textContent].filter(Boolean).join(' ');
+    var also = opts.announce ? main.querySelector(opts.announce) : null;
+    var said = [opts.said, answer && answer.textContent, also && also.textContent]
+      .filter(Boolean).join(' ');
     if (said) window.Kit.announce(said);
   }
 
@@ -228,6 +233,7 @@
     all(main, 'details#bd-lists, details#bd-ties').forEach(function (box) {
       if (box.open) lazy(box);
     });
+    all(main, 'form.bd-mine-form').forEach(mineFact);
   }
 
   // ---------------------------------------------------------------- selecting a plate
@@ -393,6 +399,51 @@
     return true;
   }
 
+  // ---------------------------------------------------------------- the reader's own rule
+
+  // The fact chosen in the rule's form: its line (what the opponent's record holds now, as the
+  // server wrote it on the option) is shown under the form, and the number field takes the
+  // bounds the server wrote for that fact. Nothing is evaluated here: the rule goes to the
+  // server as a link, which says whether it applies and what it picks.
+  function mineFact(form) {
+    var field = form.querySelector('.bd-mine-fact select');
+    if (!field) return;
+    var option = field.options[field.selectedIndex];
+    if (!option) return;
+    var now = form.querySelector('[data-bd-mine-now]');
+    if (now) {
+      var text = option.getAttribute('data-bd-now') || '';
+      now.textContent = text;
+      now.hidden = !text;
+    }
+    var number = form.querySelector('.bd-mine-value input');
+    if (number) {
+      ['min', 'max'].forEach(function (bound) {
+        var value = option.getAttribute('data-bd-' + bound);
+        if (value) number.setAttribute(bound, value);
+      });
+    }
+    // The comparisons the server wrote for this kind of fact ("within the first" for a place,
+    // "at least" for a count): the other kinds' are set aside, and where the one chosen was
+    // another kind's, this kind's first (the menu's order) is chosen.
+    var op = form.querySelector('.bd-mine-op select');
+    if (!op) return;
+    var fact = option.value;
+    var keep = null;
+    all(op, 'optgroup').forEach(function (group) {
+      var ids = ' ' + (group.getAttribute('data-bd-facts') || '') + ' ';
+      var mine = ids.indexOf(' ' + fact + ' ') >= 0;
+      group.hidden = !mine;
+      group.disabled = !mine;
+      if (mine && !keep) keep = group;
+    });
+    var chosen = op.options[op.selectedIndex];
+    if (keep && (!chosen || chosen.parentElement !== keep)) {
+      var first = keep.querySelector('option');
+      if (first) first.selected = true;
+    }
+  }
+
   // ---------------------------------------------------------------- the page's actions
 
   function copyLink(button) {
@@ -485,12 +536,14 @@
     }
     if (node.matches('a[data-bd-go]')) {
       var family = node.closest('.bd-family');
+      var rule = node.closest('.bd-mine');
       var started = load(node.href, {
         key: node.getAttribute('data-bd-key'),
         said: node.getAttribute('data-bd-said'),
         slot: selected,
         sheet: main.hasAttribute('data-bd-sheet') && Boolean(node.closest('.bd-why')),
-        within: family ? '#' + family.getAttribute('aria-labelledby') : null,
+        within: family ? '#' + family.getAttribute('aria-labelledby')
+          : rule ? '#bd-mine-head' : null,
       });
       if (started) event.preventDefault();
     }
@@ -509,6 +562,7 @@
     return load(PATH + '?' + params.toString(), {
       key: (form.getAttribute('data-bd-key') || (control && control.getAttribute('data-bd-key'))),
       slot: selected,
+      announce: form.getAttribute('data-bd-announce'),
     });
   }
 
@@ -518,11 +572,16 @@
     if (send(form)) event.preventDefault();
   });
 
-  // A select is sent as it changes (the club form waits for its button: it has two choices).
+  // A select is sent as it changes (the club form waits for its button: it has two choices;
+  // so does the reader's own rule, which has four).
   main.addEventListener('change', function (event) {
     var field = event.target;
     var form = field.form;
     if (!form || !field.matches('select')) return;
+    if (form.matches('.bd-mine-form')) {
+      mineFact(form);
+      return;
+    }
     if (form.matches('.bd-club-form')) return;
     if (form.matches('form[data-bd-form], form[data-bd-lazy-form]')) send(form);
   });

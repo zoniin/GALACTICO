@@ -7,11 +7,16 @@ sentence (``sentences``). The browser computes no pick and no order (R10).
 
 - ``/options``: the menus: the next fixtures, the clubs another fixture may be against, the
   formations and their slots, the formation rules, the presets and the criteria, each with
-  whether it can be read now.
+  whether it can be read now; ``mine``, what a reader's own rule may say (``rules.menu``:
+  no rule ships by default).
 - ``/pick``: the pick (REC 9.2): the answer, the formation comparison (each shape's XI under the
   same criteria, locks and unavailable players, and each active criterion's sum over its
   eleven), the XI with each pick's facts and sentence, the bench in squad order, the tied XIs,
-  availability, a conflict where no XI is possible, and the link.
+  availability, a conflict where no XI is possible, and the link. ``formation.readings`` holds
+  the opponent facts a reader's rule may compare, as of the fixture's day (``rules.read``);
+  where the link carries the reader's own rules, ``formation.mine`` holds each one tried, the
+  one that applies, and the rules against Madrid's next fixtures, and the pick is HEURISTIC
+  (PLAN L5-A, ADR-0038 7).
 - ``/check``: an edited lineup (``xi=`` eleven shirt numbers in slot order) against the pick.
 - ``/opponent``: the opponent card (``opponent.card``).
 - ``/list`` (PLAN L3-B, REC 9.3): one position of the picked formation (``slot=RCM``) and its
@@ -30,7 +35,8 @@ sentence (``sentences``). The browser computes no pick and no order (R10).
 **The link (PLAN 6.1, REC 8.9).** ``fixture`` (a listed fixture: its football-data.org id, else
 its key) or ``opponent`` + ``venue`` + ``competition`` (another club, on today's facts);
 ``preset``; ``lists``; ``formation`` (``auto`` or a shape); ``rule`` (``first``, ``listed``,
-``most.<criterion>``); ``lock`` (``ROLE.shirt``, at most five); ``out`` (shirt numbers);
+``most.<criterion>``, or the reader's own, ``mine:<fact>.<op>.<value>.<shape>``, PLAN L5-A,
+``rules``); ``lock`` (``ROLE.shirt``, at most five); ``out`` (shirt numbers);
 ``allow`` (``listed`` or ``line``); ``season``. A query in any other form is answered with a 308
 to its canonical form (parameters in that order, defaults dropped, a family's list equal to the
 preset's dropped, locks in position order, shirt numbers ascending; another club that is a
@@ -89,6 +95,7 @@ from ..studio import FORMATIONS, ROLE_NAMES
 from ..studio import season_label as studio_season
 from . import assign as a
 from . import criteria as c
+from . import rules as own
 from . import sentences as say
 from .facts import AsOf, Fact, Fixture, Inputs, Player, fixture_of, madrid_side
 
@@ -177,6 +184,30 @@ def _numbers(text: str) -> tuple[int, ...]:
     return tuple(sorted(set(found)))
 
 
+def _own_rule(rule: str, params: Mapping[str, str]) -> str:
+    """The ``rule`` value with a form's four fields (``rules.FIELDS``) read in: their clause
+    appended to the reader's rules written so far (it replaces any other rule); a bare
+    ``mine`` without them is refused (PLAN L5-A)."""
+    fields = {part: (params.get(name) or "").strip() for part, name in own.FIELDS.items()}
+    if not any(fields.values()):
+        if rule == own.PREFIX.rstrip(":"):
+            raise Refused(own.REFUSALS["empty"])
+        return rule
+    clause = own.clause_of(fields["fact"], fields["op"], fields["value"], fields["shape"],
+                           shapes=MENU)
+    if isinstance(clause, c.Refusal):
+        raise Refused(clause.sentence)
+    base = None
+    if rule.startswith(own.PREFIX):
+        base = own.parse(rule, shapes=MENU)
+        if isinstance(base, c.Refusal):
+            raise Refused(base.sentence)
+    found = own.append(base, clause)
+    if isinstance(found, c.Refusal):
+        raise Refused(found.sentence)
+    return found.text
+
+
 def parse_query(params: Mapping[str, str], *, today: date) -> Query:
     """The link's inputs, read loosely and checked (``Refused`` with its sentence); their
     data checks (a shirt number, a club, a fixture) wait for the reads."""
@@ -204,8 +235,14 @@ def parse_query(params: Mapping[str, str], *, today: date) -> Query:
     if formation != "auto" and formation not in FORMATIONS:
         raise Refused(say.REFUSALS["formation"])
     rule = (params.get("rule") or "first").strip().lower()
+    rule = _own_rule(rule, params)
     most = None
-    if rule.startswith("most."):
+    if rule.startswith(own.PREFIX):
+        parsed = own.parse(rule, shapes=MENU)
+        if isinstance(parsed, c.Refusal):
+            raise Refused(parsed.sentence)
+        rule = parsed.text
+    elif rule.startswith("most."):
         token = c.parse_token(rule[5:])
         if isinstance(token, c.Refusal):
             raise Refused(token.sentence)
@@ -541,6 +578,17 @@ class Pick:
         self.out = frozenset(self.by_number[n].id for n in query.out)
         self.locks = {role: self.by_number[n].id for role, n in query.locks}
         self.shapes = {f: self._solve(f, self.locks, self.out) for f in MENU}
+        # The reader's own rules (PLAN L5-A): the opponent's facts before the day, read for
+        # every pick (the editor shows them), and the rules tried where the link has some.
+        self.readings = own.read(fixture, league=reads.league, europe=reads.europe,
+                                 today=reads.today)
+        self.outcome: own.Outcome | None = None
+        if query.rule.startswith(own.PREFIX) and not query.chosen:
+            written = own.parse(query.rule, shapes=MENU)
+            if isinstance(written, c.Refusal):
+                raise Refused(written.sentence)
+            self.outcome = own.evaluate(written, self.readings)
+        self.ruled = False
         self.picked = self._rule()
         self.shape = self.shapes[self.picked]
         self.baseline: Shape | None = None
@@ -570,7 +618,7 @@ class Pick:
         if xi is None:
             return None
         rule = self.query.rule if self.query.rule != "keep" else "first"
-        if rule == "first":
+        if rule == "first" or rule.startswith(own.PREFIX):
             return xi.vector[0] if xi.vector else 0
         if rule == "listed":
             return self.classes(shape).count("A")
@@ -581,9 +629,16 @@ class Pick:
             return self.query.formation
         candidates = [self.shapes[f] for f in MENU if not self.shapes[f].absent]
         solved = [s for s in candidates if s.xi is not None]
+        named = self.outcome.shape if self.outcome is not None else None
+        if named is not None and not self.shapes[named].absent and (
+                self.shapes[named].xi is not None or not solved):
+            # The reader's rule applies: its shape is the pick (a conflict shows on its board
+            # only where no shape has an XI; otherwise the default rule takes another).
+            self.ruled = self.shapes[named].xi is not None
+            return named
         if not solved:
             return candidates[0].formation if candidates else MENU[0]
-        rule = self.query.rule
+        rule = "first" if self.outcome is not None else self.query.rule
 
         def key(shape: Shape) -> tuple:
             if rule == "first":
@@ -856,7 +911,9 @@ def _comparison(pick: Pick) -> list[dict]:
     found = []
     for formation in MENU:
         shape = pick.shapes[formation]
-        item: dict[str, Any] = {"formation": formation, "picked": formation == pick.picked}
+        item: dict[str, Any] = {"formation": formation, "picked": formation == pick.picked,
+                                "rule_names": (pick.outcome is not None
+                                               and pick.outcome.shape == formation)}
         if shape.absent:
             item.update({"levels": [], "first_choices": None, "listed_first": None,
                          "other_line": None, "sums": {}, "xi": [], "conflict": False,
@@ -888,7 +945,9 @@ def _comparison(pick: Pick) -> list[dict]:
 def _formation(pick: Pick) -> dict:
     query = pick.query
     shape = pick.shape
-    rule = query.rule
+    # Under the reader's own rules, every figure is the default rule's (most first choices):
+    # it decides where none of them picks, and the comparison reads it either way.
+    rule = "first" if pick.outcome is not None else query.rule
     criterion_label = (c.token_label(query.most) if query.most is not None else None)
     others = [(f, pick.figure(pick.shapes[f])) for f in MENU
               if f != pick.picked and not pick.shapes[f].absent]
@@ -929,11 +988,67 @@ def _formation(pick: Pick) -> dict:
             rule="first" if query.chosen else rule, picked=pick.picked, value=value,
             chosen=query.chosen, others=others, tie=tie, deciding=deciding,
             criterion_label=criterion_label, slots=len(shape.slots), tied=tied)
-    return {"picked": pick.picked, "asked": query.formation, "rule": rule_shown,
-            "rule_label": say.rule_label(rule_shown, criterion_label),
-            "rule_sentence": say.rule_sentence(rule_shown, criterion_label),
-            "sentence": sentence, "opponent_note": say.opponent_note(pick.fixture.opponent.short),
-            "comparison": _comparison(pick)}
+    reply = {"picked": pick.picked, "asked": query.formation, "rule": rule_shown,
+             "rule_label": say.rule_label(rule_shown, criterion_label),
+             "rule_sentence": say.rule_sentence(rule_shown, criterion_label),
+             "sentence": sentence,
+             "opponent_note": say.opponent_note(pick.fixture.opponent.short),
+             "comparison": _comparison(pick), "evidence": "OPTIMIZED", "mine": None,
+             "readings": [own.reading_json(r) for r in pick.readings.values()]}
+    if pick.outcome is not None:
+        reply.update(_mine(pick, fallback=sentence, value=value, others=others))
+    return reply
+
+
+def _mine(pick: Pick, *, fallback: str, value: int | None,
+          others: Sequence[tuple[str, int | None]]) -> dict:
+    """The formation's lines under the reader's own rules (PLAN L5-A, REC 4.5): each clause
+    tried in order, the one that applies, and, where none picks, the default rule's line."""
+    outcome = pick.outcome
+    written = outcome.rule
+    named = outcome.shape
+    blocked = None
+    if named is not None and not pick.ruled:
+        blocked = own.blocked_words(named, absent=pick.shapes[named].absent)
+    if named is not None and pick.picked == named and pick.shape.xi is None:
+        fallback = own.unpicked_named(named)      # no shape has an XI: the rule's is shown
+    sentence = own.formation_sentence(outcome, picked=pick.ruled, blocked=blocked,
+                                      fallback=fallback)
+    if pick.ruled:
+        sentence += " " + own.ruled_tail(pick.picked, value, len(pick.shape.slots), others)
+    several = len(written.clauses) > 1
+    clauses = []
+    for n, check in enumerate(outcome.checks):
+        clause = check.clause
+        left = own.without(written, n)
+        clauses.append({
+            "fact": clause.fact, "op": clause.op, "value": clause.value,
+            "shape": clause.shape, "label": own.FACTS[clause.fact].label,
+            "words": own.clause_words(clause), "applies": check.applies,
+            "tried": check.tried, "reading": own.reading_json(check.reading),
+            "sentence": own.check_sentence(check, n, several=several,
+                                           blocked=blocked if n == outcome.applied else None),
+            "without": left.text if left is not None else "first"})
+    coming = [fixture_of(m, key=_token(m)) for m in upcoming(pick.reads)[:FIXTURES]]
+    # A shape lacking a locked position can't be taken against any fixture; the pick's own
+    # fixture also knows whether its shape had an XI.
+    lacking = {f: own.blocked_words(f, absent=pick.shapes[f].absent) for f in MENU
+               if pick.shapes[f].absent}
+    here = (pick.fixture.key, blocked) if blocked is not None else None
+    return {
+        "rule": written.text, "rule_label": own.rule_label(written),
+        "rule_sentence": own.rule_sentence(written), "sentence": sentence,
+        "opponent_note": own.opponent_note(pick.fixture.opponent.short, applied=pick.ruled),
+        "evidence": own.EVIDENCE,
+        "mine": {"rule": written.text, "evidence": own.EVIDENCE, "line": own.HEURISTIC_LINE,
+                 "fallback_line": own.FALLBACK_LINE,
+                 "order": own.ORDER_LINE if several else None,
+                 "applied": outcome.applied, "named": named, "picked": pick.ruled,
+                 "clauses": clauses,
+                 "ahead": own.ahead(written, coming, league=pick.reads.league,
+                                    europe=pick.reads.europe, today=pick.reads.today,
+                                    blocked=lacking, here=here)},
+    }
 
 
 def _declaration_words(pick: Pick, item: a.Declaration) -> str:
@@ -1179,7 +1294,7 @@ def _compose(pick: Pick) -> dict:
         day=None if fixture.hypothetical else fixture.day, today=today,
         competition=competition, preset=preset.label, adjusted=bool(query.criteria.query),
         formation=pick.picked, chosen=query.chosen, first=first, slots=len(shape.slots),
-        conflict=conflict["sentence"] if conflict else None)
+        conflict=conflict["sentence"] if conflict else None, ruled=pick.ruled)
     xi = _xi_json(pick, shape, why=True) if shape.xi is not None else []
     in_xi = set(shape.xi.placement.values()) if shape.xi is not None else set()
     bench = [{**_player_json(p), "group": p.group, "unavailable": p.id in pick.out}
@@ -1212,7 +1327,8 @@ def _compose(pick: Pick) -> dict:
         "bench": bench, "bench_order": "By position, then shirt number.",
         "ties": _ties(pick), "unavailable": _availability(pick), "conflict": conflict,
         "missing": missing,
-        "status": {"method": "exact", "objective": a.OBJECTIVE, "evidence": "OPTIMIZED",
+        "status": {"method": "exact", "objective": a.OBJECTIVE,
+                   "evidence": own.EVIDENCE if pick.outcome is not None else "OPTIMIZED",
                    "tie_rules": [a.SHIRT_RULE, a.PLACEMENT_RULE], "words": say.STATUS_METHOD},
         "share": {"query": query_text(share_pairs),
                   "path": "/lineup/builder" + (f"?{query_text(share_pairs)}" if share_pairs
@@ -1290,6 +1406,7 @@ def options(reads: Reads) -> dict:
         "clubs": [{"key": t.key, "name": t.name, "short": t.short, "plate": t.plate,
                    "competition": slug} for t, slug in clubs(reads)],
         "formations": formations, "formation_menu": list(MENU), "rules": rules,
+        "mine": own.menu(MENU),
         "presets": presets, "preset_rule": say.PRESET_RULE, "criteria": criteria,
         "families": {role: family for role, family in c.SLOT_FAMILY.items()},
         "family_labels": dict(c.FAMILY_LABELS),

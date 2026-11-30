@@ -703,8 +703,24 @@ to the server's sentence in a comparison. For the
   picks are not predictions, and E-14's figures (About) are a check of the machinery, not a
   measure of the picks.
 - No free source records the formation either club used, so nothing maps an opponent to a
-  shape: the page compares the four shapes under the reader's criteria, and a reader's own
-  opponent rule waits for wave L5.
+  shape: the page compares the four shapes under the reader's criteria. The only route from an
+  opponent to a shape is a rule the reader writes himself ("If Norte's goals conceded is at
+  least 4, pick 4-2-3-1"; up to three, tried in order), labelled heuristic; none ships with the
+  page, and nothing measures any rule.
+- A rule of your own reads the opponent's place, points and goals from the table worked out
+  from the competition's results before the fixture's day, and its last five from every
+  competition this site reads; for a fixture weeks away that is today's results. A cup with no
+  table (the Copa del Rey, the Supercopa), a neutral ground, a competition with no result yet or
+  fewer than five results leaves the fact unread ("can't be read"), never 0, and the next rule
+  or the most first choices decide.
+- A rule may name a number no table reaches ("within the first 40 places", "at most 150
+  goals"): the server refuses only a condition every opponent meets by the fact's own bounds
+  (at least its least, or at most 5 of the last five), not one that every table on the menu
+  happens to meet.
+- With script off, the rule form's comparison menu shows both kinds of comparison, grouped
+  (the place's, then every other fact's), and the line under it names the first fact's value
+  for this opponent; with script on, only the chosen fact's comparisons show and the line
+  follows the chosen fact.
 - Another club's fixture ("Another club") uses today's facts, not a match day's.
 - A cold pick reads only La Liga's and the Champions League's seasons (two football-data.org
   requests at most). Real Madrid's football-data.org squad, every player's list of matches he

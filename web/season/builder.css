@@ -16,7 +16,8 @@
      .bd-stage          the board and, beside it from 1100 px, "Why he is picked" (one panel
                         a position, the selected one shown); with script on a phone the
                         panel is a bottom sheet (data-bd-sheet on the page)
-     .bd-formations     each shape's XI as a mini board, with its counts
+     .bd-formations     each shape's XI as a mini board, with its counts; .bd-mine, the
+                        reader's own formation rules (L5-B)
      .bd-lower          the bench (squad order) and availability
      .bd-more           the disclosures: the opponent's facts, each position's list, the ties,
                         what this cannot know */
@@ -1949,6 +1950,652 @@
   .bd-dot-key[data-hollow] {
     background: var(--pitch-bar);
     box-shadow: inset 0 0 0 2px var(--pitch-text);
+  }
+
+  /* ------------------------------------------------------------ the reader's own rule (L5-B)
+
+     REC 4.5: rules the reader writes, from a fact of the opponent's record to a formation,
+     labelled Heuristic (ADR-0001). The card's border is dashed, as the evidence badge's is for
+     a heuristic: the one place on the page an opponent's fact may choose a shape, and only by
+     a rule of the reader's. The form reads as the rule's own sentence ("If Norte's goals
+     conceded is at least …, pick …"); its fields wrap on a narrow screen, two to a row on a
+     phone. With rules in force: the server's verdict, the rules in the order tried (a numbered
+     row each, as the criteria chips are), and the rules against each next fixture. */
+
+  .bd-mine {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-4) var(--space-5);
+    border: 1.5px dashed var(--border-control);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+  }
+
+  .bd-mine[data-state="applies"] {
+    border-color: var(--accent);
+  }
+
+  .bd-mine-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .bd-mine-head h3 {
+    margin: 0;
+    font: var(--weight-bold) var(--text-lg) / var(--leading-tight) var(--font-display);
+    letter-spacing: 0.01em;
+  }
+
+  .bd-mine-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  .bd-mine-badge {
+    margin-left: auto;
+  }
+
+  .bd-mine-lede,
+  .bd-mine-note,
+  .bd-mine-order,
+  .bd-mine-full {
+    max-width: 92ch;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    line-height: var(--leading-snug);
+  }
+
+  .bd-mine-note {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-xs);
+  }
+
+  /* The mark beside a verdict and each rule: a tick where it applies, a dash where it
+     doesn't, an exclamation where its fact can't be read; hollow where it wasn't tried. */
+  .bd-mine-mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--text-subtle);
+    border-radius: 50%;
+    color: var(--text-muted);
+  }
+
+  .bd-mine-mark .bd-icon {
+    width: 13px;
+    height: 13px;
+  }
+
+  .bd-mine[data-state="applies"] .bd-mine-verdict .bd-mine-mark,
+  .bd-mine-clause[data-check="applies"] .bd-mine-mark {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .bd-mine-verdict {
+    display: flex;
+    align-items: start;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-chip);
+    background: var(--surface-2);
+    font-size: var(--text-md);
+    line-height: var(--leading-snug);
+    text-wrap: pretty;
+  }
+
+  .bd-mine[data-state="applies"] .bd-mine-verdict {
+    background: var(--accent-soft);
+  }
+
+  .bd-mine-verdict .bd-mine-mark {
+    margin-top: 1px;
+  }
+
+  /* The rules, in the order they are tried. */
+  .bd-mine-clauses {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .bd-mine-clause {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px var(--space-3);
+    padding: 6px 6px 6px var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-chip);
+    background: var(--surface-1);
+  }
+
+  .bd-mine-clause[data-check="applies"] {
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  .bd-mine-clause[data-check="untried"] {
+    border-style: dashed;
+  }
+
+  .bd-mine-n {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-bold);
+  }
+
+  .bd-mine-clause-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px var(--space-3);
+    min-width: 0;
+  }
+
+  .bd-mine-clause-words {
+    min-width: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bd-mine-cond {
+    font-weight: var(--weight-semibold);
+  }
+
+  .bd-mine-arrow {
+    display: inline-block;
+    width: 16px;
+    height: 10px;
+    margin: 0 8px 1px;
+    background: currentColor;
+    color: var(--text-subtle);
+    vertical-align: middle;
+    clip-path: polygon(0 38%, 58% 38%, 58% 0, 100% 50%, 58% 100%, 58% 62%, 0 62%);
+  }
+
+  .bd-mine-chip {
+    display: inline-block;
+    padding: 1px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font: var(--weight-bold) var(--text-md) / 1.3 var(--font-display);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+
+  .bd-mine-clause[data-check="applies"] .bd-mine-chip {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .bd-mine-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+
+  .bd-mine-check .bd-mine-mark {
+    width: 18px;
+    height: 18px;
+    border-width: 1.5px;
+  }
+
+  .bd-mine-check .bd-mine-mark .bd-icon {
+    width: 11px;
+    height: 11px;
+  }
+
+  .bd-mine-clause[data-check="applies"] .bd-mine-check {
+    color: var(--accent-strong);
+  }
+
+  .bd-mine-tools {
+    display: flex;
+    gap: 2px;
+  }
+
+  /* Add another rule (the form behind a disclosure) and Remove, on one row. */
+  .bd-mine-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .bd-mine-remove .bd-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .bd-mine-edit {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .bd-mine-more > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: fit-content;
+    min-height: 40px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .bd-mine-more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .bd-mine-more > summary:hover {
+    border-color: var(--text-muted);
+    background: var(--surface-2);
+  }
+
+  .bd-mine-more[open] > summary {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .bd-mine-more[open] > summary .bd-icon {
+    rotate: 45deg;
+  }
+
+  .bd-mine-more > summary .bd-icon {
+    transition: rotate var(--duration-fast) var(--ease);
+  }
+
+  .bd-mine-more[open] {
+    flex-basis: 100%;
+    order: -1;
+    padding: var(--space-3);
+    border-radius: var(--radius-chip);
+    background: var(--surface-2);
+  }
+
+  /* The form: one rule as its sentence. */
+  .bd-mine-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+  }
+
+  .bd-mine-word {
+    color: var(--text-muted);
+    font: var(--weight-bold) var(--text-lg) / 1 var(--font-display);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .bd-mine-field {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .bd-mine-field .ui-select,
+  .bd-mine-field .ui-input {
+    width: auto;
+    max-width: 100%;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bd-mine-value .ui-input {
+    width: 96px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .bd-mine-shape .ui-select {
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    letter-spacing: 0.02em;
+  }
+
+  .bd-mine-go {
+    margin-left: var(--space-1);
+  }
+
+  .bd-mine-now {
+    order: 99;
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .bd-mine-now[hidden] {
+    display: none;
+  }
+
+  .bd-mine-now::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 var(--space-2) 2px 0;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* Each next fixture, under the rules: the shape they name there, or none. */
+  .bd-mine-runs {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .bd-mine-runs h4 {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-eyebrow);
+    text-transform: uppercase;
+  }
+
+  .bd-mine-run-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .bd-mine-run-list > li {
+    display: grid;
+    min-width: 0;
+  }
+
+  .bd-mine-run {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "when shape" "club shape" "tag shape" "why why";
+    align-content: start;
+    gap: 2px var(--space-3);
+    min-width: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-chip);
+    background: var(--surface-1);
+    color: var(--text);
+    text-decoration: none;
+    transition: border-color var(--duration-fast) var(--ease),
+      transform var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
+  }
+
+  a.bd-mine-run:hover {
+    border-color: var(--border-control);
+    box-shadow: var(--shadow-2);
+    transform: translateY(-2px);
+  }
+
+  .bd-mine-run[aria-current="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .bd-mine-run-when {
+    grid-area: when;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .bd-mine-run-club {
+    grid-area: club;
+    min-width: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bd-mine-run-shape {
+    grid-area: shape;
+    display: grid;
+    justify-items: center;
+    align-self: start;
+    gap: 6px;
+    font: var(--weight-bold) var(--text-xl) / 1 var(--font-display);
+    letter-spacing: 0.02em;
+  }
+
+  /* A shape as its eleven places on a small pitch (dark in both themes, as the board is). */
+  .bd-mine-glyph {
+    position: relative;
+    display: block;
+    width: 72px;
+    aspect-ratio: 640 / 440;
+    overflow: hidden;
+    border-radius: 4px;
+    background: repeating-linear-gradient(0deg, var(--pitch-field-1) 0 10%, var(--pitch-field-2) 10% 20%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pitch-line) 35%, transparent);
+  }
+
+  .bd-mine-glyph::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 1px;
+    background: color-mix(in srgb, var(--pitch-line) 35%, transparent);
+  }
+
+  .bd-mine-glyph i {
+    position: absolute;
+    left: clamp(4px, calc(var(--x) * 1%), calc(100% - 4px));
+    top: clamp(4px, calc(var(--y) * 1%), calc(100% - 4px));
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pitch-text);
+    transform: translate(-50%, -50%);
+  }
+
+  .bd-mine-run[data-applies="no"] {
+    grid-template-areas: "when when" "club club" "shape shape" "tag tag" "why why";
+    background: var(--surface-2);
+  }
+
+  .bd-mine-run[data-applies="no"] .bd-mine-run-shape {
+    justify-items: start;
+  }
+
+  /* A shape the rule names that can't be taken there (a locked position it lacks): drawn
+     faint, with the server's line under it. */
+  .bd-mine-run[data-applies="blocked"] .bd-mine-run-shape {
+    color: var(--text-muted);
+  }
+
+  .bd-mine-run[data-applies="blocked"] .bd-mine-glyph {
+    opacity: 0.45;
+  }
+
+  .bd-mine-run[data-applies="no"] .bd-mine-run-shape {
+    margin-top: var(--space-1);
+    color: var(--text-muted);
+    font: var(--weight-semibold) var(--text-sm) / 1.25 var(--font-sans);
+    letter-spacing: 0;
+  }
+
+  .bd-mine-run-tags {
+    grid-area: tag;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: var(--space-1);
+  }
+
+  .bd-mine-run-here {
+    padding: 1px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bd-mine-run-tag {
+    padding: 1px 8px;
+    border: 1px dashed var(--border-control);
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .bd-mine-run-why {
+    grid-area: why;
+    margin-top: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    line-height: var(--leading-snug);
+  }
+
+  .bd-mine-runs .ui-order {
+    margin: 0;
+  }
+
+  /* The board's status where the reader's rule chose the shape: dashed, as a heuristic's
+     badge is. */
+  .bd-status[data-evidence="HEURISTIC"] {
+    border-style: dashed;
+  }
+
+  /* The pick a rule names on the formation strip: its own dashed tag. */
+  .bd-mini-tag[data-mine] {
+    border: 1px dashed var(--accent);
+    background: none;
+    color: var(--accent-strong);
+  }
+
+  @media (max-width: 760px) {
+    .bd-mine {
+      padding: var(--space-3);
+    }
+
+    .bd-mine-badge {
+      margin-left: 0;
+    }
+
+    .bd-mine-verdict {
+      padding: var(--space-3);
+      font-size: var(--text-sm);
+    }
+
+    .bd-mine-form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .bd-mine-form .bd-mine-word {
+      grid-column: 1 / -1;
+      font-size: var(--text-md);
+    }
+
+    .bd-mine-fact,
+    .bd-mine-shape,
+    .bd-mine-now {
+      grid-column: 1 / -1;
+    }
+
+    .bd-mine-now {
+      order: 0;
+    }
+
+    .bd-mine-field .ui-select,
+    .bd-mine-field .ui-input,
+    .bd-mine-value .ui-input {
+      width: 100%;
+      min-height: var(--target-touch);
+    }
+
+    .bd-mine-go {
+      grid-column: 1 / -1;
+      width: 100%;
+      margin: var(--space-1) 0 0;
+    }
+
+    .bd-mine-clause {
+      grid-template-columns: 24px minmax(0, 1fr) auto;
+      grid-template-areas: "n words words" ". check tools";
+      align-items: start;
+    }
+
+    .bd-mine-clause-body {
+      display: contents;
+    }
+
+    .bd-mine-n {
+      grid-area: n;
+    }
+
+    .bd-mine-clause-words {
+      grid-area: words;
+      padding-top: 2px;
+    }
+
+    .bd-mine-check {
+      grid-area: check;
+      align-self: center;
+      white-space: normal;
+    }
+
+    .bd-mine-tools {
+      grid-area: tools;
+    }
+
+    .bd-mine-more > summary,
+    .bd-mine-actions .ui-btn {
+      min-height: var(--target-touch);
+    }
+
+    .bd-mine-run-list {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   /* ------------------------------------------------------------ bench and availability */

@@ -78,12 +78,12 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
     for venue in ("home", "away", "neutral"):
         for day in (DAY, None):
             for adjusted in (False, True):
-                for chosen in (False, True):
+                for chosen, ruled in ((False, False), (True, False), (False, True)):
                     for first in (0, 1, 7, 11):
                         shapes.append(say.answer(
                             opponent="Norte", venue=venue, day=day, today=TODAY,
                             competition="La Liga", preset="Season use", adjusted=adjusted,
-                            formation="4-3-3", chosen=chosen, first=first))
+                            formation="4-3-3", chosen=chosen, first=first, ruled=ruled))
             shapes.append(say.answer(opponent="Norte", venue=venue, day=DAY, today=TODAY,
                                      competition="La Liga", preset="Goals", adjusted=False,
                                      formation="4-3-3", chosen=False, first=0,

@@ -31,7 +31,13 @@ __all__ = [
     "STEP_OPPONENT", "STEP_CRITERIA", "STEP_XI", "FAMILY_NOTE", "SOURCE_NAMES", "SWAP_CANCEL",
     "LEGEND_EDITED", "PAST_MATCHES", "PAST_MATCHES_NOTE", "PAST_MATCHES_META", "REPLAY_GO",
     "MATCH", "REPLAYING", "APPEARED", "NOT_APPEARED", "UNSETTLED", "NAMED", "NOT_NAMED",
-    "NAMED_UNKNOWN", "LEGEND_REPLAY", "E14_HEAD",
+    "NAMED_UNKNOWN", "LEGEND_REPLAY", "E14_HEAD", "MINE_HEAD", "MINE_LEDE", "MINE_IS",
+    "MINE_PICK", "MINE_GO", "MINE_ADD", "MINE_ADD_GO", "MINE_FULL", "MINE_FACT", "MINE_OP",
+    "MINE_VALUE", "MINE_SHAPE", "MINE_OPS_OTHER", "MINE_YOURS", "MINE_CHECKS",
+    "MINE_SAID_REMOVED", "MINE_RUNS", "MINE_RUN_NO", "MINE_RUN_HERE", "MINE_HEADS", "MINE_TAG",
+    "MINE_ORDER", "HEURISTIC", "mine_if", "mine_now", "mine_move", "mine_said_moved",
+    "mine_remove", "mine_remove_all", "mine_said_removed",
+    "mine_clause_tag",
     "LIST_HERE", "LIST_IN_XI", "LIST_BENCH", "LIST_OUT", "LOCKED", "UNAVAILABLE",
     "level_words", "level_mark", "said_move", "said_remove", "said_add", "said_reverse",
     "said_window", "said_floor", "floor_option", "plate_words", "edited_place", "sources_line",
@@ -161,6 +167,37 @@ NO_FIXTURE_TITLE = "Which XI do your criteria pick?"
 UNAVAILABLE_TITLE = "Lineup builder"
 RETRY = "Try again"
 CREDITS = "Sources used on this page: {names}."
+MINE_HEAD = "Your own formation rule"
+MINE_HEADS = "Your own formation rules"
+MINE_LEDE = ("Write a rule that picks the formation from one fact of the opponent’s record "
+             "before the match. This page ships no rule of its own.")
+MINE_IS = "is"
+MINE_PICK = "pick"
+MINE_GO = "Use my rule"
+MINE_ADD = "Add another rule"
+MINE_ADD_GO = "Add this rule"
+MINE_FULL = "Three rules at most: remove one to add another."
+MINE_FACT = "Opponent fact"
+MINE_OP = "Comparison"
+MINE_VALUE = "Number"
+MINE_SHAPE = "Formation your rule picks"
+MINE_OPS_OTHER = "Every other fact"
+MINE_YOURS = "Your rules, in the order they are tried"
+MINE_CHECKS: dict[str, str] = {
+    "applies": "Applies to this fixture",
+    "not": "Doesn’t apply to this fixture",
+    "unread": "Can’t be read for this fixture",
+    "blocked": "Applies, but its formation can’t be taken here",
+    "untried": "Not tried: an earlier rule applies",
+}
+"""Each rule's state for the fixture shown, beside it (the formation line says why)."""
+MINE_SAID_REMOVED = "Rule removed."
+MINE_RUNS = "Your rules against Real Madrid’s next fixtures"
+MINE_RUN_NO = "No rule applies"
+MINE_RUN_HERE = "Shown above"
+MINE_TAG = "Your rule"
+MINE_ORDER = "In the order they are played. Choose one to pick against it."
+HEURISTIC = "Heuristic"
 SOURCE_NAMES: dict[str, str] = {
     "wikipedia": "Wikipedia", "football_data_org": "football-data.org", "wikidata": "Wikidata",
 }
@@ -181,7 +218,10 @@ LINES: tuple[str, ...] = (
     EDITED, BACK_TO_PICK, EDITED_NOT_LISTED, CONFLICT_HEAD, NO_FIXTURE_TITLE,
     UNAVAILABLE_TITLE, RETRY, PAST_MATCHES, PAST_MATCHES_NOTE, PAST_MATCHES_META, REPLAY_GO,
     MATCH, REPLAYING, APPEARED, NOT_APPEARED, UNSETTLED, NAMED, NOT_NAMED, NAMED_UNKNOWN,
-    *(text for _, text in LEGEND_REPLAY), E14_HEAD,
+    *(text for _, text in LEGEND_REPLAY), E14_HEAD, MINE_HEAD, MINE_LEDE, MINE_IS, MINE_PICK,
+    MINE_GO, MINE_ADD, MINE_ADD_GO, MINE_FULL, MINE_FACT, MINE_OP, MINE_VALUE, MINE_SHAPE,
+    MINE_OPS_OTHER, MINE_YOURS, *MINE_CHECKS.values(), MINE_SAID_REMOVED, MINE_RUNS,
+    MINE_RUN_NO, MINE_RUN_HERE, MINE_HEADS, MINE_TAG, MINE_ORDER, HEURISTIC,
 )
 """Every fixed line of the page, for the copy guard's test."""
 
@@ -279,3 +319,42 @@ def mini_words(formation: str, first: int | None, slots: int) -> str:
 
 def count_line(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
+
+
+def mine_if(club: str) -> str:
+    """The rule form's first words: "If Norte’s"."""
+    return f"If {club}’s"
+
+
+def mine_now(text: str) -> str:
+    """The chosen fact for this opponent, under the form: "Now: Norte have conceded 5 goals in
+    3 matches in La Liga." (the reply's reading, as the server wrote it)."""
+    return f"Now: {text.rstrip('.')}."
+
+
+def mine_move(n: int) -> str:
+    """Move up's name for the n-th rule (n ≥ 2)."""
+    return f"Move rule {n} up"
+
+
+def mine_said_moved(n: int) -> str:
+    """The live line after a rule moved up to place ``n`` (1-based)."""
+    return f"Rule moved up: it is now tried {say.nth(n)}."
+
+
+def mine_remove(n: int, several: bool) -> str:
+    return f"Remove rule {n}" if several else "Remove your rule"
+
+
+def mine_remove_all(count: int) -> str:
+    return "Remove your rules" if count > 1 else "Remove your rule"
+
+
+def mine_said_removed(rule: str) -> str:
+    """The line read out when the reader's rules are removed."""
+    return f"Your rules removed. The formation rule is {rule[0].lower()}{rule[1:]} again."
+
+
+def mine_clause_tag(n: int) -> str:
+    """Which of several rules applied to a fixture: "Rule 2"."""
+    return f"Rule {n}"

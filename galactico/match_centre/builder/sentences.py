@@ -272,17 +272,20 @@ def _criteria_words(preset: str, adjusted: bool) -> str:
 
 def answer(*, opponent: str, venue: str, day: date | None, today: date, competition: str,
            preset: str, adjusted: bool, formation: str, chosen: bool, first: int,
-           slots: int = 11, conflict: str | None = None) -> str:
+           slots: int = 11, conflict: str | None = None, ruled: bool = False) -> str:
     """REC 5.4's answer: "Against Norte at home on Sat 28 Nov, the Season use criteria pick
     this 4-3-3. 10 of the 11 positions get the first player on their list." ``day`` is
     ``None`` for another club (a hypothetical fixture); ``chosen`` where the reader chose the
-    formation; ``conflict`` is the conflict's own sentence where no XI is possible."""
+    formation; ``ruled`` where a rule of the reader's own named it (PLAN L5: "pick this XI in
+    the 4-3-3 your rule names"); ``conflict`` is the conflict's own sentence where no XI is
+    possible."""
     when = (f" on {day_label(day, today)}" if day is not None
             else f" in {competition_words(competition)}")
     lead = f"Against {opponent} {venue_words(venue)}{when}, {_criteria_words(preset, adjusted)}"
     if conflict is not None:
         return f"{lead} can’t pick a {formation}. {conflict}"
-    shape = f"this XI in your {formation}" if chosen else f"this {formation}"
+    shape = (f"this XI in your {formation}" if chosen else
+             f"this XI in the {formation} your rule names" if ruled else f"this {formation}")
     if first == slots:
         tail = f"All {slots} positions get the first player on their list."
     else:

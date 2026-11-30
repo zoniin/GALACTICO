@@ -69,8 +69,9 @@ the pitch, and for each one why he is picked. It works in three steps:
 1. **The opponent.** Real Madrid's next five fixtures, another club at home or away (on
    today's facts), or Past matches, which replays a played match from the facts recorded
    before it and ticks the picks who appeared in it.
-2. **The criteria.** Six presets (Season use, Recent appearances, Goals, Rotation, This
-   competition, Against this part of the table), or "Adjust criteria": for each position
+2. **The criteria.** Five presets (Season use, Recent appearances, Goals, This competition,
+   Against this part of the table; Rotation is withdrawn by E-14, below, and "Caps and league
+   games" is not offered, each with its line), or "Adjust criteria": for each position
    family, up to four named facts from a published catalogue (listed position, appearances in
    all competitions or this one, appearances in the last N matches, matchday squads, goals,
    days since his last appearance, goals against this club since 2023/24, age, and more), each
@@ -86,12 +87,24 @@ the pitch, and for each one why he is picked. It works in three steps:
 
 The four formations are compared under the same criteria, each as a mini board with how many
 positions get their first player. No free source records the formation either club has used,
-so nothing maps an opponent to a shape: the opponent changes the picks through the fixture's
-own facts (this competition, home or away, the opponent's part of the table, earlier meetings).
+so the page maps no opponent to a shape (only a rule of your own does, below): the opponent
+changes the picks through the fixture's own facts (this competition, home or away, the
+opponent's part of the table, earlier meetings).
 There is no rating, no score and no "best": the page picks by the criteria you can see, and
 nothing combines them into one number per player (ADR-0038, R1a). Every change is a link, so a
 copied link reopens the same criteria and the page works with script off; "Open on the lineup
 board" takes the eleven to the Lineup board.
+
+**Your own formation rule.** Under "Formations compared" you may write up to three rules from
+one fact of the opponent's record to a formation, as a sentence: "If Norte's goals conceded is
+at least 4, pick 4-2-3-1". The facts are the opponent's place and points in the table, goals
+scored and conceded (overall, or home or away as in this match) and wins and defeats in its
+last five, all from results before the match's day. The server tries the rules in the order
+you wrote them and says, with the opponent's own figure, which applied, which didn't and which
+can't be read; where none applies, the most first choices decide. It also shows what your rules
+pick against each of Real Madrid's next fixtures, one link each. The rules live in the link,
+are labelled heuristic, and are yours alone: the page ships no rule, because no free source
+records how any formation has done against anyone.
 
 E-14, a check registered before any figure was worked out (ADR-0039), compared each preset's
 picks with who appeared in Real Madrid's matches and, in a replay of the 2017/18 archive, with
@@ -101,6 +114,8 @@ measure of the picks or a prediction.
 ![The lineup builder: the opponent, the criteria, and the XI they pick with why each player is picked](docs/screenshots/23-lineup-builder.png)
 
 ![The lineup builder on a phone: the reasons for one pick in a bottom sheet](docs/screenshots/24-lineup-builder-mobile.png)
+
+![Your own formation rules: three rules tried in order against Norte, the one that applies, and what they pick against Real Madrid's next fixtures](docs/screenshots/25-lineup-builder-rules.png)
 
 ### The Lineup board
 

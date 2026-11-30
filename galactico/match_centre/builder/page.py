@@ -32,6 +32,11 @@ a player or picking anything.
   where else he is listed, and Lock here, Mark unavailable, Swap;
 - the formations compared, each shape's XI as a mini board with its first choices, players
   listed first and each active criterion's sum over its eleven (REC 4.2), one choice away;
+  and the reader's own formation rules (PLAN L5-B, REC 4.5): a form that reads as the rule
+  ("If Norte's goals conceded is at least …, pick …"), each fact's value for this opponent as
+  the reply states it, and, with rules of his in force, the server's verdict, the rules in the
+  order tried (Move up, Remove), the rules against Real Madrid's next fixtures and the
+  Heuristic label (ADR-0001); none is written for him;
 - the bench (by position, then shirt number: ``studio.ORDER``, never re-ordered by the pick)
   and availability (the reader's unavailable players, and the matchday-squad fact with its one
   button, never applied by default);
@@ -85,6 +90,7 @@ from . import assign as a
 from . import criteria as c
 from . import page_copy as copy
 from . import routes as api
+from . import rules as own
 from . import sentences as say
 from .opponent import read_card
 
@@ -770,8 +776,11 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
         plates = "".join(_plate(x, selected=x["slot"] == selected, kit=kit,
                                 replay=replay is not None) for x in reply["xi"])
         rule = ("Your formation" if query.chosen else formation["rule_label"])
-        status = (f'<span class="ln-status bd-status" data-state="proposed">{e(rule)}'
-                  "</span>")
+        # The reader's own rule chose it (L5): the status is labelled as his, dashed.
+        evidence = (' data-evidence="HEURISTIC"'
+                    if formation.get("evidence") == "HEURISTIC" and not query.chosen else "")
+        status = (f'<span class="ln-status bd-status" data-state="proposed"{evidence}>'
+                  f"{e(rule)}</span>")
     else:
         empty = set(conflict["slots"]) if conflict else set()
         plates = "".join(_empty_plate(s, s["role"] in empty)
@@ -979,9 +988,16 @@ def _whys(reply: Mapping[str, Any], query: api.Query, selected: str | None,
 def _mini(item: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -> str:
     formation = item["formation"]
     coords = {s["role"]: s for s in menus["formations"].get(formation, [])}
+    tag = ""
+    if item.get("rule_names"):
+        # The shape the reader's rule names: solid where it is the pick, dashed where it
+        # couldn't be taken (the formation line says why).
+        tag = (f'<span class="bd-mini-tag"{"" if item["picked"] else " data-mine"}>'
+               f"{copy.MINE_TAG}</span>")
+    elif item["picked"]:
+        tag = f'<span class="bd-mini-tag">{copy.PICKED_TAG}</span>'
     head = (f'<span class="bd-mini-head"><span class="bd-mini-shape">{e(formation)}</span>'
-            + (f'<span class="bd-mini-tag">{copy.PICKED_TAG}</span>' if item["picked"] else "")
-            + "</span>")
+            f"{tag}</span>")
     if not item["xi"]:
         body = (f'{head}<span class="bd-mini-pitch bd-mini-none">{_MINI_MARKINGS}</span>'
                 f'<span class="bd-mini-text">{e(item["sentence"])}</span>')
@@ -1020,8 +1036,12 @@ def _rule_form(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, A
     options = []
     if query.chosen:
         options.append(f'<option value="keep" selected disabled>{e(say.RULES["keep"])}</option>')
+    if query.rule.startswith(own.PREFIX) and not query.chosen:
+        # The reader's rules in force: shown as chosen; any other entry leaves them.
+        options.append(f'<option value="{e(query.rule)}" selected>'
+                       f'{e(reply["formation"]["rule_label"])}</option>')
     for rule in menus["rules"]:
-        if rule["id"] in ("keep",):
+        if rule["id"] in ("keep", "mine"):
             continue
         if rule["id"] == "most":
             available = {item["id"]: item for item in menus["criteria"]}
@@ -1046,15 +1066,337 @@ def _rule_form(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, A
     return _form(select, pairs, (), cls="bd-rule-form")
 
 
-def _formations(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -> str:
+# ------------------------------------------------------------------ the reader's own rule (L5-B)
+#
+# REC 4.5 (PLAN L5): the one route by which a fact of the opponent's record may choose the
+# formation, and only through rules the reader writes. ``rules`` (L5-A) reads the facts and tries
+# the rules; ``routes.parse_query`` reads the form's four fields (``rules.FIELDS``) into the link's
+# ``rule=mine:<fact>.<op>.<value>.<shape>`` (one more clause, at the end) and the page answers
+# with a 308 to the canonical link. This page draws: the form, as the rule's own sentence ("If
+# Norte's goals conceded is at least …, pick …"), with each fact's value for this opponent as the
+# server wrote it; the rules in force, in the order tried, each with whether it applied; Move up
+# and Remove for each; the rules against each of Real Madrid's next fixtures (one link each); and
+# the Heuristic label. No rule is written for the reader: the number starts empty, the fact and
+# the comparison start on the menu's first, and the shape on the one the board shows.
+
+_IF = _icon('<path d="M5 4v5.5a3 3 0 0 0 3 3h7M12 9.5l3 3-3 3" fill="none" '
+            'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+            'stroke-linejoin="round"/><circle cx="5" cy="4" r="1.6" fill="currentColor"/>')
+_APPLIES = _icon('<path d="M4.5 10.5 8.2 14l7.3-8" fill="none" stroke="currentColor" '
+                 'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>')
+_NOT_APPLIES = _icon('<path d="M5.5 10h9" fill="none" stroke="currentColor" stroke-width="2.4" '
+                     'stroke-linecap="round"/>')
+_UNREAD = _icon('<path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.4" '
+                'stroke-linecap="round"/><circle cx="10" cy="14.6" r="1.5" fill="currentColor"/>')
+_CHECK_STATES = {True: "applies", False: "not", None: "unread"}
+
+
+def _rungs(rung: int) -> str:
+    """The evidence ladder's seven ticks, the class's rung solid (``api.about``'s drawing)."""
+    on = ' class="on"'
+    ticks = "".join(f'<rect x="{i * 4}" y="0" width="2" height="8"{on if i + 1 == rung else ""}/>'
+                    for i in range(7))
+    return f'<svg class="ui-rungs" viewBox="0 0 26 8" aria-hidden="true">{ticks}</svg>'
+
+
+def _heuristic_badge(cls: str = "") -> str:
+    """ADR-0001's badge for a heuristic (step 6 of 7), dashed as the component sheet draws it."""
+    extra = f" {cls}" if cls else ""
+    return (f'<span class="ui-badge{extra}" data-evidence="HEURISTIC">{_rungs(6)}'
+            f"{copy.HEURISTIC}</span>")
+
+
+def _query_with(query: api.Query, today: date, **changes: str | None) -> api.Query | None:
+    """The query with link parameters changed (``None`` drops one), read back through the
+    API's own parser, so the page never builds a query the link could not hold."""
+    params = dict(api.canonical_pairs(query))
+    for key, value in changes.items():
+        if value is None:
+            params.pop(key, None)
+        else:
+            params[key] = value
+    try:
+        return api.parse_query(params, today=today)
+    except api.Refused:
+        return None
+
+
+def _mine_data(reply: Mapping[str, Any], query: api.Query,
+              menus: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the rule's card draws, all from the pick's reply and the menus (M-02): the menus
+    (``/options``' ``mine``), the opponent's facts before the fixture's day (the reply's
+    ``formation.readings``), and the reader's rules in force (``formation.mine``: each clause
+    tried, and the rules against Real Madrid's next fixtures, ``ahead``). ``None`` where the
+    server offers no rule of the reader's (a view without a fixture)."""
+    menu = menus.get("mine")
+    formation = reply.get("formation") or {}
+    if not menu or "readings" not in formation:
+        return None
+    readings = {r["fact"]: r for r in formation.get("readings") or []}
+    mine = formation.get("mine") if not query.chosen else None
+    return {"menu": menu, "readings": readings, "mine": mine,
+            "club": reply["fixture"]["opponent"]["short"],
+            "fixtures": {item["key"]: (n, item) for n, item in enumerate(menus["fixtures"])},
+            "formations": menus.get("formations") or {}}
+
+
+def _rule_text(clauses: Sequence[Mapping[str, Any]]) -> str:
+    """The link's ``rule`` for these clauses, in this order (``rules``' grammar)."""
+    return own.PREFIX + ",".join(f'{k["fact"]}.{k["op"]}.{k["value"]}.{k["shape"]}'
+                                 for k in clauses)
+
+
+def _now(reading: Mapping[str, Any] | None) -> str:
+    """A fact for this opponent, as the reply states it, or why it can't be read."""
+    if not reading:
+        return ""
+    if reading.get("text"):
+        return copy.mine_now(reading["text"])
+    return reading.get("why") or ""
+
+
+def _mine_form(query: api.Query, data: Mapping[str, Any], picked: str) -> str:
+    """The form: one rule as its sentence. Its fields are ``rules.FIELDS``; with rules already
+    written, the link's ``rule`` goes with them, so the server adds this one at the end."""
+    menu = data["menu"]
+    readings = data["readings"]
+    club = data["club"]
+    facts = menu.get("facts") or []
+    first = facts[0] if facts else {}
+    options = []
+    for fact in facts:
+        attrs = [f'value="{e(fact["id"])}"', f'data-bd-min="{fact["least"]}"',
+                 f'data-bd-max="{fact["most"]}"', f'title="{e(fact["definition"])}"']
+        now = _now(readings.get(fact["id"]))
+        if now:
+            attrs.append(f'data-bd-now="{e(now)}"')
+        if fact is first:
+            attrs.append("selected")
+        options.append(f'<option {" ".join(attrs)}>{e(fact.get("phrase") or fact["label"])}'
+                       "</option>")
+    # The comparisons, grouped by the facts that share their words ("is in the first" for the
+    # place; "is at least" for a count), so they read right with script off; with script on,
+    # only the chosen fact's group shows.
+    groups: dict[tuple, list[str]] = {}
+    for fact in facts:
+        ops = tuple((o["id"], o["label"]) for o in fact.get("ops") or menu.get("ops") or [])
+        groups.setdefault(ops, []).append(fact["id"])
+    op_html = []
+    for ops, ids in groups.items():
+        names = [f["label"] for f in facts if f["id"] in ids]
+        label = names[0] if len(names) == 1 else copy.MINE_OPS_OTHER
+        lead = first.get("id") in ids
+        items = "".join(f'<option value="{e(o)}"{" selected" if lead and n == 0 else ""}>'
+                        f"{e(words)}</option>" for n, (o, words) in enumerate(ops))
+        op_html.append(f'<optgroup label="{e(label)}" data-bd-facts="{e(" ".join(ids))}">'
+                       f"{items}</optgroup>")
+    shapes = "".join(f'<option value="{e(s)}"{" selected" if s == picked else ""}>{e(s)}'
+                     "</option>" for s in menu.get("shapes") or api.MENU)
+    keep = [p for p in api.canonical_pairs(query) if p[0] not in ("formation", "rule")]
+    if data["mine"] is not None:
+        keep.append(("rule", data["mine"]["rule"]))
+    pairs = _with_match(keep)
+    names = {**own.FIELDS, **(menu.get("fields") or {})}
+    number = (f'<input class="ui-input" type="number" name="{names["value"]}" inputmode="numeric" '
+              f'step="1" min="{first.get("least", 0)}" max="{first.get("most", 99)}" required '
+              f'placeholder="{copy.MINE_VALUE}" data-bd-key="mine-value">')
+    adding = data["mine"] is not None
+    text = _now(readings.get(first.get("id")))
+    now = (f'<span class="bd-mine-now" data-bd-mine-now aria-live="polite"'
+           f'{"" if text else " hidden"}>{e(text)}</span>')
+    form = (f'<form class="bd-mine-form" method="get" action="{PATH}" data-bd-form '
+            f'data-bd-key="mine" data-bd-announce=".bd-mine-verdict" '
+            f'aria-label="{copy.MINE_ADD if adding else copy.MINE_HEAD}">{_hidden(pairs)}'
+            f'<span class="bd-mine-word">{e(copy.mine_if(club))}</span>'
+            f'<label class="bd-mine-field bd-mine-fact"><span class="sr-only">{copy.MINE_FACT}'
+            f'</span><select name="{names["fact"]}" class="ui-select" data-bd-key="mine-fact">'
+            f'{"".join(options)}</select></label>{now}'
+            f'<span class="bd-mine-word">{copy.MINE_IS}</span>'
+            f'<label class="bd-mine-field bd-mine-op"><span class="sr-only">{copy.MINE_OP}'
+            f'</span><select name="{names["op"]}" class="ui-select">{"".join(op_html)}</select>'
+            "</label>"
+            f'<label class="bd-mine-field bd-mine-value"><span class="sr-only">{copy.MINE_VALUE}'
+            f"</span>{number}</label>"
+            f'<span class="bd-mine-word">{copy.MINE_PICK}</span>'
+            f'<label class="bd-mine-field bd-mine-shape"><span class="sr-only">{copy.MINE_SHAPE}'
+            f'</span><select name="{names["shape"]}" class="ui-select">{shapes}</select></label>'
+            f'<button class="ui-btn ui-btn-primary bd-mine-go" type="submit">'
+            f"{copy.MINE_ADD_GO if adding else copy.MINE_GO}</button></form>")
+    return form
+
+
+def _clause_words(clause: Mapping[str, Any]) -> str:
+    """A rule in the server's words, its shape set apart as a chip ("Where the opponent has
+    conceded at least 4 goals in the competition" → 4-2-3-1); the words read whole."""
+    words, shape = clause["words"], clause["shape"]
+    tail = f": {shape}"
+    if not words.endswith(tail):
+        return _nobreak(words)
+    return (f'<span class="bd-mine-cond">{e(words[:-len(tail)])}</span>'
+            f'<span class="sr-only">: </span><span class="bd-mine-arrow" aria-hidden="true">'
+            f'</span><span class="bd-mine-chip">{e(shape)}</span>')
+
+
+def _mine_clauses(query: api.Query, mine: Mapping[str, Any], today: date) -> str:
+    """The reader's rules, in the order tried: each in words (the reply's ``words``), whether it
+    applied for this fixture, and its Move up and Remove (each a link the server wrote)."""
+    clauses = list(mine["clauses"])
+    several = len(clauses) > 1
+    rows = []
+    for n, clause in enumerate(clauses):
+        state = _CHECK_STATES[clause["applies"]] if clause["tried"] else "untried"
+        if state == "applies" and not mine.get("picked") and n == mine.get("applied"):
+            state = "blocked"
+        icon = {"applies": _APPLIES, "not": _NOT_APPLIES, "unread": _UNREAD,
+                "blocked": _NOT_APPLIES}.get(state, "")
+        tools = []
+        if n > 0:
+            order = list(clauses)
+            order[n - 1], order[n] = order[n], order[n - 1]
+            moved = _query_with(query, today, rule=_rule_text(order))
+            if moved is not None:
+                tools.append(_go(_href(moved), _UP, "bd-tool", key=f"mine-{n}-up",
+                                 label=copy.mine_move(n + 1), said=copy.mine_said_moved(n)))
+        left = clause.get("without")
+        removed = _query_with(query, today,
+                              rule=None if not left or left == "first" else left)
+        if removed is not None:
+            tools.append(_go(_href(removed), _CROSS, "bd-tool", key=f"mine-{n}-remove",
+                             label=copy.mine_remove(n + 1, several),
+                             said=copy.MINE_SAID_REMOVED))
+        rows.append(
+            f'<li class="bd-mine-clause" data-check="{state}">'
+            f'<span class="bd-mine-n" aria-hidden="true">{n + 1}</span>'
+            f'<span class="bd-mine-clause-body"><span class="bd-mine-clause-words">'
+            f'{_clause_words(clause)}</span>'
+            f'<span class="bd-mine-check"><span class="bd-mine-mark" aria-hidden="true">{icon}'
+            f'</span>{e(copy.MINE_CHECKS[state])}</span></span>'
+            f'<span class="bd-mine-tools">{"".join(tools)}</span></li>')
+    return f'<ol class="bd-mine-clauses" aria-label="{copy.MINE_YOURS}">{"".join(rows)}</ol>'
+
+
+def _shape_glyph(coords: Sequence[Mapping[str, Any]]) -> str:
+    """A formation drawn as its eleven places on a small pitch (no player: the shape alone)."""
+    dots = "".join(f'<i style="--x:{s["x"]};--y:{s["y"]}"></i>' for s in coords)
+    return f'<span class="bd-mine-glyph" aria-hidden="true">{dots}</span>'
+
+
+def _mine_runs(query: api.Query, mine: Mapping[str, Any], data: Mapping[str, Any],
+               fixture: Any, today: date) -> str:
+    """The reader's rules against each of Real Madrid's next fixtures (the reply's ``ahead``,
+    each tried on the facts before its own day): a card each, a link to the builder against
+    that fixture with the same rules; the fixture shown is marked, not linked."""
+    ahead = mine.get("ahead") or []
+    if not ahead:
+        return ""
+    several = len(mine["clauses"]) > 1
+    items = []
+    for run in ahead:
+        n, item = data["fixtures"].get(run["fixture"], (None, None))
+        shape = run.get("shape")
+        applies = shape is not None
+        blocked = run.get("blocked") if applies else None
+        state = "blocked" if blocked else "yes" if applies else "no"
+        venue = {"home": copy.HOME, "away": copy.AWAY}.get(run["venue"], "Neutral ground")
+        competition = item["competition"]["name"] if item else ""
+        when = " · ".join(p for p in (_day(run["day"], today), competition) if p)
+        current = (fixture is not None and not fixture.hypothetical
+                   and fixture.key == run["fixture"])
+        tags = []
+        if applies and several and run.get("applied") is not None:
+            tags.append(f'<span class="bd-mine-run-tag">'
+                        f'{copy.mine_clause_tag(run["applied"] + 1)}</span>')
+        if current:
+            # The fixture the page shows: said in words, not by the outline alone.
+            tags.append(f'<span class="bd-mine-run-here">{copy.MINE_RUN_HERE}</span>')
+        tag = f'<span class="bd-mine-run-tags">{"".join(tags)}</span>' if tags else ""
+        glyph = _shape_glyph(data["formations"].get(shape) or []) if applies else ""
+        body = (f'<span class="bd-mine-run-when">{e(when)}</span>'
+                f'<span class="bd-mine-run-club">{e(run["opponent"])} · {venue}</span>'
+                f'<span class="bd-mine-run-shape">{glyph}<span>{e(shape or copy.MINE_RUN_NO)}'
+                f"</span></span>{tag}"
+                + (f'<span class="bd-mine-run-why">{e(blocked or run.get("why"))}</span>'
+                   if blocked or run.get("why") else ""))
+        attrs = f'data-applies="{state}"'
+        if current or n is None:
+            marked = ' aria-current="true"' if current else ""
+            items.append(f'<li><div class="bd-mine-run" {attrs}{marked} role="group" '
+                         f'tabindex="-1" data-bd-key="mine-run-{e(run["fixture"])}" '
+                         f'aria-label="{e(run["sentence"])}">{body}</div></li>')
+            continue
+        target = _fixture(query, None if n == 0 else run["fixture"])
+        items.append("<li>" + _go(_href(target, keep=False), body, "bd-mine-run",
+                                  key=f"mine-run-{run['fixture']}", label=run["sentence"],
+                                  said=run["sentence"], extra=attrs) + "</li>")
+    return (f'<div class="bd-mine-runs"><h4>{copy.MINE_RUNS}</h4>'
+            f'<ol class="bd-mine-run-list">{"".join(items)}</ol>'
+            f'<p class="ui-order">{copy.MINE_ORDER}</p></div>')
+
+
+def _mine(reply: Mapping[str, Any], query: api.Query, data: Mapping[str, Any] | None,
+          fixture: Any, today: date) -> str:
+    """The reader's own rules: the form while none is written; once some are, the server's
+    verdict, the rules in order with whether each applied, the way to add one more or remove
+    them all, and the rules against the next fixtures."""
+    if data is None:
+        return ""
+    menu = data["menu"]
+    picked = reply["formation"]["picked"]
+    form = _mine_form(query, data, picked)
+    mine = data["mine"]
+    title = copy.MINE_HEADS if mine is not None and len(mine["clauses"]) > 1 else copy.MINE_HEAD
+    head = (f'<header class="bd-mine-head"><span class="bd-mine-icon" aria-hidden="true">{_IF}'
+            f'</span><h3 id="bd-mine-head" tabindex="-1" data-bd-key="mine">{title}</h3>'
+            f'{_heuristic_badge("bd-mine-badge")}</header>')
+    line = f'<p class="bd-mine-note">{e((mine or menu).get("line") or "")}</p>'
+    if mine is None:
+        return (f'<section class="bd-mine" data-state="none" aria-labelledby="bd-mine-head" '
+                f'>{head}<p class="bd-mine-lede">{copy.MINE_LEDE}</p>'
+                f'<div class="bd-mine-edit">{form}</div>{line}</section>')
+    clauses = mine["clauses"]
+    state = "applies" if mine.get("picked") else "not"
+    removed = _query_with(query, today, rule=None)
+    remove = (_go(_href(removed), f"{_CROSS}{copy.mine_remove_all(len(clauses))}",
+                  "ui-btn ui-btn-ghost bd-mine-remove", key="mine-remove",
+                  said=copy.mine_said_removed(say.rule_label("first")))
+              if removed is not None else "")
+    if len(clauses) < (menu.get("max") or 3):
+        more = (f'<details class="bd-mine-edit bd-mine-more" data-bd-key="mine-more">'
+                f"<summary>{_PLUS}{copy.MINE_ADD}</summary>{form}</details>")
+    else:
+        more = f'<p class="bd-mine-full">{copy.MINE_FULL}</p>'
+    order = " ".join(e(t) for t in (mine.get("order"), mine.get("fallback_line")) if t)
+    mark = _APPLIES if mine.get("picked") else _NOT_APPLIES
+    return (f'<section class="bd-mine" data-state="{state}" aria-labelledby="bd-mine-head" '
+            f'>{head}'
+            f'<p class="bd-mine-verdict"><span class="bd-mine-mark" aria-hidden="true">{mark}'
+            f'</span><span>{_nobreak(reply["formation"]["sentence"])}</span></p>'
+            f"{_mine_clauses(query, mine, today)}"
+            + (f'<p class="bd-mine-order">{order}</p>' if order else "")
+            + f'<div class="bd-mine-actions">{more}{remove}</div>'
+            f"{_mine_runs(query, mine, data, fixture, today)}{line}</section>")
+
+
+def _formations(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
+                data: Mapping[str, Any] | None = None, today: date | None = None,
+                fixture: Any = None) -> str:
+    """Each shape's XI compared, the formation rule and its sentence, and the reader's own
+    rules (with rules of his in force, their card says what the formation line says, and
+    holds the rules stated, so neither line is repeated above it)."""
     formation = reply["formation"]
     minis = "".join(f"<li>{_mini(item, query, menus)}</li>" for item in formation["comparison"])
+    mine = (_mine(reply, query, data, fixture, today) if data is not None and today is not None
+            else "")
+    if data is not None and data["mine"] is not None:
+        lines = f'<p class="bd-rule-sentence">{copy.FORMATIONS_NOTE}</p>'
+    else:
+        lines = (f'<p class="bd-formation-sentence">{_nobreak(formation["sentence"])}</p>'
+                 f'<p class="bd-rule-sentence">{e(formation["rule_sentence"])} '
+                 f"{copy.FORMATIONS_NOTE}</p>")
     return (f'<section class="bd-formations" aria-labelledby="bd-formations-head">'
             f'<div class="bd-section-head"><h2 id="bd-formations-head">{copy.FORMATIONS}</h2>'
             f"{_rule_form(reply, query, menus)}</div>"
-            f'<p class="bd-formation-sentence">{_nobreak(formation["sentence"])}</p>'
-            f'<p class="bd-rule-sentence">{e(formation["rule_sentence"])} '
-            f"{copy.FORMATIONS_NOTE}</p>"
+            f"{lines}{mine}"
             f'<ol class="bd-minis">{minis}</ol>'
             f'<p class="bd-minis-key"><span><span class="bd-dot-key"></span>{copy.FILLED}</span>'
             f'<span><span class="bd-dot-key" data-hollow></span>{copy.HOLLOW}</span></p>'
@@ -1535,9 +1877,10 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
     membership = api.ties(reads, query, fixture) if "ties" in found else None
     selected = chosen if chosen and any(x["slot"] == chosen for x in reply["xi"]) else (
         reply["xi"][0]["slot"] if reply["xi"] else None)
+    mine = _mine_data(reply, query, menus)
     slots = _slots(request, reply, menus, query, fixture, today, edited=edited, card=card,
                    listed=listed, chosen=chosen, membership=membership, selected=selected,
-                   extras=extras, refusal=refusal)
+                   extras=extras, refusal=refusal, mine=mine)
     used = {*reply["credits"], *(card or {}).get("credits", [])}
     credits = [p for p in CREDIT_ORDER if p in used]
     pairs = api.canonical_pairs(query, extra=extras)
@@ -1587,7 +1930,8 @@ async def _replay_view(request: Request, asked: Sequence[tuple[str, str]], query
                         f'{fixture["competition"]["name"]}'}
         slots = _slots(request, reply, menus, query, None, today, edited=None, card=None,
                        listed=None, chosen=None, membership=None, selected=selected,
-                       extras=[], refusal=None, replay=info)
+                       extras=[], refusal=None, replay=info,
+                       mine=_mine_data(reply, query, menus))
     finally:
         _MATCH.reset(marker)
     credits = [p for p in CREDIT_ORDER if p in set(reply["credits"])]
@@ -1602,7 +1946,8 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
            card: Mapping[str, Any] | None, listed: Mapping[str, Any] | None,
            chosen: str | None, membership: Mapping[str, Any] | None, selected: str | None,
            extras: Sequence[tuple[str, str]], refusal: str | None,
-           replay: Mapping[str, Any] | None = None) -> dict[str, str]:
+           replay: Mapping[str, Any] | None = None,
+           mine: Mapping[str, Any] | None = None) -> dict[str, str]:
     links = season(request).links
     kit = _kit_url()
     back = _href(query) if edited is not None else None
@@ -1615,7 +1960,7 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
              f"{_whys(reply, query, selected, edited, today)}</div>")
     lower = (f'<div class="bd-lower">{_bench(reply, query, kit, replay=replay is not None)}'
              f"{_availability(reply, query)}</div>")
-    primary = stage + _formations(reply, query, menus) + lower
+    primary = stage + _formations(reply, query, menus, mine, today, fixture) + lower
     if replay is not None:
         tabs = _cannot_know(reply)
     else:
