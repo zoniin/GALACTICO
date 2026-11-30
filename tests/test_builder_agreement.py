@@ -806,6 +806,10 @@ class FakeCatalog:
         self.facts = Facts
         self.asked: list[str] = []
 
+    async def teams(self, slug):
+        self.asked.append(f"teams:{slug}")
+        return FakeView([])
+
     async def madrid(self):
         return FakeView(self.facts)
 
@@ -826,7 +830,9 @@ def test_part_a_gathers_through_the_catalogue_and_the_derived_table():
         return {fake.matches[0].key: everyone, fake.matches[1].key: None}
 
     s = asyncio.run(runner.gather_part_a(fake, squads=squads))
-    assert fake.asked == [e.person.key for e in fake.entries]   # every list is held first
+    # FD's La Liga clubs first (Real Madrid's squad held, so the players join), then every
+    # list is held (root step L4: without the first, no player joined and none was read).
+    assert fake.asked == ["teams:la-liga", *[e.person.key for e in fake.entries]]
     assert [g.key for g in s.games] == [m.key for m in fake.matches[:2]]
     assert s.games[0].named == everyone and s.games[1].named is None
     # Before match 1 no result counts, so its opponent is in neither part; before match 2
@@ -834,6 +840,25 @@ def test_part_a_gathers_through_the_catalogue_and_the_derived_table():
     assert s.games[0].band is None and s.games[1].band == "places_1_6"
     assert s.sources["named"] == "football_data_org" and s.sources["bands"] == \
         "football_data_org"
+
+
+def test_part_a_joins_the_grid_to_boxes_the_schedule_re_keyed():
+    """Root step L4: with the schedule held, ``Catalog.madrid`` re-keys each box to the
+    schedule's match (its own key kept in ``legacy_keys``) while the revision grid keeps the
+    box's key; the record joins them, so no game is lost and each keeps who appeared."""
+    fake = FakeCatalog()
+    plain = asyncio.run(runner.gather_part_a(FakeCatalog(), squads=lambda c, f: _none(f)))
+    fake.facts.article.matches = tuple(
+        replace(m, key=f"fd-{m.key}", legacy_keys=(m.key,))
+        for m in fake.facts.article.matches)
+    s = asyncio.run(runner.gather_part_a(fake, squads=lambda c, f: _none(f)))
+    assert [g.key for g in s.games] == [f"fd-{g.key}" for g in plain.games]
+    assert [g.appeared for g in s.games] == [g.appeared for g in plain.games]
+    assert all(g.appeared for g in s.games)
+
+
+async def _none(facts):
+    return {m.key: None for m in facts.article.matches}
 
 
 # ------------------------------------------------------------------ the runner's refusals
@@ -985,6 +1010,47 @@ def test_only_wikipedia_revision_contents_are_kept_on_disk(tmp_path):
     assert not runner.Patient.kept(httpx.Request(
         "GET", "https://api.football-data.org/v4/persons/1?prop=revisions&revids=1"
         "&rvprop=content"))
+
+
+def test_a_deferred_read_waits_and_is_asked_again():
+    """Root step L4: football-data.org's client defers a read past its minute budget rather
+    than waiting; the runner waits and asks again, a few times, then gives up."""
+    from galactico.match_centre.season.budget import Deferred
+
+    waits, asked = [], []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    async def call():
+        asked.append(1)
+        if len(asked) < 3:
+            raise Deferred("minute", retry_after=45.0 if len(asked) == 2 else 0.0)
+        return "read"
+
+    assert asyncio.run(runner.patiently(call, sleep=sleep)) == "read"
+    # The client's own wait is kept where it is the longer one.
+    assert waits == [runner.WAITS[0], max(runner.WAITS[1], 45.0)] and len(asked) == 3
+
+    async def never():
+        raise Deferred("minute")
+
+    with pytest.raises(Deferred):
+        asyncio.run(runner.patiently(never, waits=(1.0,), sleep=sleep))
+
+
+def test_the_runners_reads_go_through_the_environments_proxy(monkeypatch):
+    """E-14 section 8 (root step L4): a bare ``httpx.AsyncHTTPTransport`` ignores
+    ``HTTPS_PROXY``, so the key the proxy injects never reached football-data.org. The
+    runner's network goes through the proxy where one is set, and straight out where none is."""
+    import httpcore
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    assert isinstance(runner.outbound()._pool, httpcore.AsyncHTTPProxy)
+    monkeypatch.delenv("HTTPS_PROXY")
+    monkeypatch.delenv("https_proxy", raising=False)
+    assert isinstance(runner.outbound()._pool, httpcore.AsyncConnectionPool)
+    assert not isinstance(runner.outbound()._pool, httpcore.AsyncHTTPProxy)
 
 
 def test_the_builder_says_e14_has_not_run_in_the_pipelines_words():

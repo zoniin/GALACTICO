@@ -41,6 +41,7 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -252,6 +253,16 @@ class Patient(httpx.AsyncBaseTransport):
         await self.inner.aclose()
 
 
+def outbound() -> httpx.AsyncHTTPTransport:
+    """The network under a ``Patient``: through the environment's HTTPS proxy where one is
+    set (``HTTPS_PROXY``), as an ``httpx.AsyncClient`` would go. A bare transport ignores the
+    environment, so football-data.org's key, which the proxy injects (PLAN 0), never reached
+    it; the run's first try met "refused this client's credential" (E-14 section 8: a runner
+    defect, fixed before the run; it changes no rule and no figure)."""
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or None
+    return httpx.AsyncHTTPTransport(proxy=proxy, trust_env=True)
+
+
 def band_of(table, opponent) -> str | None:
     """A league opponent's band from ``season.derive.table``'s rows before the match: none
     before any result (the builder's rule), else his place by id, then by club name."""
@@ -267,6 +278,18 @@ def band_of(table, opponent) -> str | None:
     return None
 
 
+def by_article_keys(facts) -> tuple[tuple, tuple, tuple]:
+    """The revision grid's appearances, match checks and unattributed units, each keyed as the
+    article's boxes are once the schedule is held (``Catalog.madrid`` re-keys a box to the
+    schedule's match and keeps its own key in ``legacy_keys``; the grid keeps the box's)."""
+    keys = {old: m.key for m in facts.article.matches for old in m.legacy_keys}
+    grid = facts.grid
+    return (tuple(replace(a, match=keys.get(a.match, a.match)) for a in grid.appearances),
+            tuple(replace(c, match=keys.get(c.match, c.match)) for c in grid.checks),
+            tuple(replace(u, matches=tuple(keys.get(k, k) for k in u.matches))
+                  for u in grid.unattributed))
+
+
 async def product_squads(catalog, facts) -> dict[str, frozenset[str] | None]:
     """Each Madrid match's matchday squad as the product shows it: football-data.org's named
     lists as held (``following.read_named``) through P-D7's checks
@@ -274,34 +297,73 @@ async def product_squads(catalog, facts) -> dict[str, frozenset[str] | None]:
     from galactico.match_centre.season.views import following
 
     found: dict[str, frozenset[str] | None] = {}
-    grid = facts.grid
+    appearances = by_article_keys(facts)[0]
     for match in facts.article.matches:
         lists = await following.read_named(catalog, facts, match)
         squad = following.matchday_squad(
-            match, facts, lists, appeared=[a for a in grid.appearances if a.match == match.key],
+            match, facts, lists, appeared=[a for a in appearances if a.match == match.key],
             fd_on=catalog.football is not None)
         found[match.key] = (frozenset(p.ref.key for p in squad.named)
                             if squad is not None and squad.shown else None)
     return found
 
 
+WAITS = (30.0, 60.0, 60.0, 120.0)
+"""How long a read football-data.org's minute budget defers waits before it is asked again."""
+
+
+async def patiently(call, *, waits=WAITS, sleep=asyncio.sleep):
+    """``await call()``, waiting and asking again while football-data.org's minute budget
+    defers it (``budget.Deferred``: the client keeps two of the key's ten requests a minute
+    for its other users and answers the rest with a deferral, not a wait)."""
+    from galactico.match_centre.season.budget import Deferred
+
+    for wait in (*waits, None):
+        try:
+            return await call()
+        except Deferred as deferred:
+            if wait is None:
+                raise
+            await sleep(max(wait, deferred.retry_after))
+
+
 async def gather_part_a(catalog, *, squads=product_squads) -> E.Season:
     """Part A's record through ``catalog`` (the season catalogue, or a stand-in with its
-    methods): ``madrid()``; ``named(key)`` for each joined squad player, so that his list is
-    held; each match's matchday squad by ``squads`` (the product's gate by default); and La
-    Liga's season matches for the bands."""
+    methods): ``teams("la-liga")`` first, so that football-data.org's Real Madrid squad is held
+    and the squad list's players join it (the warm run's read; ``madrid()`` reads it only where
+    held, and without it no player has a named list); La Liga's and the Champions League's
+    seasons, so that the article's boxes are keyed as the schedule keys them (``madrid()``
+    reads the schedules only where held); ``madrid()``; ``named(key)`` for each
+    joined squad player, so that his list is held; each match's matchday squad by ``squads``
+    (the product's gate by default); and La Liga's season matches for the bands."""
+    from galactico.match_centre.feed import FeedError
+    from galactico.match_centre.openfootball import NoSeason
     from galactico.match_centre.season import derive
+    from galactico.match_centre.season.budget import Deferred
+    from galactico.match_centre.season.football_data import Unknown
     from galactico.match_centre.season.goals import madrid_side
 
+    await patiently(lambda: catalog.teams("la-liga"))
+    # The two seasons before ``madrid()``, as the builder reads them (``routes.read``): the
+    # article's boxes are then keyed as the schedule keys them, so each carries its
+    # football-data.org id and its matchday squad can be worked out. A season the source
+    # cannot give is left out, as there.
+    for slug in ("la-liga", "champions-league"):
+        try:
+            await patiently(lambda slug=slug: catalog.season_matches(slug))
+        except Deferred:
+            raise
+        except (Unknown, NoSeason, FeedError):
+            continue
     view = await catalog.madrid()
     facts = view.value
     if facts.grid is None:
         raise RuntimeError("the revision history was not read")
     for person in facts.people:
         if person.fd_id is not None:
-            await catalog.named(person.ref.key)
+            await patiently(lambda key=person.ref.key: catalog.named(key))
     named = await squads(catalog, facts)
-    league = await catalog.season_matches("la-liga")
+    league = await patiently(lambda: catalog.season_matches("la-liga"))
     bands: dict[str, str | None] = {}
     for match in facts.article.matches:
         side = madrid_side(match)
@@ -316,9 +378,10 @@ async def gather_part_a(catalog, *, squads=product_squads) -> E.Season:
                "bands": "football_data_org" if "football_data_org" in league.credits
                else (league.credits[0] if league.credits else "openfootball")}
     grid = facts.grid
+    appearances, checks, unattributed = by_article_keys(facts)
     return E.season_from_catalog(
         squad=facts.squad, people=facts.people, matches=facts.article.matches,
-        appearances=grid.appearances, checks=grid.checks, unattributed=grid.unattributed,
+        appearances=appearances, checks=checks, unattributed=unattributed,
         first=grid.first, goals=facts.article.goals, named=named, bands=bands,
         label=facts.article.season, sources=sources)
 
@@ -336,10 +399,9 @@ async def read_part_a(local: Path) -> E.Season:  # pragma: no cover - the root's
     cache = local / "wikipedia-revisions"
 
     def wiki() -> Patient:
-        return Patient(httpx.AsyncHTTPTransport(), cache=cache)
+        return Patient(outbound(), cache=cache)
 
-    football = FootballData("proxy-injected", transport=Patient(
-        httpx.AsyncHTTPTransport(), spacing=8.0))
+    football = FootballData("proxy-injected", transport=Patient(outbound(), spacing=8.0))
     studio = Studio()
     catalog = Catalog(football=football, openfootball=OpenFootball(
         names=lambda day: studio.squad_names(day)), studio=studio,
