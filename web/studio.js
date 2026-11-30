@@ -117,6 +117,7 @@ function query() {
 function syncUrl() {
   const clean = isProposed() && state.formation === data.default;
   history.replaceState(null, '', location.pathname + (clean ? '' : '?' + query()) + location.hash);
+  syncBuilder();
 }
 function setAnswer(text) {
   $('answer').removeAttribute('aria-busy');
@@ -511,6 +512,7 @@ function renderNext(card) {
     links,
     credit,
   );
+  builderLink(game, links);
 }
 async function loadNext() {
   const body = $('next-body');
@@ -522,6 +524,41 @@ async function loadNext() {
     box.append(el('p', err.message), button('Retry', loadNext, 'ui-btn'));
     body.replaceChildren(box);
   }
+}
+
+// ------------------------------------------------------------------ the way into the builder
+
+// "Build against an opponent" (the header) and the next match's "Pick an XI for <opponent>"
+// open the lineup builder (PLAN L3-B). Each carries the board's formation once the reader has
+// changed the board, as the address bar does; the untouched proposal leaves the builder to
+// compare the formations itself. The card's link names the next match as the builder lists it:
+// the builder's fixture on the card's day (Real Madrid play once a day), with the builder's own
+// name for the opponent. The browser picks and orders nothing here; it writes two addresses.
+const BUILDER = '/lineup/builder';
+let builderMenus = null,
+  builderFixture = null;
+function builderHref(fixture) {
+  const params = new URLSearchParams();
+  if (fixture) params.set('fixture', fixture.key);
+  if (data && !(isProposed() && state.formation === data.default)) params.set('formation', state.formation);
+  const asked = params.toString();
+  return BUILDER + (asked ? '?' + asked : '');
+}
+function syncBuilder() {
+  $('build').href = builderHref(null);
+  const card = $('build-next');
+  if (card && builderFixture) card.href = builderHref(builderFixture);
+}
+async function builderLink(game, links) {
+  builderMenus ??= get('/api/season/lineup/builder/options').catch(() => null);
+  const menus = await builderMenus;
+  const fixture = (menus?.fixtures || []).find((f) => f.day === game.day && !f.hypothetical);
+  if (!fixture || !links.isConnected) return;
+  builderFixture = fixture;
+  const go = link('Pick an XI for ' + fixture.opponent.short, builderHref(fixture), 'ui-btn ln-build-next');
+  go.id = 'build-next';
+  go.prepend($('build').querySelector('svg').cloneNode(true));
+  links.prepend(go);
 }
 
 // ------------------------------------------------------------------ start

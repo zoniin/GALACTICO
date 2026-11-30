@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.routing import Match as RouteMatch
 
+from ..builder import page as builder_page
 from ..builder import routes as builder
 from . import canon, http, warm
 from .catalog import Catalog
@@ -114,6 +115,7 @@ def season_router(catalog: Catalog, *, private: bool = False) -> APIRouter:
         router.include_router(module.router, dependencies=bound)
     # The lineup builder's API (PLAN L2-A): JSON only, under /api/season/lineup/builder/.
     router.include_router(builder.router(), dependencies=bound)
+    router.include_router(builder_page.router, dependencies=bound)  # its page (PLAN L3-A)
     # The redirects, after the views: a slashed address is redirected only where a view
     # answers the address without the slash.
     views = APIRouter()

@@ -14,6 +14,17 @@ sentence (``sentences``). The browser computes no pick and no order (R10).
   availability, a conflict where no XI is possible, and the link.
 - ``/check``: an edited lineup (``xi=`` eleven shirt numbers in slot order) against the pick.
 - ``/opponent``: the opponent card (``opponent.card``).
+- ``/list`` (PLAN L3-B, REC 9.3): one position of the picked formation (``slot=RCM``) and its
+  whole list, level by level, each player with the fact that decided his level (the first
+  criterion on which his level and the next differ) and each level after the first with the
+  sentence of what puts it behind the one before; the players marked unavailable, apart.
+- ``/ties`` (REC 3.4, 9.3): who is in every XI that ties with the pick, and who in some of
+  them only (``assign.Pick.membership``, worked out on demand), with the tied XIs shown.
+- ``/facts`` (REC 9.3): the fact table, every catalogue criterion for every squad player as of
+  the fixture's day, in the squad list's order (no other), each with its source and date.
+- ``/replay`` (REC 8.10, B12): the pick from the facts before a played match, each pick marked
+  appeared or not. Registered only where ``REPLAY`` is true, which root step L4 sets once E-14
+  has run; until then the address is not served (404), and ``/options`` lists no past match.
 
 **The link (PLAN 6.1, REC 8.9).** ``fixture`` (a listed fixture: its football-data.org id, else
 its key) or ``opponent`` + ``venue`` + ``competition`` (another club, on today's facts);
@@ -61,6 +72,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from ... import site_nav
 from ..feed import FeedError
+from ..freshness import day_label
 from ..openfootball import NoSeason, season_start
 from ..season import canon, crosswalk, derive, http
 from ..season.budget import Deferred, RequestBudget
@@ -82,7 +94,8 @@ from .facts import AsOf, Fact, Fixture, Inputs, Player, fixture_of, madrid_side
 __all__ = [
     "router", "PREFIX", "CAP", "MENU", "RULES", "MOST", "MAX_LOCKS", "Query", "Refused",
     "parse_query", "canonical_pairs", "query_text", "Reads", "read", "compose", "options",
-    "check", "LINES",
+    "check", "LINES", "slot_list", "ties", "tie_sets", "fact_table", "replay", "REPLAY",
+    "past_matches", "MORE_LINES", "MORE_REFUSALS",
 ]
 
 PREFIX = "/api/season/lineup/builder"
@@ -1113,23 +1126,26 @@ def _board_link(pick: Pick, shape: Shape) -> str | None:
 
 
 def _freshness(pick: Pick) -> dict:
-    asof = pick.asof
+    return _freshness_of(pick.asof, pick.reads, pick.fixture)
+
+
+def _freshness_of(asof: AsOf, reads: Reads, fixture: Fixture) -> dict:
     through = asof.through
     label = None
     if through is not None:
         label = f"{through.home.short} v {through.away.short}"
-    stamp = asof.stamp if asof.stamp is not None and asof.stamp < pick.fixture.day else None
+    stamp = asof.stamp if asof.stamp is not None and asof.stamp < fixture.day else None
     if asof.stamp is not None and stamp is None and through is not None:
         stamp = derive.day_of(through)
-    checked = [v.freshness.checked for v in pick.reads.views if v.freshness.checked]
+    checked = [v.freshness.checked for v in reads.views if v.freshness.checked]
     return {"through": _iso(derive.day_of(through)) if through else None,
             "checked": min(checked) if checked else None,
-            "partial": pick.reads.partial,
-            "lines": _lines(pick.reads),
+            "partial": reads.partial,
+            "lines": _lines(reads),
             "sentence": say.freshness_sentence(
                 through=label, through_day=derive.day_of(through) if through else None,
-                today=pick.reads.today, stamp=stamp,
-                fd=bool(pick.reads.named) or any(pick.reads.scorers.values()))}
+                today=reads.today, stamp=stamp,
+                fd=bool(reads.named) or any(reads.scorers.values()))}
 
 
 def _iso(day: date | None) -> str | None:
@@ -1145,7 +1161,11 @@ def _lines(reads: Reads) -> list[str]:
 
 def compose(reads: Reads, query: Query, fixture: Fixture) -> dict:
     """The pick's reply (REC 9.2)."""
-    pick = Pick(reads, query, fixture)
+    return _compose(Pick(reads, query, fixture))
+
+
+def _compose(pick: Pick) -> dict:
+    reads, query, fixture = pick.reads, pick.query, pick.fixture
     shape = pick.shape
     today = reads.today
     opponent = fixture.opponent.short
@@ -1258,9 +1278,13 @@ def options(reads: Reads) -> dict:
     rules.insert(2, {"id": "most", "label": "Most of one criterion among the eleven",
                      "sentence": say.rule_sentence("most.apps", "the criterion you choose"),
                      "criteria": list(MOST)})
+    # B12: no past match until root step L4 turns the replay on (``REPLAY``), newest first.
+    past = [{"key": _token(m), "day": _iso(_day(m)), "competition": BY_SLUG[m.competition].name,
+             "label": f"{_match_label(m)} · {day_label(_day(m), today)}"}
+            for m in past_matches(reads)]
     return {
         "season_label": studio_season(today), "as_of": today.isoformat(),
-        "fixtures": fixtures, "past": [],
+        "fixtures": fixtures, "past": past,
         "clubs": [{"key": t.key, "name": t.name, "short": t.short, "plate": t.plate,
                    "competition": slug} for t, slug in clubs(reads)],
         "formations": formations, "formation_menu": list(MENU), "rules": rules,
@@ -1315,6 +1339,466 @@ def check(reads: Reads, query: Query, fixture: Fixture, xi_text: str) -> dict:
     return {"formation": shape.formation, "sentence": sentence, "kept": kept, "slots": rows,
             "credits": list(reads.credits),
             "attribution": site_nav.FD_ATTRIBUTION if FD in reads.credits else None}
+
+
+# ------------------------------------------------------------------ the further replies' words
+#
+# The sentences of /list, /ties, /facts and /replay (PLAN L3-B; R10: the server writes them).
+# Each takes the reply's own values, so a test finds every number of a sentence among them
+# (R8), and ``tests/test_builder_routes_more.py`` runs every shape through the copy guard (R3).
+
+LIST_ORDER = ("Levels from the first, as your criteria order this position’s list; within a "
+              "level, the lower shirt number first, which is a tie rule, not a criterion.")
+TIES_ORDER = "Each list is in shirt-number order."
+FACTS_ORDER = "By position, then shirt number: the squad list’s order, and no other."
+FACTS_WINDOW = ("A criterion over the last N matches is shown for the last 6; the lists can "
+                "ask for 3 or 10.")
+LISTED_NOTE = ("Listed positions are his Wikipedia article’s, in its order; where a list puts "
+               "him depends on the position (the Listed position criterion).")
+NO_TIES = ("No XI is picked with what you declared, so there are no tied XIs to compare: "
+           "undo a declaration to pick one again.")
+REPLAY_DENIAL = "Agreement with who played is not a measure of the picks."
+REPLAY_COPIED = "Link copied. It opens these criteria before this match."
+
+MORE_REFUSALS: dict[str, str] = {
+    "slot_missing": "A position’s list needs a position, such as RCM.",
+    "match_missing": "A replay needs a played Real Madrid match.",
+    "match": "This link names no played Real Madrid match this page lists.",
+    "match_both": "A replay names a played match, not a fixture or another club.",
+}
+"""The 422 sentences of the further routes (none echoes the link's text)."""
+
+MORE_LINES: tuple[str, ...] = (LIST_ORDER, TIES_ORDER, FACTS_ORDER, FACTS_WINDOW, LISTED_NOTE,
+                               NO_TIES, REPLAY_DENIAL, REPLAY_COPIED,
+                               *MORE_REFUSALS.values())
+"""Every fixed sentence of the further routes, for the copy guard's test."""
+
+_CLASS_BEHIND: dict[str, tuple[str, str]] = {
+    "A": ("his Wikipedia article lists this position first",
+          "their Wikipedia articles list this position first"),
+    "B": ("his Wikipedia article lists this position, not first",
+          "their Wikipedia articles list this position, not first"),
+    "C": ("he is from the same line in the squad list",
+          "they are from the same line in the squad list"),
+    "D": ("he is from another line", "they are from another line"),
+}
+
+
+def _some_names(names: Sequence[str], most: int = 3) -> str:
+    """"Valverde", "Valverde and Medio", "A, B, C and 2 others"."""
+    if len(names) <= most:
+        return say.listing(names)
+    return say.listing([*names[:most], say.count(len(names) - most, "other")])
+
+
+def list_sentence(*, role: str, players: int, levels: int, taker: str | None,
+                  out: Sequence[str] = ()) -> str:
+    """The list's head: "Right central midfield has 12 players on its list, on 5 levels;
+    Medio takes it in this XI." """
+    where = say.role_words(role)
+    text = (f"{where[0].upper()}{where[1:]} has {say.count(players, 'player')} on its list, "
+            f"on {say.count(levels, 'level')}")
+    text += f"; {taker} takes it in this XI." if taker else "; no XI is picked."
+    if out:
+        verb = "is" if len(out) == 1 else "are"
+        text += f" {say.listing(out)} {verb} marked unavailable, so off the list."
+    return text
+
+
+def behind_sentence(*, above: Sequence[str], noun: str | None, mine: str | None = None,
+                    theirs: str | None = None, position: str | None = None) -> str:
+    """What puts a level behind the one before it (REC 3.6's "the deciding fact"): "Behind
+    Valverde on appearances in all competitions: 15 to 17." Where listed position decides
+    (``noun`` is ``None``, ``position`` the level before's class): "Behind Valverde: his
+    Wikipedia article lists this position first." """
+    names = _some_names(above)
+    if noun is None:
+        one, many = _CLASS_BEHIND[position or "D"]
+        return f"Behind {names}: {one if len(above) == 1 else many}."
+    return f"Behind {names} on {noun}: {mine} to {theirs}."
+
+
+def every_sentence(names: Sequence[str], *, slots: int = 11, alternatives: int = 0) -> str:
+    """REC 3.4's "In every XI that ties"."""
+    if alternatives == 0 or len(names) == slots:
+        return f"In every XI that ties: all {slots} picks."
+    if not names:
+        return "No player is in every XI that ties."
+    return f"In every XI that ties, {say.count(len(names), 'player')}: {say.listing(names)}."
+
+
+def some_sentence(names: Sequence[str]) -> str:
+    """REC 3.4's "in some of them": in at least one XI that ties, and not in all."""
+    if not names:
+        return "No player is in only some of the XIs that tie."
+    return (f"In some of the XIs that tie, not all, {say.count(len(names), 'player')}: "
+            f"{say.listing(names)}.")
+
+
+def alternative_sentence(ins: Sequence[str], outs: Sequence[str]) -> str:
+    """One tied XI against the one shown: "Medio in place of Pivote; as many positions get
+    the first player on their list, then the second, and so on." """
+    return (f"{say.listing(ins)} in place of {say.listing(outs)}; as many positions get the "
+            "first player on their list, then the second, and so on.")
+
+
+def replay_question(label: str) -> str:
+    """REC 8.10's H1: "Which XI did these criteria pick before Real Madrid v PSV?" """
+    return f"Which XI did these criteria pick before {label}?"
+
+
+def replay_answer(*, label: str, day: date, today: date, preset: str, adjusted: bool,
+                  formation: str, first: int | None, slots: int = 11,
+                  conflict: str | None = None) -> str:
+    """The replay's answer: the facts recorded before the match, never the match itself."""
+    criteria = (f"the {preset} criteria, as you adjusted them," if adjusted
+                else f"the {preset} criteria")
+    head = f"From the facts recorded before {label} on {day_label(day, today)}, {criteria}"
+    if conflict:
+        return f"{head} pick no XI. {conflict}"
+    return (f"{head} pick this {formation}. {first} of the {slots} positions get the first "
+            "player on their list.")
+
+
+def replay_sentence(*, label: str, appeared: int, unsettled: int, slots: int,
+                    everyone: int | None) -> str:
+    """REC 8.10's line: "<n> of the 11 picks appeared in the match; <m> players appeared in
+    all. Agreement with who played is not a measure of the picks." """
+    if everyone is None:
+        return (f"Who appeared in {label} can’t be told from Wikipedia’s revision history. "
+                f"{REPLAY_DENIAL}")
+    head = f"{appeared} of the {slots} picks appeared in {label}"
+    if unsettled:
+        head += f", {unsettled} not attributable"
+    return f"{head}; {say.count(everyone, 'player')} appeared in all. {REPLAY_DENIAL}"
+
+
+# ------------------------------------------------------------------ /list
+
+
+def _list_fact(pick: Pick, token: c.Token, player: str, slot: str) -> dict:
+    row = _fact_row(pick, token, player, slot)
+    return {key: row[key] for key in ("criterion", "key", "value", "out_of", "unresolved",
+                                      "text", "missing", "meets")}
+
+
+def _deciding_text(pick: Pick, token: c.Token | None, player: str, slot: str) -> str:
+    """The deciding fact beside a name: "Appearances, all competitions: 17 of 18 matches";
+    "Lists this position first"; "Level on every criterion you set" where nothing parts
+    the levels."""
+    if token is None:
+        return "Level on every criterion you set"
+    p = pick.asof.by_id[player]
+    if token.id == "pos":
+        return c.CLASS_LABELS[c.position_class(p.positions, p.group, slot,
+                                               pick.query.allow) or "D"]
+    fact = pick.asof.fact(player, token.key)
+    text = say.fact_text(token.id, value=fact.value, out_of=fact.out_of,
+                         window=_span(token, fact), unresolved=fact.unresolved,
+                         age=pick.asof.age_of(player) if token.id == "age"
+                         and fact.value is not None else None)
+    return f"{c.token_label(token)}: {text}"
+
+
+def _behind(pick: Pick, slot: str, token: c.Token, above: Sequence[str], player: str
+            ) -> str:
+    """``behind_sentence`` for the level of ``player``, the level before it holding
+    ``above`` (the deciding criterion ``token`` is the first on which the two differ)."""
+    names = [pick.asof.by_id[q].short for q in above]
+    other = above[0]
+    if token.id == "pos":
+        p = pick.asof.by_id[other]
+        return behind_sentence(above=names, noun=None, position=c.position_class(
+            p.positions, p.group, slot, pick.query.allow) or "D")
+    fact_a, fact_b = pick.asof.fact(player, token.key), pick.asof.fact(other, token.key)
+    span = _span(token, fact_a)
+    return behind_sentence(above=names,
+                           noun=say.versus_noun(token.id, window=span, floor=token.floor),
+                           mine=_shown(token, fact_a, None, pick, player),
+                           theirs=_shown(token, fact_b, None, pick, other))
+
+
+def slot_list(reads: Reads, query: Query, fixture: Fixture, role_text: str | None) -> dict:
+    """``/list`` (REC 9.3, 3.6): one position of the picked formation and its whole list."""
+    pick = Pick(reads, query, fixture)
+    shape = pick.shape
+    role = (role_text or "").strip().upper()
+    if not role:
+        raise Refused(MORE_REFUSALS["slot_missing"])
+    slot = next((s for s in shape.slots if s.id == role), None)
+    if slot is None or shape.levels is None:
+        raise Refused(say.REFUSALS["slot"])
+    family = c.family_of(role)
+    tokens = pick.lists[family]
+    everyone = shape.levels[role]
+    levels = {pid: n for pid, n in everyone.items() if pid not in pick.out}
+    grouped = a.by_level(levels, pick.shirts)
+    # Each level's deciding criterion: the first on which it and the level before differ;
+    # the first level's, the first on which it and the second differ (none where one level).
+    firsts = [players[0] for _, players in grouped]
+    deciders: list[c.Token | None] = [
+        _decider(pick, role, tokens, firsts[n - 1], firsts[n]) if n
+        else _decider(pick, role, tokens, firsts[0], firsts[1]) if len(firsts) > 1 else None
+        for n in range(len(firsts))]
+    xi = shape.xi
+    taker = xi.placement[role] if xi is not None else None
+    rows = []
+    for n, (level, players) in enumerate(grouped):
+        token = deciders[n]
+        entries = []
+        for pid in players:
+            p = pick.asof.by_id[pid]
+            cls = c.position_class(p.positions, p.group, role, query.allow) or "D"
+            where = _where(pick, shape, pid)
+            entries.append({
+                **_player_json(p), "class": cls, "class_label": c.CLASS_LABELS[cls],
+                "facts_text": _deciding_text(pick, token, pid, role),
+                "facts": [_list_fact(pick, t, pid, role) for t in tokens],
+                "slot": where, "here": where == role,
+                "locked": where is not None and pick.locks.get(where) == pid})
+        behind = (_behind(pick, role, token, grouped[n - 1][1], players[0])
+                  if n > 0 and token is not None else None)
+        rows.append({"level": level, "criterion": token.key if token else None,
+                     "label": c.token_label(token) if token else None,
+                     "sentence": behind, "players": entries})
+    out = [pid for pid in sorted(everyone, key=pick.shirts.__getitem__) if pid in pick.out]
+    criteria = _criteria_json(pick)
+    return {
+        "formation": shape.formation, "slot": role, "role_name": ROLE_NAMES[role],
+        "family": family, "family_label": c.FAMILY_LABELS[family],
+        "slots": [{"slot": s.id, "role_name": ROLE_NAMES[s.id], "family": c.family_of(s.id)}
+                  for s in shape.slots],
+        "criteria": criteria["lists"][family],
+        "sentence": list_sentence(role=role, players=len(levels), levels=len(grouped),
+                                  taker=pick.asof.by_id[taker].short if taker else None,
+                                  out=[pick.asof.by_id[pid].short for pid in out]),
+        "picked": _player_json(pick.asof.by_id[taker]) if taker else None,
+        "levels": rows,
+        "out": [{**_player_json(pick.asof.by_id[pid]), "level": everyone[pid]} for pid in out],
+        "order": LIST_ORDER, "compare": c.ORDER_RULE, "missing_rule": c.MISSING_RULE,
+        "credits": list(reads.credits),
+        "attribution": site_nav.FD_ATTRIBUTION if FD in reads.credits else None,
+    }
+
+
+# ------------------------------------------------------------------ /ties
+
+
+def tie_sets(result: a.Pick) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Who is in every XI level with ``result`` on first choices, then second and so on, and
+    who is in some of them and not all, each in shirt order (``Pick.membership``)."""
+    found = result.membership()
+    return tuple(found.every), tuple(found.some)
+
+
+def ties(reads: Reads, query: Query, fixture: Fixture) -> dict:
+    """``/ties`` (REC 3.4, 9.3): the tied XIs, and who is in every one of them or some."""
+    pick = Pick(reads, query, fixture)
+    shape = pick.shape
+    xi = shape.xi
+    base = {"formation": shape.formation, "rule": a.ALTERNATIVES_RULE,
+            "tie_rules": [a.SHIRT_RULE, a.PLACEMENT_RULE], "order": TIES_ORDER,
+            "credits": list(reads.credits),
+            "attribution": site_nav.FD_ATTRIBUTION if FD in reads.credits else None}
+    if xi is None:
+        return {**base, "count": 0, "more": False, "sentence": NO_TIES, "xi": [],
+                "alternatives": [], "necessary": [], "possible": [], "every": None,
+                "some": None}
+    every, some = tie_sets(xi)
+    alternatives = xi.alternatives(3)
+    shown = set(xi.placement.values())
+    by = pick.asof.by_id
+
+    def board(placement: Mapping[str, str]) -> list[dict]:
+        return [{"slot": s.id, "player": _player_json(by[placement[s.id]]),
+                 "level": shape.levels[s.id][placement[s.id]],
+                 "every": placement[s.id] in every,
+                 "changed": placement[s.id] not in shown} for s in shape.slots]
+
+    found = []
+    for alt in alternatives:
+        members = set(alt.placement.values())
+        ins = [by[pid].short for pid in sorted(members - shown, key=pick.shirts.__getitem__)]
+        outs = [by[pid].short for pid in sorted(shown - members, key=pick.shirts.__getitem__)]
+        found.append({"xi": board(alt.placement), "levels": list(alt.vector),
+                      "differs": ins, "left": outs,
+                      "sentence": alternative_sentence(ins, outs)})
+    more = len(found) == 3
+    return {
+        **base, "count": len(found), "more": more,
+        "sentence": say.ties_sentence(len(found), more=more),
+        "levels": list(xi.vector), "xi": board(xi.placement), "alternatives": found,
+        "necessary": [{"player": _player_json(by[pid]), "slot": _where(pick, shape, pid)}
+                      for pid in every],
+        "possible": [{"player": _player_json(by[pid]), "slot": _where(pick, shape, pid)}
+                     for pid in some],
+        "every": every_sentence([by[pid].short for pid in every], slots=len(shape.slots),
+                                alternatives=len(found)),
+        "some": some_sentence([by[pid].short for pid in some]),
+    }
+
+
+# ------------------------------------------------------------------ /facts
+
+
+def _extra_of(asof: AsOf, fixture: Fixture, criterion: str) -> str | None:
+    """A fixture's own words for a criterion that depends on it (``_extra``'s, without a
+    pick)."""
+    if criterion in ("apps_comp", "goals_comp"):
+        return BY_SLUG[fixture.competition].name
+    if criterion in ("band_apps", "band_goals"):
+        return asof.band_words()
+    if criterion == "h2h_goals":
+        return fixture.opponent.short
+    if criterion == "venue_apps":
+        return say.venue_words(fixture.venue)
+    return None
+
+
+def fact_table(reads: Reads, fixture: Fixture) -> dict:
+    """``/facts`` (REC 9.3): every catalogue criterion (a "last N" one for the last 6) for
+    every squad player, as of the fixture's day, in the squad list's order and no other."""
+    inputs = Inputs(madrid=reads.madrid, schedule=tuple(reads.schedule),
+                    league=tuple(reads.league), named=reads.named, scorers=reads.scorers,
+                    past=reads.past, fd_on=reads.fd_on,
+                    revisions=reads.madrid.grid is not None)
+    asof = AsOf(inputs, fixture)
+    columns = []
+    for item in c.CATALOGUE.values():
+        if item.id == "pos":
+            continue
+        token = c.Token(item.id)
+        state = asof.availability(item.id)
+        columns.append((token, {
+            "id": item.id, "key": token.key, "label": c.token_label(token),
+            "definition": item.definition, "sources": list(item.sources),
+            "out_of": item.out_of, "evidence": item.evidence,
+            "direction": c.direction_words(token), "window": token.window,
+            "windows": list(item.windows), "for_fixture": _extra_of(asof, fixture, item.id),
+            "available": state.available, "why": state.why}))
+    players = []
+    for p in asof.players:
+        rows = []
+        for token, _ in columns:
+            fact = asof.fact(p.id, token.key)
+            age = asof.age_of(p.id) if token.id == "age" and fact.value is not None else None
+            rows.append({
+                "criterion": token.id, "key": token.key, "value": fact.value,
+                "out_of": fact.out_of, "unresolved": fact.unresolved,
+                "text": say.fact_text(token.id, value=fact.value, out_of=fact.out_of,
+                                      window=_span(token, fact), unresolved=fact.unresolved,
+                                      missing=fact.missing, age=age),
+                "source": fact.source, "as_of": fact.as_of, "evidence": fact.evidence,
+                "missing": fact.missing,
+                "split": [{"competition": name, "value": n} for name, n in fact.split]})
+        players.append({**_player_json(p), "group": p.group, "positions": list(p.positions),
+                        "facts": rows})
+    pos = c.CATALOGUE["pos"]
+    credits = reads.credits
+    return {
+        "fixture": _fixture_json(fixture, reads.today), "as_of": fixture.day.isoformat(),
+        "facts_through": _iso(derive.day_of(asof.through)) if asof.through else None,
+        "criteria": [column for _, column in columns],
+        "listed": {"label": "Listed positions", "definition": pos.definition,
+                   "source": "wikipedia", "note": LISTED_NOTE},
+        "players": players, "order": FACTS_ORDER, "window_note": FACTS_WINDOW,
+        "missing_rule": c.MISSING_RULE,
+        "left_out": (say.left_out_line(asof.left_out) if asof.left_out else None),
+        "credits": list(credits),
+        "attribution": site_nav.FD_ATTRIBUTION if FD in credits else None,
+        "freshness": _freshness_of(asof, reads, fixture),
+    }
+
+
+# ------------------------------------------------------------------ /replay (B12: off)
+
+
+REPLAY = False
+"""B12 (PLAN L3-B, ADR-0039): ``/replay`` is registered, and ``/options`` lists past matches,
+only where this is true. Root step L4 sets it once E-14 has run; a router reads it when it is
+built, so an app built before then does not serve the address (404)."""
+
+
+def _match_label(match: Match) -> str:
+    return f"{match.home.short} v {match.away.short}"
+
+
+def past_matches(reads: Reads) -> list[Match]:
+    """Real Madrid's played matches this page lists (the schedule's and the article's boxes
+    no schedule row joins), newest first; none while ``REPLAY`` is false."""
+    if not REPLAY:
+        return []
+    rows = [m for m in reads.schedule if m.status == "FINISHED"
+            and (d := _day(m)) is not None and d < reads.today]
+    if reads.madrid is not None:
+        boxes = [m for m in reads.madrid.article.matches if m.status == "FINISHED"
+                 and (d := _day(m)) is not None and d < reads.today
+                 and not BY_SLUG[m.competition].madrid_only]
+        joined = crosswalk.join_madrid_matches(rows, boxes)
+        keys = {m.key for m in rows}
+        rows += [b for b in boxes if b.key not in joined and b.key not in keys]
+    return sorted(rows, key=lambda m: (m.kickoff_utc or m.key[-10:], m.key), reverse=True)
+
+
+def played_match(reads: Reads, token: str) -> Match:
+    """The played Real Madrid match a replay link names (its football-data.org id, its key or
+    a board id), else ``Refused``."""
+    for match in past_matches(reads):
+        if token in (str(match.fd_id), match.key, *match.legacy_keys):
+            return match
+    raise Refused(MORE_REFUSALS["match"])
+
+
+def replay(reads: Reads, query: Query, match: Match) -> dict:
+    """``/replay`` (REC 8.10): ``/pick``'s reply from the facts before ``match``'s day (R9),
+    with each pick marked appeared (Wikipedia's revisions) and named (football-data.org's
+    matchday squad, where P-D7's checks pass), and the replay's line."""
+    fixture = fixture_of(match, key=_token(match))
+    pick = Pick(reads, query, fixture)
+    reply = _compose(pick)
+    shape = pick.shape
+    keys = {match.key, *match.legacy_keys}
+    states = {(a_.person.key, a_.match): a_.state for a_ in reads.madrid.appearances
+              if a_.match in keys}
+    squad = pick.asof.squad_of(match)
+    named = {person.fd_id for person in squad.named} if squad is not None else None
+
+    def appeared(pid: str) -> bool | None:
+        state = next((states[(pid, k)] for k in keys if (pid, k) in states), None)
+        return {"appeared": True, "did_not_appear": False}.get(state or "")
+
+    for entry in reply["xi"]:
+        player = pick.by_number[entry["player"]["number"]]
+        entry["appeared"] = appeared(player.id)
+        entry["named"] = (player.fd_id in named if named is not None
+                          and player.fd_id is not None else None)
+    label = _match_label(match)
+    marks = [entry["appeared"] for entry in reply["xi"]]
+    settled = any(state in ("appeared", "did_not_appear") for state in states.values())
+    everyone = (sum(1 for state in states.values() if state == "appeared") if settled
+                else None)
+    preset = c.PRESETS[query.criteria.preset]
+    first = shape.xi.vector[0] if shape.xi is not None and shape.xi.vector else 0
+    token = _token(match)
+    pairs = [("match", token), *canonical_pairs(query)]
+    reply.update({
+        "question": replay_question(label),
+        "answer": replay_answer(label=label, day=fixture.day, today=reads.today,
+                                preset=preset.label, adjusted=bool(query.criteria.query),
+                                formation=pick.picked, first=first, slots=len(shape.slots),
+                                conflict=(reply["conflict"] or {}).get("sentence")),
+        "replay": {"match": match.key, "label": label, "day": fixture.day.isoformat(),
+                   "appeared": marks.count(True), "not_appeared": marks.count(False),
+                   "unsettled": marks.count(None), "everyone": everyone,
+                   "named_shown": named is not None,
+                   "sentence": (replay_sentence(label=label, appeared=marks.count(True),
+                                                unsettled=marks.count(None),
+                                                slots=len(marks), everyone=everyone)
+                                if reply["xi"] else None)},
+    })
+    reply["share"] = {**reply["share"], "query": query_text(pairs),
+                      "path": "/lineup/builder?" + query_text(pairs), "copied": REPLAY_COPIED}
+    return reply
 
 
 # ------------------------------------------------------------------ the routes
@@ -1397,8 +1881,11 @@ def router() -> APIRouter:
         return context, query, reads, None
 
     def _canonical(request: Request, query: Query, fixture: Fixture | None, reads: Reads,
-                   extra: Sequence[str] = ()) -> list[tuple[str, str]] | None:
-        """The canonical query where the asked one differs (a 308), else ``None``."""
+                   extra: Sequence[str] = (), normal: Mapping[str, Any] | None = None
+                   ) -> list[tuple[str, str]] | None:
+        """The canonical query where the asked one differs (a 308), else ``None``. ``extra``
+        are a route's own parameters, kept last in that order; ``normal`` writes one of them
+        in its canonical form (``/list``'s position in capitals)."""
         if fixture is not None and fixture.hypothetical and query.opponent != (
                 fixture.opponent.key):
             query = Query(**{**query.__dict__, "opponent": fixture.opponent.key})
@@ -1421,7 +1908,8 @@ def router() -> APIRouter:
                     pairs = canonical_pairs(dropped)
         asked = _asked(request)
         tail = [(k, v) for k, v in asked if k in extra]
-        tail = [(k, dict(tail)[k]) for k in extra if k in dict(tail)]
+        tail = [(k, (normal or {}).get(k, str)(dict(tail)[k])) for k in extra
+                if k in dict(tail)]
         pairs = pairs + tail
         return pairs if asked != pairs else None
 
@@ -1434,8 +1922,8 @@ def router() -> APIRouter:
         state = "degraded" if reads.partial else "builder"
         return http.json(options(reads), state, private=context.private)
 
-    async def _pick_reply(request: Request, *, extra: Sequence[str] = (), what: str = "pick"
-                          ) -> Response:
+    async def _pick_reply(request: Request, *, extra: Sequence[str] = (), what: str = "pick",
+                          normal: Mapping[str, Any] | None = None) -> Response:
         context, query, reads, refused = await _setup(request)
         if refused is not None:
             return refused
@@ -1445,7 +1933,7 @@ def router() -> APIRouter:
             fixture = resolve(query, reads)
         except Refused as error:
             return _refused(error.sentence, context.private)
-        target = _canonical(request, query, fixture, reads, extra)
+        target = _canonical(request, query, fixture, reads, extra, normal)
         if target is not None:
             return _redirect(request.url.path, target, context.private)
         if fixture is None:
@@ -1461,6 +1949,10 @@ def router() -> APIRouter:
             try:
                 if what == "check":
                     found = check(reads, query, fixture, _params(request).get("xi", ""))
+                elif what == "list":
+                    found = slot_list(reads, query, fixture, _params(request).get("slot"))
+                elif what == "ties":
+                    found = ties(reads, query, fixture)
                 else:
                     found = compose(reads, query, fixture)
             except Refused as error:
@@ -1504,6 +1996,89 @@ def router() -> APIRouter:
         found, partial = await card.read_card(catalog, reads, fixture)
         state = "degraded" if (partial or reads.partial) else "builder"
         return http.json(found, state, private=context.private)
+
+    @routes.get(PREFIX + "/list", include_in_schema=False)
+    async def builder_list(request: Request) -> Response:
+        return await _pick_reply(request, extra=("slot",), what="list",
+                                 normal={"slot": lambda text: text.strip().upper()})
+
+    @routes.get(PREFIX + "/ties", include_in_schema=False)
+    async def builder_ties(request: Request) -> Response:
+        return await _pick_reply(request, what="ties")
+
+    @routes.get(PREFIX + "/facts", include_in_schema=False)
+    async def builder_facts(request: Request) -> Response:
+        context = season(request)
+        catalog = context.catalog
+        try:
+            query = parse_query(_params(request), today=catalog.today())
+        except Refused as refused:
+            return _refused(refused.sentence, context.private)
+        # The facts depend on the fixture alone: a link's criteria are dropped by a 308.
+        only = Query(fixture=query.fixture, opponent=query.opponent, venue=query.venue,
+                     competition=query.competition)
+        reads = await read(catalog, past=True)
+        if reads.madrid is None or not reads.madrid.squad:
+            return _unavailable()
+        try:
+            fixture = resolve(only, reads)
+        except Refused as error:
+            return _refused(error.sentence, context.private)
+        target = _canonical(request, only, fixture, reads)
+        if target is not None:
+            return _redirect(request.url.path, target, context.private)
+        if fixture is None:
+            return http.json({"detail": say.NO_FIXTURE, "state": "no_fixture",
+                              "fixture": None}, "builder", private=context.private)
+        key = ("facts", fixture.key, fixture.opponent.key, fixture.venue,
+               fixture.competition, _stamp(catalog, reads))
+        found = kept.get(key)
+        if found is None:
+            found = fact_table(reads, fixture)
+            if not reads.partial:
+                kept.put(key, found)
+        state = "degraded" if reads.partial else "builder"
+        return http.json(found, state, private=context.private)
+
+    if REPLAY:
+        @routes.get(PREFIX + "/replay", include_in_schema=False)
+        async def builder_replay(request: Request) -> Response:
+            context = season(request)
+            catalog = context.catalog
+            params = _params(request)
+            token = (params.get("match") or "").strip().lower()
+            if params.get("fixture") or params.get("opponent"):
+                return _refused(MORE_REFUSALS["match_both"], context.private)
+            if not token:
+                return _refused(MORE_REFUSALS["match_missing"], context.private)
+            try:
+                query = parse_query({k: v for k, v in params.items() if k != "match"},
+                                    today=catalog.today())
+            except Refused as refused:
+                return _refused(refused.sentence, context.private)
+            reads = await read(catalog, past=_wants_h2h(query))
+            if reads.madrid is None or not reads.madrid.squad:
+                return _unavailable()
+            try:
+                match = played_match(reads, token)
+            except Refused as error:
+                return _refused(error.sentence, context.private)
+            pairs = [("match", _token(match)), *canonical_pairs(query)]
+            if _asked(request) != pairs:
+                return _redirect(request.url.path, pairs, context.private)
+            if reads.fd_on and covers(match):
+                reads.named = await read_named(catalog, reads.madrid, match) or {}
+            key = ("replay", query_text(pairs), _stamp(catalog, reads))
+            found = kept.get(key)
+            if found is None:
+                try:
+                    found = replay(reads, query, match)
+                except Refused as error:
+                    return _refused(error.sentence, context.private)
+                if not reads.partial:
+                    kept.put(key, found)
+            state = "degraded" if reads.partial else "builder"
+            return http.json(found, state, private=context.private)
 
     return routes
 
