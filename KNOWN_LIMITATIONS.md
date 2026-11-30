@@ -695,8 +695,49 @@ to the server's sentence in a comparison. For the
   strip scrolls, with the shown day in its middle.
 - The tables worked out from results (`/match-centre/leagues`) stay at their address under
   Leagues, with "Open La Liga" in their actions, until a later ADR moves them.
-- The lineup builder isn't served yet: Lineup opens the Lineup board, and no page offers
-  "Build an XI against …" until it is.
+
+## The lineup builder (ADR-0038)
+
+- The builder picks from facts, never from form or fitness: no free source says who started,
+  for how long, or who is injured, suspended or training, so none of that is a criterion. Its
+  picks are not predictions, and E-14's figures (About) are a check of the machinery, not a
+  measure of the picks.
+- No free source records the formation either club used, so nothing maps an opponent to a
+  shape: the page compares the four shapes under the reader's criteria, and a reader's own
+  opponent rule waits for wave L5.
+- Another club's fixture ("Another club") uses today's facts, not a match day's.
+- A cold pick reads only La Liga's and the Champions League's seasons (two football-data.org
+  requests at most). Real Madrid's football-data.org squad, every player's list of matches he
+  was named for and the scorers lists are read only where the warm run has read them; until
+  then the named criteria and assists are off, each with its line, players keep their
+  Wikipedia keys, and ages come from the infobox.
+- Cards and clean sheets have no per-match source, so they go missing once a match on or after
+  the fixture's day is counted in Wikipedia's tables; yellow and red cards are missing for a
+  player the disciplinary table does not list.
+- La Liga clubs' goal times are named in no free source, so the opponent's card has no
+  quarter-hours for them.
+- The page does not share the API's kept replies: each page view or fragment works the pick
+  out again (about 0.4 s for the four shapes), and the CDN keeps each canonical address an hour.
+- Without Wikipedia's squad list the builder is the designed "The squad list is unavailable"
+  page with Try again; the Lineup board (`/lineup`) is one tap away in the sub-navigation.
+- "Adjust criteria" writes every chip's own links into the page (about 80 KB of its 180 KB of
+  HTML, 18.5 KB gzipped), closed by default.
+- `/api/season/lineup/builder/facts` takes a fixture's link (its as-of date is the fixture's
+  day), not REC 9.3's bare date: a bare date leaves the fixture's own criteria undefined.
+- The Lineup card's "Pick an XI for …" appears only where the builder lists a fixture on the
+  card's day: the card reads the Matches schedule, the builder football-data.org's. On the
+  invented stub season the two disagree, so the link names the later fixture there.
+- A swap is a tap on a plate or a bench player, then the target; the board's drag-and-drop is
+  not built.
+- A replay (Past matches) shows the pick from the facts recorded before a played match and
+  who appeared in it, by Wikipedia's revision history; it never says who started. Its link
+  keeps the match first, and the page offers no edited lineup, list or ties for it.
+- E-14's replay of 2017/18 (part B) covers La Liga only: the public archive holds no Champions
+  League matches, and no shirt numbers, so its tie key is the provider's player id.
+- E-14 part A counts appearances, which include substitutes: its figure is at least the number
+  of picks who started. No free source says who started in 2026/27.
+- E-14 part A's squad is the season article's squad list on the day of the run: a player who
+  left the club during the season is not a candidate at earlier decisions.
 
 ## Product scope
 

@@ -135,7 +135,7 @@ def test_the_presets_are_rec_3_5_in_menu_order():
 
 def test_a_preset_lists_are_the_canonical_form_of_themselves():
     for pid, preset in c.PRESETS.items():
-        if preset.withdrawn:
+        if c.preset_withdrawn(pid):
             continue
         query = ";".join(f"{f}:{','.join(t.text for t in preset.lists[f])}" for f in c.FAMILIES)
         found = canonical(query, pid)
@@ -264,7 +264,9 @@ def test_the_canonical_form_orders_families_drops_defaults_and_the_preset():
     assert canonical("", "goals").query == "" and canonical(None).query == ""
     assert canonical("W:pos,goals,goals_last,apps", "goals").query == ""
     assert canonical("W:pos,goals,goals_last,apps").query == "W:pos,goals,goals_last,apps"
-    assert canonical("GK:apps;", " Rotation ").preset == "rotation"
+    assert canonical("GK:apps;", " Goals ").preset == "goals"
+    # Root step L4: E-14's consequence (2) withdrew Rotation; its link is refused with the line.
+    assert refusal("GK:apps;", " Rotation ") == c.E14_WITHDRAWN["rotation"]
 
 
 def test_the_canonical_form_is_stable_under_any_spelling_of_the_same_lists():
@@ -288,7 +290,7 @@ def test_the_canonical_form_is_stable_under_any_spelling_of_the_same_lists():
             parts[family] = tokens
             written.append(f" {family.lower()}: " + " , ".join(tokens))
         rng.shuffle(written)
-        preset = rng.choice([p for p, preset in c.PRESETS.items() if not preset.withdrawn])
+        preset = rng.choice([p for p in c.PRESETS if not c.preset_withdrawn(p)])
         found = canonical(";".join(written), preset)
         again = canonical(found.query, preset)
         assert again == found

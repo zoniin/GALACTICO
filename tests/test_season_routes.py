@@ -389,8 +389,10 @@ def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sen
         ways = re.findall(r'<a class="ui-btn[^"]*" href="([^"]+)">([^<]+)</a>', text)
         assert ways[0] == ("/search?type=club", "Search clubs and players")
         # Re-pinned in wave P4 (the nav switch, ADR-0037): PR 3.1's destinations.
+        # Re-pinned in wave L3 (PLAN L3-A, ADR-0038): Lineup opens the builder (B6, P-D13),
+        # which the app now serves.
         assert [href for href, _ in ways[1:]] == ["/match-centre", "/competitions",
-                                                  "/teams/86-real-madrid", "/lineup",
+                                                  "/teams/86-real-madrid", "/lineup/builder",
                                                   "/following"]
         assert page.headers["vercel-cdn-cache-control"] == "s-maxage=300, stale-if-error=86400"
         covered = html.unescape(client.get("/competitions/europa-league", headers=BROWSER).text)
@@ -647,8 +649,8 @@ with TestClient(stub.app) as client:
     out["club"] = [club.status_code, "That page isn’t here</h1>" in club.text]
     madrid = client.get("/teams/86-real-madrid", headers={"accept": "text/html"})
     out["madrid"] = [madrid.status_code, "<h1>Real Madrid</h1>" in madrid.text]
-    # No skeleton at a page's own address (wave P4, ADR-0037): the builder's, which no view
-    # answers until L3, is the hosted app's 404, so the stub's Lineup opens the board.
+    # No skeleton at a page's own address (wave P4, ADR-0037). Re-pinned in wave L3 (PLAN
+    # L3-A, ADR-0038): the builder's view answers its address, so the stub's Lineup opens it.
     out["builder"] = client.get("/lineup/builder", headers={"accept": "text/html"}).status_code
     out["lineup"] = re.findall(r'<a href="([^"]+)" data-nav="lineup"', client.get("/").text)
 print(json.dumps(out))
@@ -666,7 +668,7 @@ print(json.dumps(out))
     assert found["rows"] >= 9 and found["attribution"] is True
     assert found["world"] > 0, "football-data.org's invented world answered the catalogue"
     assert found["club"] == [404, True] and found["madrid"] == [200, True]
-    assert found["builder"] == 404 and found["lineup"] == ["/lineup"]
+    assert found["builder"] == 200 and found["lineup"] == ["/lineup/builder"]
     stub = (ROOT / "e2e" / "season_stub_app.py").read_text(encoding="utf-8")
     assert "handle_async_request = _refused" in stub, "the stub refuses the network"
     include = json.loads((ROOT / "vercel.json").read_text())["builds"][0]["config"][

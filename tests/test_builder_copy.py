@@ -193,7 +193,9 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
 
 
 PATHS = ("/options", "/pick", "/pick?preset=recent", "/pick?preset=goals&formation=4-2-3-1",
-         "/pick?preset=rotation", "/pick?preset=competition&formation=3-5-2",
+         "/pick?lists=" + ";".join(f"{f}:pos,named_last,load-,apps" for f in
+                                   ("GK", "CB", "FB", "MF", "W", "ST")),
+         "/pick?preset=competition&formation=3-5-2",
          "/pick?preset=band&formation=4-4-2", "/pick?rule=listed", "/pick?rule=most.goals",
          "/pick?lists=MF:pos,last@3~2,goals;ST:pos,goals_last@10,apps",
          "/pick?lists=GK:pos,age-,clean_sheets;CB:pos,rest,yellow;W:pos,venue_apps,assists",
@@ -232,10 +234,11 @@ def test_every_reply_passes_the_copy_guard_and_the_key_guard(replies):
 def strings(node):
     if isinstance(node, dict):
         for key, item in node.items():
-            # The lines on what no source records; and the catalogue's definitions (REC 2.2:
+            # The lines on what no source records; the catalogue's definitions (REC 2.2:
             # an appearance is "starting or as a substitute"), which are not sentences of a
-            # pick.
-            if key in ("cannot_know", "definition"):
+            # pick; and E-14's registered About lines (root step L4), whose bound and archive
+            # lines say appearing counts substitutes and that no free source says who started.
+            if key in ("cannot_know", "definition", "agreement"):
                 continue
             yield from strings(item)
     elif isinstance(node, list):

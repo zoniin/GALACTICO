@@ -2790,6 +2790,198 @@ item. football-data.org's access ending: the pages fall back to the free feeds b
 
 ---
 
+## ADR-0038 — R1a: an XI picked from criteria the reader orders, and nothing more
+
+**Problem.** The owner wants Galáctico to propose a Real Madrid formation and XI against a
+chosen opponent, "super cool and worthy of actually giving Real Madrid", and decided: explained
+picks, no ratings. R1 forbids any per-player scalar that orders players by merit, and allows
+candidate lists ordered by an explicit, user-visible key. Today's Lineup already picks an XI by
+one declared key (most 2026/27 appearances per squad group, ADR-0034). R1 as written does not
+cover a pick from several criteria, chosen against an opponent. It must be allowed without
+letting a rating in by another door.
+
+**Decision.** R1 gains one exception, R1a. It applies to the current-season lineup builder
+(`/lineup/builder` and `/api/season/lineup/builder/*`) and to nothing else:
+
+1. *Criteria.* Each criterion is one named fact from the published catalogue
+   (`builder/criteria.py`'s `CATALOGUE`, the builder's `criteria` reply).
+   - It is a count or a categorical fact. It has a definition, a source in the provider
+     registry, what it is out of, and an as-of date before the fixture (R9).
+   - A criterion is never two facts combined: no ratio without its parts, no sum of different
+     facts.
+   - Adding a criterion means amending the catalogue in code review, with its definition and a
+     copy-guarded label.
+   - The catalogue's link form is the token grammar of the build plan's section 6.1 (`family ":"
+     token ("," token){0,3}`, `id ["-"] ["@" window] ["~" floor]`). A link names criteria only
+     through it, and a link it cannot read is refused with one plain sentence.
+2. *Lists.* For each position, the eligible players are ordered by the criteria in the reader's
+   order: compare on the first, then on the next where level (a lexicographic key).
+   - A floor is a yes-or-no criterion.
+   - Missing values come after known ones and are named.
+   - Players level on every criterion share a level. Ties stay ties.
+3. *Assignment.* The XI is the assignment that gives the most positions the first player on
+   their list, then the most their second, and so on.
+   - It is computed exactly, as a maximum-weight assignment in whole numbers.
+   - It is checked against an independent brute-force oracle (`tests/builder_oracle.py`).
+   - Ties are broken by declared keys: the lower shirt numbers, then the formation's slot order,
+     line by line from the back and each line left to right. The keys are named on the page,
+     and the tied alternatives are shown.
+4. *Formation.* A formation is chosen by a declared rule over the same assignments. The menu is:
+   - "Most first choices" (the default);
+   - "Most players listed first" (most class-A placements);
+   - "Most `<criterion>` among the eleven";
+   - "Keep my formation".
+
+   A level count goes to the earlier shape in the menu. An opponent fact chooses a formation
+   only through a rule the reader writes (wave L5), labelled HEURISTIC; no such rule ships by
+   default. "Keep my formation" and the reader's own rules are the only route from an opponent
+   to a shape.
+5. *Explanation.* Every pick carries the server's sentence (R10) of the facts that placed him,
+   and of the first criterion on which he is ahead of the next player on that list. Every number
+   in it is in the reply (R8).
+6. *Forbidden, even here.*
+   - A weighted sum, product or any arithmetic combination of different criteria into one number
+     per player, whether served, logged or used internally.
+   - A number, stars, a bar, a colour scale or an ordinal shown per player as a rating, score or
+     grade.
+   - Ordering any other list by the builder's picks.
+   - The words the copy guard bans ("best", "recommended", "fit", "score", "predict" and the
+     rest); the page "picks".
+   - A criterion from a LOCAL_LICENSED source.
+   - Inferring an injury, fitness or suspension from any fact.
+7. *Evidence class.* The pick is OPTIMIZED (ADR-0001) on DERIVED and OBSERVED inputs. A
+   reader-written rule makes it HEURISTIC.
+
+The copy guard (`domain/labels.py`) and the key guard (`domain/thesis.py`) are unchanged. R1
+and R1a in `docs/research/north-star/ROOT-DECISIONS.md` section 1 now read as REC 7 amended
+them (root step L4).
+
+E-14 (ADR-0039) was registered before any agreement between a pick and a real match was
+computed. It is a sanity check of the machinery, never a measure of the picks, and its fixed
+consequences are the only way its figures reach the page.
+
+**The page (`/lineup/builder`, PLAN L3-A, REC 8).** Lineup's first page on both apps
+("Lineup builder 2026/27" in Lineup's sub-navigation, P-D13). The question as the H1 ("Which XI
+do your criteria pick against Norte?"), the server's answer, then the three steps: the
+opponent (Real Madrid's next five fixtures, another club at home or away, and Past matches,
+which replays a played match), the criteria (the presets and "Adjust criteria", one list per
+position family, each criterion with Move up, Move down, direction, window, floor and Remove),
+and the XI on Lineup's pitch with "Why he is picked" beside it on a wide screen and as a
+bottom sheet on a phone. Below: the four formations compared as mini boards, the bench in squad
+order, availability, the disclosures (the opponent's facts, the list for each position, the
+ties, what this cannot know) and About. Every control is a link or GET form the server wrote,
+so the page works with script off; with script one change is one GET of the page's own
+fragment (`/api/season/lineup/builder/panel`). Gold is the selected plate's alone. A replay
+(`?match=`) shows the pick from the facts recorded before the match, each plate ticked where
+he appeared (Wikipedia's revision history) and, in his reasons, whether he was named
+(football-data.org's matchday squad, where P-D7's checks pass).
+
+**The R13 override (in the form of W8).** No existing page's bytes or reply changes, except
+these, each named old → new. The frozen lab APIs and files are untouched.
+
+- *`site_nav`.* `PAGES["builder"]` (`season/builder.html` at `/lineup/builder`, destination
+  Lineup) is now served, so Lineup's first link is `/lineup/builder` on both apps (was
+  `/lineup`, ADR-0037's "once served") and its sub-navigation lists "Lineup builder 2026/27"
+  before "Lineup board 2026/27" (and, locally, "Check against targets").
+- *`web/studio.html`, `web/studio.js`* (the Lineup board, PLAN L3-B): the header's "Build
+  against an opponent" link and the next-match card's "Pick an XI for <opponent>" (where the
+  builder lists a fixture on the card's day), each carrying the board's formation once the
+  reader has changed the board; nothing else. `tests/test_r13_builder_pins.py` holds the two
+  files, with the links taken out, byte for byte the pre-L3 ones (`1ecd031`).
+- *`web/lineup.css`.* `.ln-actions .ln-build` joins `#reset` in the ≤ 600 px block's full-width
+  row (the build link's inline `grid-column` style dropped from `studio.html`).
+- *`season/views/team.py`.* Team's builder action `"/lineup/builder?opponent=<club>&venue=<v>"`
+  → `"/lineup/builder?fixture=<football-data.org id, else key>"` (the club's next meeting), or
+  `?opponent=<club>` where none is to come: the old link always met a 308, a cup tie's was a
+  422, and the Supercopa's settled on another fixture.
+- *`season/routes.py`.* One include line: the builder page's router beside its API's.
+- *The re-pinned tests, old → new.* `tests/test_site_nav.py`: the served pages gain
+  `/lineup/builder` on both apps and the hosted bundle `season/builder.html`; the 404 pages'
+  ways on name `/lineup/builder` (was `/lineup`); the page and nav-link loops expect the
+  builder's designed 503 where the test's apps read no Wikipedia. `tests/test_season_routes.py`:
+  the 404's ways on, the stub's `found["builder"]` 404 → 200 and Lineup's nav link `/lineup` →
+  `/lineup/builder`. `tests/test_builder_api.py`:
+  `test_the_hosted_app_serves_the_builders_api_and_not_yet_its_page` →
+  `…_and_its_page` (404 → 200), and the options' `past == []` → Real Madrid's played matches,
+  newest first. `tests/test_builder_routes_more.py`:
+  `test_the_replay_is_not_served_and_no_past_match_is_offered_until_l4` →
+  `test_the_replay_is_served_once_e14_has_run`. `tests/test_season_keys.py`: samples for
+  `/list`, `/ties`, `/facts`, `/replay` and `/panel`, the first four and `/panel` among the
+  routes answering the designed 503 without Wikipedia. `tests/test_season_team.py`: Team's
+  builder action as above. `e2e/shell.spec.js`: the `/xi` sub-navigation `/lineup`, `/xi` →
+  `/lineup/builder`, `/lineup`, `/xi`, and the tab bar's Lineup link `/lineup` →
+  `/lineup/builder`. `e2e/studio.spec.js`: the builder's menus stubbed in `openStudio`, the two
+  links pinned, and one test without the menus.
+
+**Evidence.**
+
+- **The solver is exact and is checked.** `builder/assign.py` equals the independent oracle
+  (`tests/builder_oracle.py`, written from the contract alone by a separate author) on 3,000 of
+  3,000 seeded instances at root step L1. That covers placement, vector, conflicts, both repair
+  readings, alternatives and membership. It holds at least 100 instances of each case: off first
+  choice, a tie, a lock, an exclusion, an infeasible case and a floor. `/ties` agrees with the
+  oracle's necessary and possible players on 800 more (L3-B).
+  - A full squad (11 slots × 30 players × 8 levels) is picked in about 1 ms in pure Python.
+  - The worst adversarial conflict takes 12 ms.
+- **No per-player scalar exists.** `tests/test_builder_no_scalar.py` holds every per-player
+  number in every builder reply to a fact value, an out-of, a shirt number or a level that the
+  test recomputes from the facts, and finds no float. `dataclasses.fields(Pick)` is the
+  placement and the vector only, so no reply can serialise the solver's internal weights.
+- **The copy holds.** `tests/test_builder_copy.py` runs every sentence shape and label through
+  `scan_labels`, and every reply key through `banned_key_paths(parts=BANNED_KEY_PARTS)`;
+  `tests/test_builder_page.py` runs every state's visible text and spoken lines through it.
+- **The facts were probed** on 27 November 2026, as `data-capabilities.md`, the builder design
+  and D4-B's probes record:
+  - Wikipedia's tables and their revision history: 18 of 18 matches resolved;
+  - football-data.org's matchday squads: 18 of 18 joined.
+- **The product and E-14's pipeline read the same facts** (protocol section 5, root step L4):
+  for the latest decision (Real Madrid v Alavés, 28 November 2026) the pipeline's facts equal
+  the builder's on all 11 fact keys the presets read, for all 26 squad players (286 of 286),
+  and the formation rule and the XI agree for all six presets.
+- **E-14 ran once, with its determinism re-run** (ADR-0039; `experiments/preregistered/
+  E-14-builder-agreement/analysis.md`), after three runner defects were fixed in their own
+  commit naming the protocol (`f17405f`). Part A, 2026/27's matches from the 7th, 4-3-3 with no
+  one unavailable: of the 11 picks, Season use's 8.83 appeared on average over 12 matches,
+  Goals' and This competition's 8.92, against 6.60 for an XI drawn at random from the same
+  positions (Wikipedia's appearance table; one match not counted). Consequence (2), fixed in
+  advance, withdrew **Rotation** (its picks appeared no more often than the random draw; its
+  figures read football-data.org's matchday squads and stay local): the page shows it
+  unavailable with that line (`criteria.E14_WITHDRAWN`), and no defect in its facts or
+  eligibility was found. Part B, the 2017/18 archive: the picks that appeared exceeded those
+  that started by 1.34 per match on average; no verdict changes a preset. The About lines are
+  these, tied to the results files by a test.
+
+**Alternatives rejected.**
+
+- A weighted sum of criteria: a rating by another name, with normalisation constants of no
+  football meaning.
+- A hidden score used only to sort.
+- A 0–10 or star display.
+- A model trained on the manager's past starters: there are no free lineups, and E-07 and E-08
+  are closed.
+- Shipped opponent-to-formation heuristics: no free source records any formation.
+- Adding "recommended" to the guard's allowed phrases.
+- Loading `studio-formation.js` in the page (PLAN L3-A): the server draws the board at
+  `studio.FORMATIONS`' coordinates so the first view is in the HTML with script off (LB-1), and
+  an edited lineup goes to the server (`xi=`), which says how it compares.
+
+**Confidence.** High that the mechanism forms no per-player scalar and computes what it says,
+by the oracle and the key guard. None that any criterion predicts performance; the builder does
+not claim it.
+
+**Reversal.**
+
+- The builder's answer sentence moves below the board, and a prediction denial leads the page,
+  if readers take picks for predictions. That is judged by a reader study, or by E-14's About
+  line being misread.
+- If a licensed source of starts and minutes arrives, it enters as new catalogue criteria under
+  this ADR. It does not license a rating.
+- R1a is withdrawn if any reply, log or test fixture is found carrying a combined per-player
+  number.
+
+
+---
+
 ## ADR-0039 — E-14 is registered; what the builder page says while it is not run
 
 **Problem.** The lineup builder picks an XI from criteria the reader orders (R1a; ADR-0038, which
@@ -2885,3 +3077,10 @@ protocol and says what the fix changes (section 8); the acceptance cases and sec
 steps must pass again before the run. A change to what is measured (a preset, a baseline, a rule of
 section 4) is E-14 v2, a new protocol registered before it runs. ADR-0038 is written at root step
 L4. It carries the R1a text and names this ADR for E-14.
+
+**Outcome (root step L4, 30 November 2026).** E-14 ran once per part, each with its determinism
+re-run giving the same report, after section 5's integrity steps passed on a runner fixed in its
+own commit (`f17405f`, section 8). The committed results (`results.part_a.json`,
+`results.part_b.json`) and `analysis.md` are in the protocol's folder; the page's About now
+prints the run's lines in place of the not-run line, `/replay` is served and the page offers
+Past matches. Consequence (2) withdrew Rotation (ADR-0038).

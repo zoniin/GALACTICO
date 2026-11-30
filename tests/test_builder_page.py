@@ -1,0 +1,749 @@
+"""The lineup builder's page (``builder/page.py``, PLAN L3-A; REC 8, PR 6.9, LB-1 to LB-9).
+
+Each test targets one way the page could mislead a reader, break a rule or fail him:
+
+- a first view that needs script (LB-1), or a board, answer or reason that is not the reply's
+  (LB-2: each fact on the page equals the pick's own row for that player);
+- a combined number per player, a rating word, or a word the copy guard refuses anywhere on
+  the page, in any state (LB-3, R3), or About without its line verbatim (LB-5);
+- a control that is not a GET the server wrote, or that writes a link in a spelling the server
+  would send elsewhere (LB-4: one GET, canonical, no 308 hop);
+- "Open on the lineup board" naming another XI than the board shows (LB-6);
+- gold on anything but the selected plate (LB-7), a pitch label not in HTML (LB-8);
+- a page without its lifetime, or a cold page spending more than two football-data.org
+  requests (LB-9);
+- a state (a refused link, no squad list, a conflict, an edited lineup, another club, a
+  position's list, the ties) drawn without its sentence, or a fragment that differs from the
+  page;
+- a page script that orders, picks or writes a sentence (R10).
+
+Every club, player and count is invented (``season_v4``, ``season_wiki``); nothing leaves the
+process.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from pathlib import Path
+
+import pytest
+from bs4 import BeautifulSoup
+from fastapi.testclient import TestClient
+from test_builder_api import Wiki, app_for, offline, world
+
+from galactico.api.shell import visible_text
+from galactico.domain.labels import scan_labels
+from galactico.domain.thesis import BANNED_KEY_PARTS
+from galactico.match_centre.builder import criteria as c
+from galactico.match_centre.builder import page as builder_page
+from galactico.match_centre.builder import page_copy as copy
+from galactico.match_centre.builder import routes as builder
+from galactico.match_centre.builder import sentences as say
+from galactico.match_centre.studio import FORMATIONS, ROLE_NAMES
+
+ROOT = Path(__file__).resolve().parent.parent
+PATH = builder_page.PATH
+PANEL = builder_page.PANEL
+B = builder.PREFIX
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    offline(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def site():
+    import pytest as _pytest
+
+    patch = _pytest.MonkeyPatch()
+    offline(patch)
+    w = world()
+    with TestClient(app_for(w)) as client:
+        client.world = w
+        yield client
+    patch.undo()
+
+
+def page(client: TestClient, path: str = PATH, *, status: int = 200) -> str:
+    reply = client.get(path, follow_redirects=False)
+    assert reply.status_code == status, (path, reply.status_code, reply.text[:400])
+    return reply.text
+
+
+def pick(client: TestClient, query: str = "") -> dict:
+    reply = client.get(B + "/pick" + (f"?{query}" if query else ""), follow_redirects=False)
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def soup(text: str) -> BeautifulSoup:
+    return BeautifulSoup(text, "html.parser")
+
+
+def main_of(text: str) -> str:
+    return text[text.index("<main"):text.index("</main>") + len("</main>")]
+
+
+def said(text: str) -> list[str]:
+    """Every line a control reads out when it changes the page (``data-bd-said``)."""
+    return [html.unescape(v) for v in re.findall(r'data-bd-said="([^"]*)"', text)]
+
+
+# ------------------------------------------------------------------ LB-1: the first view
+
+
+def test_the_first_view_is_in_the_html_with_script_off(site):
+    text = page(site)
+    doc = soup(text)
+    reply = pick(site)
+    assert doc.h1.get_text() == reply["question"] == "Which XI do your criteria pick against Norte?"
+    assert doc.select_one(".page-answer").get_text() == reply["answer"]
+    # The opponent bar: Real Madrid's next fixtures, the next one chosen, and another club.
+    cards = doc.select(".bd-fixtures .bd-fixture")
+    assert cards[0]["aria-current"] == "true" and "Norte" in cards[0].get_text()
+    assert doc.select_one(".bd-another select[name=opponent]") is not None
+    # The presets, the chosen one marked; "Adjust criteria" closed with its six lists.
+    presets = doc.select(".bd-presets .bd-preset")
+    assert [p.get_text(" ", strip=True) for p in presets][0] == "Season use"
+    assert [p.get("aria-current") for p in presets].count("true") == 1
+    assert len(doc.select("#bd-adjust .bd-family")) == len(c.FAMILIES)
+    assert doc.select_one("#bd-adjust").get("open") is None
+    # The board: eleven plates at the reply's coordinates, number and name in HTML (LB-8).
+    plates = doc.select(".bd-slots .bd-slot")
+    assert [p["data-slot"] for p in plates] == [x["slot"] for x in reply["xi"]]
+    for plate, entry in zip(plates, reply["xi"], strict=True):
+        assert plate.select_one(".ln-shirt b").get_text() == str(entry["player"]["number"])
+        assert plate.select_one(".ln-plate span").get_text() == entry["player"]["short"]
+        assert plate["style"] == f"--x:{entry['x']};--y:{entry['y']}"
+        assert plate["href"] == f"#bd-why-{entry['slot']}"
+    # The first position's reasons are shown; every position's are in the page (no script).
+    whys = doc.select(".bd-whys .bd-why")
+    assert [w["data-slot"] for w in whys] == [x["slot"] for x in reply["xi"]]
+    assert [w.get("data-shown") is not None for w in whys] == [True] + [False] * 10
+    assert whys[0].select_one(".bd-why-sentence").get_text() == reply["xi"][0]["why"]["sentence"]
+    # The formations compared, the bench, availability and the disclosures follow.
+    order = [text.index(marker) for marker in (
+        'class="bd-control bd-opponents"', 'class="bd-control bd-criteria"',
+        'class="ln-board bd-board"', 'class="bd-whys"', 'class="bd-formations"',
+        'class="season-card bd-bench"', 'class="season-card bd-availability"',
+        'id="bd-opponent"', 'id="bd-lists"', 'id="bd-ties"', 'id="bd-cannot"',
+        'class="ui-disclosure page-about"')]
+    assert order == sorted(order)
+
+
+def test_each_plate_is_marked_with_its_place_class_and_lock_and_gold_only_where_selected(site):
+    reply = pick(site, "formation=4-2-3-1&lock=ST.19")
+    doc = soup(page(site, PATH + "?formation=4-2-3-1&lock=ST.19"))
+    plates = {p["data-slot"]: p for p in doc.select(".bd-slots .bd-slot")}
+    for entry in reply["xi"]:
+        plate = plates[entry["slot"]]
+        assert plate["data-level"] == str(entry["level"])
+        assert plate["data-class"] == entry["position_class"]
+        mark = plate.select_one(".bd-level")
+        if entry["level"] > 1:
+            assert mark.get_text() == copy.level_mark(entry["level"])
+        else:
+            assert mark is None
+        assert (plate.select_one(".bd-lock") is not None) == entry["locked"]
+        assert (plate.get("data-locked") is not None) == entry["locked"]
+    assert sum(1 for p in plates.values() if p.get("data-selected") is not None) == 1
+    assert any(x["level"] > 1 for x in reply["xi"]), "the case has a plate off its first choice"
+    assert any(x["locked"] for x in reply["xi"])
+
+
+# ------------------------------------------------------------------ LB-2: the reasons
+
+
+@pytest.mark.parametrize("query", ["", "preset=goals&formation=4-4-2", "preset=recent"])
+def test_every_picks_reasons_are_the_replys_facts_with_their_source_and_date(site, query):
+    reply = pick(site, query)
+    doc = soup(page(site, PATH + (f"?{query}" if query else "")))
+    names = dict(copy.SOURCE_NAMES)
+    for entry in reply["xi"]:
+        panel = doc.select_one(f"#bd-why-{entry['slot']}")
+        assert panel.select_one("h3").get_text() == entry["player"]["name"]
+        assert panel.select_one(".bd-why-sentence").get_text() == entry["why"]["sentence"]
+        rows = panel.select(".bd-facts tbody tr")
+        facts = entry["why"]["facts"]
+        assert len(rows) == len(facts)
+        for row, fact in zip(rows, facts, strict=True):
+            assert fact["label"] in row.th.get_text()
+            cell = row.select("td")[0].get_text(" ", strip=True)
+            if fact["value"] is None and fact["criterion"] != "pos":
+                assert cell.startswith("—")
+                if fact["missing"]:
+                    assert fact["missing"] in cell
+            else:
+                assert cell.startswith(fact["text"]), (cell, fact["text"])
+            source = row.select_one(".bd-fact-source").get_text(" ", strip=True)
+            assert source.startswith(names[fact["source"]])
+            if fact["as_of"]:
+                assert row.select_one(".bd-fact-date") is not None
+        nexts = panel.select(".bd-next li")
+        assert len(nexts) == len(entry["why"]["next"])
+        for item, row in zip(entry["why"]["next"], nexts, strict=True):
+            assert row.select_one(".bd-next-fact").get_text() == item["text"]
+            assert str(item["player"]["number"]) in row.select_one(".bd-next-name").get_text()
+
+
+def test_every_number_on_the_board_and_in_the_comparison_is_the_replys(site):
+    reply = pick(site)
+    doc = soup(page(site))
+    figure = doc.select_one(".bd-figure").get_text(" ", strip=True)
+    picked = next(x for x in reply["formation"]["comparison"] if x["picked"])
+    assert figure.startswith(f"{picked['first_choices']} of {len(reply['xi'])} ")
+    minis = doc.select(".bd-minis .bd-mini")
+    assert len(minis) == len(reply["formation"]["comparison"])
+    for mini, item in zip(minis, reply["formation"]["comparison"], strict=True):
+        assert mini.select_one(".bd-mini-shape").get_text() == item["formation"]
+        dots = mini.select(".bd-dot")
+        assert [d.get_text() for d in dots] == [str(x["number"]) for x in item["xi"]]
+        assert [d.get("data-hollow") is not None for d in dots] == [
+            x["level"] > 1 for x in item["xi"]]
+        if not item["xi"]:
+            continue
+        assert mini.select_one(".bd-mini-figure b").get_text() == str(item["first_choices"])
+        assert mini.select_one(".bd-mini-levels").get_text().endswith(
+            " · ".join(str(n) for n in item["levels"]))
+        values = [dd.get_text() for dd in mini.select(".bd-mini-facts dd")]
+        sums = ["—" if s["value"] is None else str(s["value"]) for s in item["sums"].values()]
+        assert values == [str(item["listed_first"]), *sums]
+        assert (mini.get("data-picked") is not None) == item["picked"]
+
+
+def test_the_bench_keeps_the_squad_lists_order_and_the_pick_never_reorders_it(site):
+    for query in ("", "preset=goals", "formation=3-5-2&out=9"):
+        reply = pick(site, query)
+        doc = soup(page(site, PATH + (f"?{query}" if query else "")))
+        numbers = [b["data-number"] for b in doc.select(".bd-bench .bd-reserve")]
+        assert numbers == [str(b["number"]) for b in reply["bench"]]
+        assert doc.select_one(".bd-bench .ui-order").get_text() == reply["bench_order"]
+
+
+# ------------------------------------------------------------------ LB-3, LB-5: the words
+
+
+STATES = [
+    "", "?preset=goals", "?preset=rotation",
+    "?lists=" + ";".join(f"{f}:pos,named_last,load-,apps" for f in c.FAMILIES),
+    "?preset=competition&formation=3-5-2",
+    "?fixture=100009", "?opponent=90011-test-roma&venue=away", "?out=9&lock=LW.7",
+    "?formation=4-3-3&out=1,13", "?rule=listed", "?rule=most.apps", "?allow=line",
+    "?lists=MF:pos,goals~1,apps", "?list=RCM", "?ties=all",
+    "?formation=4-3-3&xi=1-2-3-4-5-6-8-14-7-19-11",
+    "?lists=XX:zz", "?out=99", "?fixture=999999",
+]
+
+
+@pytest.mark.parametrize("asked", STATES)
+def test_every_word_on_the_page_passes_the_copy_guard_in_every_state(site, asked):
+    reply = site.get(PATH + asked, follow_redirects=True)
+    assert reply.status_code in (200, 422), (asked, reply.status_code)
+    text = main_of(reply.text)
+    assert scan_labels(visible_text(text)) == [], asked
+    assert scan_labels(said(text)) == [], asked
+    # No per-player total, weight or score: not a word, not an attribute (LB-3).
+    for word in ("score", "rating", "weight", "total", "rank"):
+        assert not re.search(rf'data-[\w-]*{word}', text), (asked, word)
+    lowered = visible_text(text).lower()
+    assert "recommend" not in lowered and " best " not in lowered
+
+
+def test_the_pages_own_lines_and_shapes_pass_the_copy_guard():
+    shapes = [copy.level_words(n) for n in (1, 2, 3, 11, 21)]
+    shapes += [copy.plate_words("Right-back", "Zaga", level, label, locked)
+               for level in (1, 3, None) for label in (None, "Lists this position first")
+               for locked in (False, True)]
+    shapes += [copy.said_move("Appearances, all competitions", "midfielders", n, 3)
+               for n in (1, 2, 3)]
+    shapes += [copy.said_remove("Goals, all competitions", "strikers"),
+               copy.said_add("Goals in the last 6 matches", "wide players"),
+               copy.said_reverse("Age on match day", "goalkeepers", "Younger first"),
+               copy.said_window("Appeared in the last 3 matches", "defenders"),
+               copy.said_floor("At least 3 of 6", "midfielders"),
+               copy.floor_option(3, 6), copy.floor_option(4, None),
+               copy.edited_place("Banda", "Right centre-back", 3, "Muro"),
+               copy.edited_place("Banda", "Right centre-back", None, None),
+               copy.sources_line(["Wikipedia", "football-data.org"]),
+               copy.family_slots(["LCM", "DM", "RCM"]), copy.mini_words("4-3-3", 10, 11),
+               copy.mini_words("3-5-2", None, 11), copy.count_line(1, "player", "players"),
+               copy.LIST_IN_XI.format(role="left wing"),
+               copy.LIST_OUT.format(names="9 Delantero"), copy.SCOPE.format(season="2026/27"),
+               copy.OPPONENT_FACTS.format(club="Norte")]
+    assert scan_labels(list(copy.LINES)) == []
+    assert scan_labels(shapes) == []
+    assert scan_labels(list(copy.SOURCE_NAMES.values())) == []
+    # The furniture says no "start", "minute" or "injury" (REC 10.8: the cannot-know lines'
+    # words alone).
+    for line in [*copy.LINES, *shapes]:
+        assert not re.search(r"\b(start|minute|injur)", line.lower()), line
+
+
+def test_about_holds_the_lines_verbatim_and_every_definition(site):
+    doc = soup(page(site))
+    about = doc.select_one("details.page-about")
+    paragraphs = [p.get_text() for p in about.select(".ui-disclosure-body > p")]
+    # LB-5, verbatim: PR 6.9's line.
+    line = ("This pick applies your criteria to the season’s recorded facts. It is not a "
+            "prediction of the manager’s team, and there is no rating behind it.")
+    assert line in paragraphs and line == say.ABOUT_PICK
+    assert scan_labels([line]) == []
+    for sentence in (say.NO_RATING, say.NOT_FORECAST, *say.AGREEMENT, c.TIE_KEY):
+        assert sentence in paragraphs, sentence
+    definitions = {dt.get_text(): dd.get_text(" ", strip=True)
+                   for dt, dd in zip(about.select(".bd-definitions dt"),
+                                     about.select(".bd-definitions dd"), strict=True)}
+    for item in c.CATALOGUE.values():
+        if item.id in ("caps", "league_career"):
+            continue
+        assert definitions[item.label].startswith(item.definition), item.id
+    cannot = [li.get_text() for li in doc.select("#bd-cannot li")]
+    assert cannot == list(say.CANNOT_KNOW)
+
+
+# ------------------------------------------------------------------ LB-4: every change a GET
+
+
+def _changes(doc: BeautifulSoup) -> list[str]:
+    return [a["href"] for a in doc.select("a[data-bd-go]")]
+
+
+def test_every_control_is_a_link_or_a_get_form_the_server_wrote(site):
+    doc = soup(page(site))
+    for form in doc.select("main form"):
+        assert form["method"] == "get" and form["action"].startswith(PATH), form
+    for link in doc.select("main a[data-bd-go]"):
+        assert link["href"].startswith(PATH), link["href"]
+        assert link.get("data-bd-key"), link
+    # No control of the page posts, and no script decides what a control does.
+    assert 'method="post"' not in page(site).lower()
+
+
+def test_every_link_that_changes_the_pick_is_canonical_so_one_get_answers_it(site):
+    doc = soup(page(site, PATH + "?lists=MF:pos,last,apps"))
+    hrefs = list(dict.fromkeys(_changes(doc)))
+    adjust = [h for h in hrefs if "lists=" in h]
+    assert len(adjust) > 20, "the chips write their own links"
+    sample = [*hrefs[:12], *adjust[::3]]
+    for href in dict.fromkeys(sample):
+        reply = site.get(href, follow_redirects=False)
+        assert reply.status_code == 200, (href, reply.status_code, reply.headers.get("location"))
+
+
+def test_moving_a_criterion_writes_the_list_with_the_two_swapped_and_says_so(site):
+    doc = soup(page(site, PATH + "?lists=MF:pos,goals,apps"))
+    family = doc.select_one('section.bd-family[aria-labelledby="bd-family-MF"]')
+    chips = family.select(".bd-chip")
+    assert [ch.select_one(".bd-chip-label").get_text() for ch in chips] == [
+        "Listed position", "Goals, all competitions", "Appearances, all competitions"]
+    down = chips[1].select_one('a[aria-label^="Move"][aria-label$="down"]')
+    up = chips[2].select_one('a[aria-label^="Move"][aria-label$="up"]')
+    assert html.unescape(down["href"]) == html.unescape(up["href"])
+    assert "lists=MF:pos,apps,goals" in html.unescape(down["href"])
+    assert down["data-bd-said"] == copy.said_move("Goals, all competitions",
+                                                  c.FAMILY_WORDS["MF"], 3, 3)
+    # The first chip cannot move up and the last cannot move down: no link, nothing to send.
+    assert chips[0].select('a[aria-label$=" up"]') == []
+    assert chips[-1].select('a[aria-label$=" down"]') == []
+    # The moved list's page shows the new order.
+    moved = soup(page(site, html.unescape(down["href"])))
+    labels = [ch.select_one(".bd-chip-label").get_text() for ch in moved.select(
+        'section.bd-family[aria-labelledby="bd-family-MF"] .bd-chip')]
+    assert labels == ["Listed position", "Appearances, all competitions",
+                      "Goals, all competitions"]
+
+
+def test_a_query_in_another_spelling_is_sent_to_the_canonical_page(site):
+    for asked, canonical in (
+            ("?preset=season", ""), ("?lock=LW.7&out=9&preset=goals",
+                                                 "?preset=goals&lock=LW.7&out=9"),
+            ("?out=9,7", "?out=7,9"), ("?ties=ALL&list=rcm", "?list=RCM&ties=all"),
+            ("?opponent=90002-norte&venue=away", "?fixture=100009")):
+        reply = site.get(PATH + asked, follow_redirects=False)
+        assert reply.status_code == 308, asked
+        assert reply.headers["location"] == PATH + canonical, asked
+    assert site.get(PATH + "/", follow_redirects=False).status_code == 308
+
+
+# ------------------------------------------------------------------ LB-6, LB-7, LB-9
+
+
+def test_open_on_the_lineup_board_names_the_same_xi_and_formation(site):
+    for query in ("", "formation=4-4-2", "preset=goals"):
+        reply = pick(site, query)
+        doc = soup(page(site, PATH + (f"?{query}" if query else "")))
+        board = doc.select_one(".bd-board-link")["href"]
+        assert board == reply["share"]["board"]
+        numbers = {x["slot"]: x["player"]["number"] for x in reply["xi"]}
+        formation = reply["formation"]["picked"]
+        expected = "-".join(str(numbers[s["role"]]) for s in FORMATIONS[formation])
+        assert html.unescape(board) == f"/lineup?formation={formation}&xi={expected}&season=2026-27"
+
+
+def test_an_edited_lineup_opens_on_the_board_as_the_reader_set_it(site):
+    reply = pick(site, "formation=4-3-3")
+    numbers = [x["player"]["number"] for x in reply["xi"]]
+    bench = next(b for b in reply["bench"] if b["group"] == "FW")
+    edited = list(numbers)
+    st = [x["slot"] for x in reply["xi"]].index("ST")
+    edited[st] = bench["number"]
+    text = page(site, PATH + "?formation=4-3-3&xi=" + "-".join(map(str, edited)))
+    doc = soup(text)
+    assert doc.select_one(".bd-status").get_text() == copy.EDITED
+    note = doc.select_one(".bd-board-note p").get_text()
+    assert note.startswith("This 4-3-3 keeps 10 of the 11 picks; ")
+    plates = {p["data-slot"]: p for p in doc.select(".bd-slots .bd-slot")}
+    assert plates["ST"]["data-number"] == str(bench["number"])
+    assert plates["ST"].get("data-changed") is not None
+    assert sum(1 for p in plates.values() if p.get("data-changed") is not None) == 1
+    by_slot = dict(zip([x["slot"] for x in reply["xi"]], edited, strict=True))
+    expected = "-".join(str(by_slot[s["role"]]) for s in FORMATIONS["4-3-3"])
+    assert html.unescape(doc.select_one(".bd-board-link")["href"]) == (
+        f"/lineup?formation=4-3-3&xi={expected}&season=2026-27")
+    back = doc.select_one(".bd-back-pick")["href"]
+    assert html.unescape(back) == PATH + "?formation=4-3-3"
+
+
+def test_gold_is_the_selected_plates_alone():
+    sheet = re.sub(r"/\*.*?\*/", "", (ROOT / "web" / "season" / "builder.css").read_text(
+        encoding="utf-8"), flags=re.S)
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet):
+        if "var(--selected" in body:
+            for selector in selectors.split(","):
+                assert "[data-selected]" in selector, selector.strip()
+
+
+def test_the_page_has_the_builder_lifetime_and_a_refused_link_the_missing_one(site):
+    # A view whose pick read all it needed is kept an hour (LB-9), even where the opponent's
+    # card waits for a list the warm run reads (it says so, line by line).
+    reply = site.get(PATH, follow_redirects=False)
+    assert reply.headers["vercel-cdn-cache-control"].startswith(
+        "s-maxage=3600, stale-while-revalidate=86400")
+    refused = site.get(PATH + "?lists=XX:zz", follow_redirects=False)
+    assert refused.status_code == 422
+    assert refused.headers["vercel-cdn-cache-control"].startswith("s-maxage=300")
+
+
+def test_a_cold_page_spends_at_most_two_football_data_requests_and_a_warm_one_none():
+    import pytest as _pytest
+
+    patch = _pytest.MonkeyPatch()
+    offline(patch)
+    try:
+        w = world()
+        with TestClient(app_for(w)) as client:
+            # Each view, cold or not, spends at most two (the pick's reads, then what the
+            # opponent's card needs within what is left); once held, a view spends none.
+            for asked in ("", "?preset=goals", "?formation=4-4-2"):
+                before = len(w.calls)
+                assert client.get(PATH + asked).status_code == 200
+                assert len(w.calls[before:]) <= builder.CAP, w.calls[before:]
+            before = len(w.calls)
+            for asked in ("?list=GK", "?ties=all", "?preset=recent"):
+                assert client.get(PATH + asked).status_code == 200
+            assert client.get(PANEL + "?preset=goals").status_code == 200
+            assert w.calls[before:] == []
+    finally:
+        patch.undo()
+
+
+# ------------------------------------------------------------------ states
+
+
+def test_a_refused_link_says_so_once_and_shows_the_default_pick_below(site):
+    text = page(site, PATH + "?lists=XX:zz", status=422)
+    doc = soup(text)
+    callout = doc.select_one(".bd-refused")
+    assert callout["role"] == "alert"
+    sentence = callout.p.get_text()
+    assert "XX" not in sentence and "zz" not in sentence
+    assert copy.REFUSED_BELOW in callout.get_text()
+    assert len(doc.select(".bd-slots .bd-slot")) == 11
+    assert doc.h1.get_text() == pick(site)["question"]
+    # A shirt number the squad does not list is refused the same way.
+    out = soup(page(site, PATH + "?out=99", status=422))
+    assert out.select_one(".bd-refused p").get_text() == say.REFUSALS["shirt"]
+
+
+def test_without_wikipedias_squad_list_the_page_is_the_designed_503_and_never_kept():
+    import pytest as _pytest
+
+    patch = _pytest.MonkeyPatch()
+    offline(patch)
+    try:
+        with TestClient(app_for(world(), mediawiki=Wiki(down=True))) as client:
+            reply = client.get(PATH)
+            assert reply.status_code == 503
+            doc = soup(reply.text)
+            assert doc.select_one(".page-answer").get_text() == say.SQUAD_UNAVAILABLE
+            assert doc.select_one(".page-actions a")["href"] == PATH
+            assert "vercel-cdn-cache-control" not in reply.headers
+            assert scan_labels(visible_text(main_of(reply.text))) == []
+            panel = client.get(PANEL)
+            assert panel.status_code == 503 and panel.headers["x-robots-tag"] == "noindex"
+    finally:
+        patch.undo()
+
+
+def test_a_conflict_draws_the_empty_position_with_its_sentence_and_repairs(site):
+    reply = pick(site, "formation=4-3-3&out=1,13")
+    doc = soup(page(site, PATH + "?formation=4-3-3&out=1,13"))
+    assert doc.select(".bd-slots a.bd-slot") == []
+    empty = doc.select(".bd-slots .bd-slot-open[data-empty]")
+    assert [e["data-slot"] for e in empty] == reply["conflict"]["slots"] == ["GK"]
+    assert len(doc.select(".bd-slots .bd-slot-open")) == 11
+    note = doc.select_one(".bd-board-conflict")
+    assert note.p.get_text() == reply["conflict"]["sentence"]
+    repairs = note.select(".bd-repair")
+    assert [r.get_text() for r in repairs] == [r["label"] for r in reply["conflict"]["repairs"]]
+    for link, repair in zip(repairs, reply["conflict"]["repairs"], strict=True):
+        assert html.unescape(link["href"]) == PATH + "?" + repair["query"]
+    assert doc.select_one(".bd-whys") is None
+    assert doc.select_one(".bd-status").get_text() == copy.CONFLICT_HEAD
+
+
+def test_unavailable_and_locked_players_show_with_their_undo(site):
+    reply = pick(site, "lock=LW.7&out=9")
+    doc = soup(page(site, PATH + "?lock=LW.7&out=9"))
+    out = doc.select(".bd-out-list li")
+    assert [li.select_one(".bd-out-number").get_text() for li in out] == ["9"]
+    undo = out[0].select_one("a")
+    assert html.unescape(undo["href"]) == PATH + "?lock=LW.7"
+    assert doc.select_one(".bd-changes").get_text() == reply["unavailable"]["sentence"]
+    lw = doc.select_one("#bd-why-LW")
+    unlock = lw.select_one('a[data-bd-key="unlock-LW"]')
+    assert html.unescape(unlock["href"]) == PATH + "?out=9"
+    bench = doc.select_one('.bd-reserve[data-number="9"]')
+    assert bench.get("data-out") is not None
+
+
+def test_another_club_is_picked_on_todays_facts_and_says_so(site):
+    doc = soup(page(site, PATH + "?opponent=90011-test-roma&venue=away"))
+    assert doc.h1.get_text() == "Which XI do your criteria pick against Test Roma?"
+    assert doc.select_one(".bd-note-hypothetical").get_text() == say.HYPOTHETICAL
+    summary = doc.select_one(".bd-another > summary")
+    assert summary["aria-current"] == "true" and "Test Roma" in summary.get_text()
+    chosen = doc.select_one(".bd-another select[name=opponent] option[selected]")
+    assert chosen["value"] == "90011-test-roma"
+    assert doc.select_one('.bd-another input[name=venue][value=away]').has_attr("checked")
+
+
+def test_a_positions_list_and_the_ties_are_the_routes_own_replies(site):
+    listed = site.get(B + "/list?slot=RCM").json()
+    doc = soup(page(site, PATH + "?list=RCM"))
+    box = doc.select_one("details#bd-lists")
+    assert box.has_attr("open")
+    assert box.select_one(".bd-list-head").get_text() == listed["sentence"]
+    levels = box.select(".bd-list > .bd-list-level")
+    assert [lv["data-level"] for lv in levels] == [str(r["level"]) for r in listed["levels"]]
+    for block, row in zip(levels, listed["levels"], strict=True):
+        names = [li.select_one(".bd-list-name").get_text(" ", strip=True)
+                 for li in block.select(".bd-list-players > li")]
+        assert names == [f"{p['number']} {p['short']}" for p in row["players"]]
+        facts = [li.select_one(".bd-list-facts").get_text()
+                 for li in block.select(".bd-list-players > li")]
+        assert facts == [p["facts_text"] for p in row["players"]]
+        behind = block.select_one(".bd-list-behind")
+        assert (behind.get_text() if behind else None) == row["sentence"]
+    assert box.select_one(".ui-order").get_text() == listed["order"]
+    # The fragment answers the same list, for the script.
+    part = site.get(PANEL + "?part=list&list=RCM")
+    assert part.status_code == 200 and part.headers["x-robots-tag"] == "noindex"
+    assert soup(part.text).select_one(".bd-list-head").get_text() == listed["sentence"]
+    ties = site.get(B + "/ties").json()
+    doc = soup(page(site, PATH + "?ties=all"))
+    members = [p.get_text() for p in doc.select("#bd-ties .bd-ties-members p")]
+    assert members == [ties["every"], ties["some"]]
+    part = site.get(PANEL + "?part=ties")
+    assert [p.get_text() for p in soup(part.text).select(".bd-ties-members p")] == members
+
+
+def test_the_fragment_is_the_pages_main_for_the_same_address(site):
+    for query in ("", "?preset=goals&formation=3-5-2", "?out=9"):
+        full = page(site, PATH + query)
+        inner = full[full.index(">", full.index("<main")) + 1:full.index("</main>")]
+        part = site.get(PANEL + query, follow_redirects=False)
+        assert part.status_code == 200 and part.headers["x-robots-tag"] == "noindex"
+        assert part.text == inner
+    moved = site.get(PANEL + "?out=9,7", follow_redirects=False)
+    assert moved.status_code == 308 and moved.headers["location"] == PANEL + "?out=7,9"
+
+
+def test_the_page_names_no_banned_key_in_its_data_attributes(site):
+    doc = soup(page(site))
+    names = {attr for tag in doc.find_all(True) for attr in tag.attrs if attr.startswith("data-")}
+    for name in names:
+        parts = re.split(r"[-_]", name[5:])
+        assert not set(parts) & set(BANNED_KEY_PARTS), name
+
+
+# ------------------------------------------------------------------ R10: the page's script
+
+
+def test_the_pages_script_orders_nothing_picks_nothing_and_fetches_only_its_fragment():
+    script = (ROOT / "web" / "season" / "builder.js").read_text(encoding="utf-8")
+    code = re.sub(r"/\*.*?\*/|(?<![:'\"])//[^\n]*", "", script, flags=re.S)
+    assert ".sort(" not in code and "localeCompare" not in code
+    assert code.count("window.fetch(") == 1
+    assert "window.Kit.fragment(PANEL + page.search)" in code
+    assert "window.fetch(fragment.href" in code
+    # No sentence of its own: every string with a space is a selector or a timing, never a
+    # football line (the server writes those as data-bd-said and in the fragment).
+    strings = [s for s in re.findall(r"'([^'\n]{3,})'", code) if " " in s
+               and not re.search(r"[(){}=;+]|\w\.\w", s)]
+    assert scan_labels(strings) == []
+    # Storage only in try/catch, under its own key; the browser never computes a pick.
+    assert "'galactico.builder.saved'" in code and "try {" in code
+    for word in ("level", "criteria", "assign"):
+        assert f"function {word}" not in code
+
+
+def test_the_template_loads_lineups_sheet_the_kit_and_the_pages_script():
+    template = (ROOT / "web" / "season" / "builder.html").read_text(encoding="utf-8")
+    head = template[:template.index("</head>")]
+    assert head.index("season/season-components.css") < head.index("lineup.css") < head.index(
+        "season/builder.css")
+    assert head.index("season/kit.js") < head.index("season/builder.js")
+    assert 'data-season-page="builder"' in template
+
+
+def test_role_names_on_the_page_are_studios(site):
+    doc = soup(page(site))
+    for panel in doc.select(".bd-why"):
+        role = panel.select_one(".bd-why-role").get_text()
+        assert role.startswith(ROLE_NAMES[panel["data-slot"]])
+
+
+def test_the_matchday_squad_fact_offers_one_button_and_is_never_applied_by_default():
+    """L2 root step: on a held world (the warm run has read the named lists), availability
+    states who the last matchday squad left out, with one button whose link marks them; the
+    board keeps them until the reader presses it."""
+    from dataclasses import replace
+
+    import pytest as _pytest
+    import season_v4 as v4
+
+    patch = _pytest.MonkeyPatch()
+    offline(patch)
+    try:
+        w = world()
+        extremo = next(p for p in v4.SQUAD if p.name == "Rafa Extremo")
+        w.named[extremo.fd_id] = []
+        w.squads[v4.MADRID.id] = tuple(replace(p, born="2000-05-06") if p.name == "Ruben Banda"
+                                       else p for p in w.squads[v4.MADRID.id])
+        with TestClient(app_for(w, mediawiki=Wiki(born={"Ruben Banda": "2000-05-06"}))) as client:
+            catalog = client.app.state.catalog
+            client.portal.call(catalog.teams, "la-liga")
+            madrid = client.portal.call(catalog.madrid).value
+            for person in madrid.people:
+                if person.fd_id is not None:
+                    client.portal.call(catalog.named, person.ref.key)
+            reply = pick(client, "preset=recent")
+            line = reply["unavailable"]["not_named_last"]
+            assert line is not None and "Extremo" in line["sentence"]
+            doc = soup(page(client, PATH + "?preset=recent"))
+            fact = doc.select_one(".bd-availability .bd-not-named")
+            assert fact.p.get_text() == line["sentence"]
+            buttons = fact.select("a.bd-mark-them")
+            assert [b.get_text() for b in buttons] == [line["action"]] == ["Mark them unavailable"]
+            assert html.unescape(buttons[0]["href"]) == PATH + "?" + line["query"]
+            # Never applied by default: he is on the board, and nobody is marked unavailable.
+            plates = {p["data-number"] for p in doc.select(".bd-slots .bd-slot")}
+            assert str(extremo.shirt) in plates
+            assert doc.select(".bd-out-list li") == []
+            # Pressed, the link marks them, and the board re-picks without him.
+            marked = soup(page(client, html.unescape(buttons[0]["href"])))
+            assert str(extremo.shirt) not in {p["data-number"]
+                                              for p in marked.select(".bd-slots .bd-slot")}
+            assert str(extremo.shirt) in [li.select_one(".bd-out-number").get_text()
+                                          for li in marked.select(".bd-out-list li")]
+            # The named facts are football-data.org's: the page credits it.
+            assert "Football data provided by the Football-Data.org API" in page(
+                client, PATH + "?preset=recent")
+    finally:
+        patch.undo()
+
+
+# ------------------------------------------------------------------ the replay (root step L4)
+
+
+@pytest.fixture(scope="module")
+def replayed():
+    """The app with the replay on (root step L4, after E-14 ran), its La Liga clubs held so
+    the squad joins football-data.org's (synthetic data only)."""
+    with pytest.MonkeyPatch.context() as patch:
+        offline(patch)
+        patch.setattr(builder, "REPLAY", True)
+        with TestClient(app_for(world())) as found:
+            found.portal.call(found.app.state.catalog.teams, "la-liga")
+            yield found
+
+
+def test_a_played_match_replays_the_pick_from_the_facts_before_it(replayed):
+    past = replayed.get(B + "/options").json()["past"]
+    assert past, "the synthetic season has played matches"
+    item = past[0]
+    text = page(replayed, f"{PATH}?match={item['key']}")
+    doc = soup(text)
+    reply = replayed.get(B + f"/replay?match={item['key']}").json()
+    # REC 8.10's question and the replay's answer, from the server.
+    assert doc.h1.get_text() == reply["question"]
+    assert doc.h1.get_text().startswith("Which XI did these criteria pick before ")
+    assert doc.select_one(".page-answer").get_text() == reply["answer"]
+    # Each plate is the reply's pick, marked appeared, not, or not attributable.
+    plates = doc.select(".bd-slots .bd-slot[data-number]")
+    marks = {True: "yes", False: "no", None: "unknown"}
+    assert [(p["data-slot"], int(p["data-number"]), p["data-appeared"]) for p in plates] == [
+        (x["slot"], x["player"]["number"], marks[x["appeared"]]) for x in reply["xi"]]
+    note = doc.select_one(".bd-replay-note")
+    assert note is not None and reply["replay"]["sentence"] in note.get_text()
+    # The picker names the replayed match; no fixture is the chosen one.
+    current = doc.select('.bd-fixtures [aria-current="true"]')
+    assert len(current) == 1 and "Past matches" in current[0].get_text()
+    chosen = doc.select_one('.bd-past select[name=match] option[selected]')
+    assert chosen is not None and chosen["value"] == item["key"]
+    # Every change keeps the match first; a fixture leaves the replay.
+    fixtures = {a["href"] for a in doc.select("a.bd-fixture")}
+    assert fixtures and all("match=" not in href for href in fixtures)
+    for link in doc.select("a[data-bd-go]"):
+        if link["href"] in fixtures:
+            continue
+        assert link["href"].startswith(f"{PATH}?match={item['key']}"), link["href"]
+    for form in doc.select("form[data-bd-form]"):
+        names = [i["name"] for i in form.select("input[type=hidden]")]
+        if form.get("data-bd-key") in ("another-club", "past-match"):
+            assert "match" not in names
+        else:
+            assert names[:1] == ["match"], form
+    # Nothing to swap in a replay, and no list or ties for it.
+    assert doc.select("[data-bd-swap]") == [] and doc.select("[data-bd-reserve]") == []
+    assert doc.select_one("#bd-lists") is None and doc.select_one("#bd-ties") is None
+    assert scan_labels(visible_text(text)) == []
+    assert scan_labels([n["aria-label"] for n in doc.select("[aria-label]")]) == []
+
+
+def test_a_replay_link_has_one_form_and_a_refused_one_shows_the_default_pick(replayed):
+    key = replayed.get(B + "/options").json()["past"][0]["key"]
+    moved = replayed.get(f"{PATH}?preset=goals&match={key}", follow_redirects=False)
+    assert moved.status_code == 308
+    assert moved.headers["location"] == f"{PATH}?match={key}&preset=goals"
+    for asked, refusal in ((f"?match={key}&fixture=100008", "match_both"),
+                           ("?match=nowhere-v-nobody-2026-01-01", "match")):
+        text = page(replayed, PATH + asked, status=422)
+        doc = soup(text)
+        assert builder.MORE_REFUSALS[refusal] in doc.select_one(".bd-refused").get_text()
+        assert doc.h1.get_text() == "Which XI do your criteria pick against Norte?"
+    # The fragment is the page's main for the same replay.
+    whole = page(replayed, f"{PATH}?match={key}")
+    part = replayed.get(f"{PANEL}?match={key}", follow_redirects=False)
+    assert part.status_code == 200
+    assert main_of(whole)[main_of(whole).index(">") + 1:-len("</main>")] == part.text
+
+
+def test_without_the_flag_a_match_link_is_sent_to_the_next_fixture(site, monkeypatch):
+    monkeypatch.setattr(builder, "REPLAY", False)
+    moved = site.get(f"{PATH}?match=100001", follow_redirects=False)
+    assert moved.status_code == 308 and moved.headers["location"] == PATH
+    assert soup(page(site)).select_one(".bd-past") is None

@@ -610,29 +610,37 @@ def _opponent(match: Match, club: TeamRef) -> tuple[TeamRef, str]:
 # ------------------------------------------------------------------ the hero
 
 
+def _fixture_token(match: Match) -> str:
+    """A coming match as the lineup builder's link names it (``fixture=``): its
+    football-data.org id, else its key; the builder's canonical form, so the link is no 308."""
+    return str(match.fd_id) if match.fd_id is not None else match.key
+
+
 def _builder_action(facts: Facts) -> tuple[str, str] | None:
     """The lineup builder's action (TM-3), where the app serves the builder: on Real Madrid's
-    page against the next opponent; on the page of a club Real Madrid meet in La Liga or the
-    Champions League, against that club."""
+    page against the next match, named as the builder names a fixture (PLAN L3-B: a cup tie
+    against a club outside La Liga and the Champions League, or one at a neutral ground, is
+    that match, never another club's hypothetical fixture); on the page of a club Real Madrid
+    meet in La Liga or the Champions League, against their next meeting where one is to come,
+    else against that club (the builder's "another club", at home)."""
     if not facts.builder:
         return None
     if facts.madrid:
         upcoming = _upcoming(facts)
         if upcoming is None:
             return None
-        other, venue = _opponent(upcoming, facts.ref)
-        pairs = [("opponent", other.key)] + ([("venue", venue)] if venue != "neutral" else [])
+        other, _ = _opponent(upcoming, facts.ref)
         return (f"Build an XI against {other.short}",
-                "/lineup/builder" + _query(pairs))
+                "/lineup/builder" + _query([("fixture", _fixture_token(upcoming))]))
     shared = {"la-liga", "champions-league"} & set(facts.comps)
     if not shared:
         return None
     meeting = min((m for m in facts.matches if m.status in _TO_COME
+                   and (derive.day_of(m) or facts.today) >= facts.today
                    and (crosswalk.is_madrid(m.home) or crosswalk.is_madrid(m.away))),
                   key=_when, default=None)
-    pairs = [("opponent", facts.ref.key)]
-    if meeting is not None and meeting.competition != "supercopa":
-        pairs.append(("venue", "home" if crosswalk.is_madrid(meeting.home) else "away"))
+    pairs = ([("fixture", _fixture_token(meeting))] if meeting is not None
+             else [("opponent", facts.ref.key)])
     return (f"Build Real Madrid’s XI against {facts.ref.short}",
             "/lineup/builder" + _query(pairs))
 

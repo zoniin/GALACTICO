@@ -23,8 +23,9 @@ sentence (``sentences``). The browser computes no pick and no order (R10).
 - ``/facts`` (REC 9.3): the fact table, every catalogue criterion for every squad player as of
   the fixture's day, in the squad list's order (no other), each with its source and date.
 - ``/replay`` (REC 8.10, B12): the pick from the facts before a played match, each pick marked
-  appeared or not. Registered only where ``REPLAY`` is true, which root step L4 sets once E-14
-  has run; until then the address is not served (404), and ``/options`` lists no past match.
+  appeared or not. Registered only where ``REPLAY`` is true, which root step L4 set once E-14
+  had run; with it false the address is not served (404), and ``/options`` lists no past
+  match.
 
 **The link (PLAN 6.1, REC 8.9).** ``fixture`` (a listed fixture: its football-data.org id, else
 its key) or ``opponent`` + ``venue`` + ``competition`` (another club, on today's facts);
@@ -95,7 +96,7 @@ __all__ = [
     "router", "PREFIX", "CAP", "MENU", "RULES", "MOST", "MAX_LOCKS", "Query", "Refused",
     "parse_query", "canonical_pairs", "query_text", "Reads", "read", "compose", "options",
     "check", "LINES", "slot_list", "ties", "tie_sets", "fact_table", "replay", "REPLAY",
-    "past_matches", "MORE_LINES", "MORE_REFUSALS",
+    "past_matches", "played_match", "MORE_LINES", "MORE_REFUSALS",
 ]
 
 PREFIX = "/api/season/lineup/builder"
@@ -1268,7 +1269,8 @@ def options(reads: Reads) -> dict:
             "why": why})
     presets = [{"id": p.id, "label": p.label, "note": p.note,
                 "lists": {f: [t.text for t in p.lists[f]] for f in c.FAMILIES},
-                "available": p.withdrawn is None, "why": p.withdrawn}
+                "available": c.preset_withdrawn(p.id) is None,
+                "why": c.preset_withdrawn(p.id)}
                for p in c.PRESETS.values()]
     formations = {f: [{"role": s.id, "name": ROLE_NAMES[s.id], "family": c.family_of(s.id),
                        "x": _coords(f)[s.id]["x"], "y": _coords(f)[s.id]["y"]}
@@ -1278,7 +1280,7 @@ def options(reads: Reads) -> dict:
     rules.insert(2, {"id": "most", "label": "Most of one criterion among the eleven",
                      "sentence": say.rule_sentence("most.apps", "the criterion you choose"),
                      "criteria": list(MOST)})
-    # B12: no past match until root step L4 turns the replay on (``REPLAY``), newest first.
+    # B12: past matches only with the replay on (``REPLAY``, root step L4), newest first.
     past = [{"key": _token(m), "day": _iso(_day(m)), "competition": BY_SLUG[m.competition].name,
              "label": f"{_match_label(m)} · {day_label(_day(m), today)}"}
             for m in past_matches(reads)]
@@ -1396,7 +1398,9 @@ def list_sentence(*, role: str, players: int, levels: int, taker: str | None,
     """The list's head: "Right central midfield has 12 players on its list, on 5 levels;
     Medio takes it in this XI." """
     where = say.role_words(role)
-    text = (f"{where[0].upper()}{where[1:]} has {say.count(players, 'player')} on its list, "
+    where = f"{where[0].upper()}{where[1:]}"
+    text = (f"{where} has no player left on its list" if not players else
+            f"{where} has {say.count(players, 'player')} on its list, "
             f"on {say.count(levels, 'level')}")
     text += f"; {taker} takes it in this XI." if taker else "; no XI is picked."
     if out:
@@ -1406,16 +1410,25 @@ def list_sentence(*, role: str, players: int, levels: int, taker: str | None,
 
 
 def behind_sentence(*, above: Sequence[str], noun: str | None, mine: str | None = None,
-                    theirs: str | None = None, position: str | None = None) -> str:
+                    theirs: str | None = None, position: str | None = None,
+                    floor: int | None = None, order: str | None = None) -> str:
     """What puts a level behind the one before it (REC 3.6's "the deciding fact"): "Behind
     Valverde on appearances in all competitions: 15 to 17." Where listed position decides
     (``noun`` is ``None``, ``position`` the level before's class): "Behind Valverde: his
-    Wikipedia article lists this position first." """
+    Wikipedia article lists this position first." Where a floor decides (a yes or no, so the
+    counts are not compared): "Behind Valverde, who meets your floor of 3 on appearances in
+    the last 6 matches; this level is below it." ``order`` names a direction other than "more
+    first" ("fewer first", "older first"), so that "1 to 0" reads the right way round."""
     names = _some_names(above)
     if noun is None:
         one, many = _CLASS_BEHIND[position or "D"]
         return f"Behind {names}: {one if len(above) == 1 else many}."
-    return f"Behind {names} on {noun}: {mine} to {theirs}."
+    if floor is not None:
+        meet = "meets" if len(above) == 1 else "meet"
+        rest = ("this level is below it" if mine == "below it"
+                else "this level’s count is not known")
+        return f"Behind {names}, who {meet} your floor of {floor} on {noun}; {rest}."
+    return f"Behind {names} on {noun}: {mine} to {theirs}" + (f" ({order})." if order else ".")
 
 
 def every_sentence(names: Sequence[str], *, slots: int = 11, alternatives: int = 0) -> str:
@@ -1512,10 +1525,12 @@ def _behind(pick: Pick, slot: str, token: c.Token, above: Sequence[str], player:
             p.positions, p.group, slot, pick.query.allow) or "D")
     fact_a, fact_b = pick.asof.fact(player, token.key), pick.asof.fact(other, token.key)
     span = _span(token, fact_a)
-    return behind_sentence(above=names,
-                           noun=say.versus_noun(token.id, window=span, floor=token.floor),
+    order = (c.direction_words(token).lower() if token.floor is None and (
+        token.direction != "more" or token.id == "age") else None)
+    return behind_sentence(above=names, noun=say.versus_noun(token.id, window=span),
                            mine=_shown(token, fact_a, None, pick, player),
-                           theirs=_shown(token, fact_b, None, pick, other))
+                           theirs=_shown(token, fact_b, None, pick, other),
+                           floor=token.floor, order=order)
 
 
 def slot_list(reads: Reads, query: Query, fixture: Fixture, role_text: str | None) -> dict:
@@ -1601,8 +1616,8 @@ def ties(reads: Reads, query: Query, fixture: Fixture) -> dict:
             "credits": list(reads.credits),
             "attribution": site_nav.FD_ATTRIBUTION if FD in reads.credits else None}
     if xi is None:
-        return {**base, "count": 0, "more": False, "sentence": NO_TIES, "xi": [],
-                "alternatives": [], "necessary": [], "possible": [], "every": None,
+        return {**base, "count": 0, "more": False, "sentence": NO_TIES, "levels": [],
+                "xi": [], "alternatives": [], "necessary": [], "possible": [], "every": None,
                 "some": None}
     every, some = tie_sets(xi)
     alternatives = xi.alternatives(3)
@@ -1713,10 +1728,11 @@ def fact_table(reads: Reads, fixture: Fixture) -> dict:
 # ------------------------------------------------------------------ /replay (B12: off)
 
 
-REPLAY = False
+REPLAY = True
 """B12 (PLAN L3-B, ADR-0039): ``/replay`` is registered, and ``/options`` lists past matches,
-only where this is true. Root step L4 sets it once E-14 has run; a router reads it when it is
-built, so an app built before then does not serve the address (404)."""
+only where this is true. Root step L4 set it on 30 November 2026, once E-14 had run (parts A
+and B, each with its determinism re-run); a router reads it when it is built, so an app built
+with it false serves no replay (404) and lists no past match."""
 
 
 def _match_label(match: Match) -> str:

@@ -475,17 +475,23 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
     # is served on both.
     # Re-pinned in wave P3 (PLAN P3-A, P3-B, ADR-0037): Search (/search) and Following
     # (/following) are served on both.
+    # Re-pinned in wave L3 (PLAN L3-A, ADR-0038): the lineup builder (/lineup/builder) is
+    # served on both.
     assert set(pages) == ({"/match-centre", "/match-centre/leagues", "/match-centre/scouting",
                            "/lineup", "/about", "/competitions", "/teams/86-real-madrid",
-                           "/search", "/following"}
+                           "/search", "/following", "/lineup/builder"}
                           if app == "hosted"
                           else {spec.path for spec in site_nav.PAGES.values()
                                 if spec.path and not spec.file.startswith("season/")}
                           | {"/match-centre", "/competitions", "/teams/86-real-madrid",
-                             "/search", "/following"})
+                             "/search", "/following", "/lineup/builder"})
     for path in [*pages, "/"]:
         reply = client.get(path)
-        assert reply.status_code == 200 and reply.headers["content-type"].startswith("text/html")
+        # Re-pinned in wave L3 (PLAN L3-A, ADR-0038): the builder picks from Wikipedia's squad
+        # list, which this test's apps do not read, so it answers its designed 503 (REC 8.6),
+        # inside the shell like every page.
+        assert reply.status_code == (503 if path == "/lineup/builder" else 200), path
+        assert reply.headers["content-type"].startswith("text/html")
         html = reply.text
         assert "<!--shell:" not in html and "<!--slot:" not in html, path
         parts = _shell_of(html)
@@ -497,7 +503,9 @@ def test_every_page_is_served_inside_the_shell_with_links_the_app_serves(app, re
             next(h for h in item.hrefs if h in served) for item in site_nav.NAV
             if any(h in served for h in item.hrefs)]
         for href, _, _ in links:
-            assert client.get(href).status_code == 200, href
+            # Lineup opens the builder: its designed 503 here, as above (wave L3).
+            assert client.get(href).status_code == (
+                503 if href == "/lineup/builder" else 200), href
         current = [key for _, key, mark in links if mark]
         # Re-pinned in wave P3 (PLAN P3-A, PR 3.3, ADR-0037): Search is under no destination
         # (the header's form shows it), as About is.
@@ -563,9 +571,11 @@ def test_a_missing_page_is_the_sites_own_page_and_an_api_keeps_its_json(hosted):
         assert "<title>Page not found · Galáctico</title>" in page
         # Re-pinned (H23): the ways on are the navigation the app serves, Players included
         # (was Matches, Table and Lineup only). Re-pinned in wave P4 (the nav switch,
-        # ADR-0037): PR 3.1's five destinations.
+        # ADR-0037): PR 3.1's five destinations. Re-pinned in wave L3 (PLAN L3-A, ADR-0038):
+        # Lineup opens the builder, which the app now serves (B6, P-D13).
         assert re.findall(r'<a class="ui-btn[^"]*" href="([^"]+)"', page) == [
-            "/match-centre", "/competitions", "/teams/86-real-madrid", "/lineup", "/following"]
+            "/match-centre", "/competitions", "/teams/86-real-madrid", "/lineup/builder",
+            "/following"]
         assert page.count("ui-btn-primary") == 1
         assert '"detail"' not in page
         assert scan_labels(shell.visible_text(reply.text)) == []
@@ -588,8 +598,10 @@ def test_the_local_app_answers_a_missing_page_with_the_same_designed_page(local)
     assert "<h1>That page isn’t here</h1>" in page and '<header class="site-header"' in page
     # Re-pinned in wave P4 (the nav switch, ADR-0037): PR 3.1's five destinations; the
     # archive's Squad depth is under Real Madrid now, not a destination of its own.
+    # Re-pinned in wave L3 (PLAN L3-A, ADR-0038): Lineup opens the builder (B6, P-D13).
     assert re.findall(r'<a class="ui-btn[^"]*" href="([^"]+)"', page) == [
-        "/match-centre", "/competitions", "/teams/86-real-madrid", "/lineup", "/following"]
+        "/match-centre", "/competitions", "/teams/86-real-madrid", "/lineup/builder",
+        "/following"]
     assert scan_labels(shell.visible_text(reply.text)) == []
     for path, headers in (("/api/nope", browser), ("/static/nope.css", browser), ("/nope", {})):
         reply = local.get(path, headers=headers)
@@ -775,9 +787,11 @@ def test_the_hosted_bundle_ships_what_the_hosted_app_reads_and_no_archive_page(h
     # Matches is the season page, and the old board (its old links) still ships (P0-A R4).
     # Re-pinned in wave P2 (PLAN P2-B, ADR-0037): Real Madrid's page, shipped by web/season/**.
     # Re-pinned in wave P3 (PLAN P3-A, P3-B, ADR-0037): Search's and Following's pages.
+    # Re-pinned in wave L3 (PLAN L3-A, ADR-0038): the lineup builder's page.
     assert hosted_pages == {"season/matches.html", "leagues.html", "scouting.html",
                             "studio.html", "about.html", "season/competitions.html",
-                            "season/team.html", "season/search.html", "season/following.html"}
+                            "season/team.html", "season/search.html", "season/following.html",
+                            "season/builder.html"}
     board = site_nav.PAGES["board"].file
     for name in sorted(hosted_pages | {board, site_nav.MISSING.file} | set(HOSTED)):
         assert _shipped(f"web/{name}", patterns), name

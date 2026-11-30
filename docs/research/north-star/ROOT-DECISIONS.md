@@ -28,10 +28,19 @@ kinds of deliverable, and nothing else is allowed:
 
 ## 1. Non-negotiables (the constitution, restated as rules)
 
-- R1 No overall rating of anything, ever. No per-player scalar that orders players by
-  merit. Per-player outputs are vectors keyed by declared requirement, or categorical
-  facts with an exact definition. Candidate lists are ordered by an explicit,
-  user-visible, declared key and say so; ties stay ties.
+- R1 No overall rating of anything, ever. No per-player scalar that orders players by merit,
+  and no number per player that combines two facts. Per-player outputs are vectors keyed by
+  declared requirement or criterion, or categorical facts with an exact definition.
+  Candidate lists are ordered by an explicit, user-visible, declared key and say so; ties
+  stay ties.
+- R1a (the one exception, ADR-0038) The current-season lineup builder may pick a formation
+  and an XI: each position's eligible players are ordered by named catalogue criteria in the
+  reader's order (lexicographically, never weighted); the XI is the exact assignment giving
+  the most positions their first player, then their second, and so on, ties broken by
+  declared keys and shown; the formation is chosen by a declared rule, and an opponent fact
+  chooses one only through a rule the reader writes. Every pick carries the server's sentence
+  of the facts that placed him. Nothing else may order players by more than one key, and
+  nothing anywhere may combine criteria into one number per player.
 - R2 Every number carries an evidence class and provenance. Composition takes the weakest.
 - R3 Names describe the numerator. "Conceded final-third entries, left share", never
   "weak left side". "Vulnerability", "weakness", "dominance", "momentum", "fit score",

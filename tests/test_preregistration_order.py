@@ -31,6 +31,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PREREGISTERED = "experiments/preregistered"
 RESULTS = "results.json"
+RESULT_FILES = (RESULTS, "results.part_a.json", "results.part_b.json")
+"""Every name a results file has: E-14 writes one per part (root step L4); the first of them
+committed is the experiment's first result."""
 # What is frozen before a run. The protocols put every threshold in config.json
 # ("All thresholds live in config.json"), so where one exists it is protocol too.
 PROTOCOL = ("preregistration.md", "config.json", "PIPELINE.md", "descriptor_test_vectors.json")
@@ -90,8 +93,9 @@ def strictly_before(root: Path, earlier: str, later: str) -> bool:
 def executed(root: Path) -> list[tuple[str, str]]:
     """(experiment, protocol file) for every experiment that has results on disk."""
     pairs = []
-    for results in sorted((root / PREREGISTERED).glob(f"E-*/{RESULTS}")):
-        directory = results.parent
+    for directory in sorted(p for p in (root / PREREGISTERED).glob("E-*") if p.is_dir()):
+        if not any((directory / name).exists() for name in RESULT_FILES):
+            continue
         # The preregistration is required, so it is listed even when it is missing.
         pairs += [(directory.name, name) for name in PROTOCOL
                   if name == PROTOCOL[0] or (directory / name).exists()]
@@ -99,9 +103,19 @@ def executed(root: Path) -> list[tuple[str, str]]:
 
 
 def results_commit(root: Path, experiment: str) -> str | None:
-    """The commit that first added the results, or None if they are not committed."""
-    added = commits(root, f"{PREREGISTERED}/{experiment}/{RESULTS}", added_only=True)
-    return added[-1] if added else None
+    """The commit that first added any of the results, or None if none is committed."""
+    firsts = []
+    for name in RESULT_FILES:
+        added = commits(root, f"{PREREGISTERED}/{experiment}/{name}", added_only=True)
+        if added:
+            firsts.append(added[-1])
+    if not firsts:
+        return None
+    first = firsts[0]
+    for other in firsts[1:]:
+        if strictly_before(root, other, first):
+            first = other
+    return first
 
 
 def order_problem(root: Path, experiment: str, protocol: str) -> str | None:
@@ -152,11 +166,13 @@ def committed_results(root: Path, experiment: str) -> None:
 
 
 def test_the_executed_experiments_are_found() -> None:
-    """Three experiments have results today. A glob that matched none of them
-    would leave every test below with nothing to do."""
+    """Four experiments have results today. A glob that matched none of them
+    would leave every test below with nothing to do. E-14's are one file per part
+    (root step L4)."""
     found = {experiment for experiment, _ in EXECUTED}
     assert {"E-02-metronome-confirmatory", "E-07-lineup-transport",
-            "E-08-partial-history"} <= found
+            "E-08-partial-history", "E-14-builder-agreement"} <= found
+    assert ("E-14-builder-agreement", "config.json") in EXECUTED
     assert all((experiment, "preregistration.md") in EXECUTED for experiment in found)
 
 

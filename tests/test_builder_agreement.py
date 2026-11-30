@@ -1053,18 +1053,56 @@ def test_the_runners_reads_go_through_the_environments_proxy(monkeypatch):
     assert not isinstance(runner.outbound()._pool, httpcore.AsyncHTTPProxy)
 
 
-def test_the_builder_says_e14_has_not_run_in_the_pipelines_words():
-    """ADR-0039: while E-14 is not run, every pick's ``lines.agreement`` says what the check is,
-    then the protocol's not-run line and its denial, in the pipeline's own words. The product
-    keeps its own copy (it never imports ``galactico.validation``); this test holds the two
-    equal, so a change to either fails here (root step L2)."""
+def test_the_builder_prints_e14s_committed_about_lines_in_the_pipelines_words():
+    """ADR-0039, root step L4: E-14 has run once, so every pick's ``lines.agreement`` says
+    what the check is, then the About lines its committed results give (``about_lines`` over
+    the committable reports, consequence (1)), then the withdrawal consequence (2) made. The
+    product keeps its own copy (it never imports ``galactico.validation``); this test ties
+    every line to the committed results files and the pipeline's sentence shapes, so a change
+    to either fails here. Replaces root step L2's not-run test."""
+    from galactico.match_centre.builder import criteria as c
     from galactico.match_centre.builder import sentences as say
 
-    intro, not_run, denial = say.AGREEMENT
-    head, _, reason = E.ABOUT_NOT_RUN.partition("{reason}")
-    assert not reason and not_run.startswith(head) and not_run.endswith(".")
-    assert not_run == E.ABOUT_NOT_RUN.format(reason=not_run[len(head):])
-    assert denial == E.ABOUT_DENIAL
-    assert not any(ch.isdigit() for line in say.AGREEMENT for ch in line)
+    folder = ROOT / "experiments" / "preregistered" / "E-14-builder-agreement"
+    part_a = json.loads((folder / "results.part_a.json").read_text(encoding="utf-8"))
+    part_b = json.loads((folder / "results.part_b.json").read_text(encoding="utf-8"))
+    for results in (part_a, part_b):
+        assert results["digest"] == E.digest(results["report"])
+        assert results["protocol_commit"] == "5732636298acc69143a12300ffa079a02a94b013"
+    lines = E.about_lines(part_a["report"], part_b["report"])
+    assert part_a["about"] == E.about_lines(part_a["report"])
+    assert part_b["about"] == E.about_lines(None, part_b["report"])
+    withdrawn = [E.ABOUT_WITHDRAWN.format(label=PRESETS[pid].label)
+                 for pid in c.E14_WITHDRAWN]
+    assert [c.E14_WITHDRAWN[pid] for pid in c.E14_WITHDRAWN] == withdrawn == [
+        E.ABOUT_WITHDRAWN.format(label="Rotation")]
+    intro, *rest = say.AGREEMENT
+    assert rest == [*lines, *withdrawn]
+    assert intro.startswith("A registered check compares")
+    assert E.ABOUT_DENIAL in say.AGREEMENT and E.ABOUT_BOUND in say.AGREEMENT
     for line in say.AGREEMENT:
         assert scan_labels([line]) == [], line
+    # The committed reports hold no football-data.org row's figures (ADR-0036, R7).
+    assert part_a["report"]["sources"]["appearances"] == "wikipedia"
+    for arm in part_a["report"]["arms"]:
+        for row in arm["rows"]:
+            assert "held_locally" in row or set(row.get("reads", ())) <= E.COMMITTABLE, row
+    assert all("N_k" not in json.dumps(arm) for arm in part_a["report"]["arms"])
+
+
+def test_e14s_withdrawal_hides_the_preset_and_keeps_the_registered_presets():
+    """Consequence (2), fixed in advance: a preset whose picks appeared no more often than its
+    random draw in the arms with no one unavailable is withdrawn. The product refuses it and
+    shows it unavailable with its line; the registered presets (the protocol's frozen config)
+    are unchanged, so the pipeline's synthetic cases still run it."""
+    from galactico.match_centre.builder import criteria as c
+
+    registered = json.loads((ROOT / "experiments" / "preregistered" / "E-14-builder-agreement"
+                             / "config.json").read_text(encoding="utf-8"))
+    assert registered["frozen"] == E.frozen_config()
+    assert "rotation" in E.offered_presets() and PRESETS["rotation"].withdrawn is None
+    refused = c.normalise("", "rotation")
+    assert isinstance(refused, c.Refusal) and refused.sentence == c.E14_WITHDRAWN["rotation"]
+    assert c.preset_withdrawn("rotation") == c.E14_WITHDRAWN["rotation"]
+    assert c.preset_withdrawn("season") is None
+    assert c.preset_withdrawn("experience") == PRESETS["experience"].withdrawn

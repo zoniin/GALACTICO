@@ -15,7 +15,7 @@ club, a player or a competition, with accents, case and punctuation set aside.
 | **Matches** | `/` and `/match-centre`: every competition's matches by day, Real Madrid's first, with In play now and your Following; `/matches/{id}-{home}-v-{away}-{date}`: one match | `/match`: Match reports (Match Lab) |
 | **Leagues** | `/competitions`: every competition, Real Madrid's first; `/competitions/{slug}`: its table, matches, goals and clubs; `/teams/{id}-{slug}`: a club; `/match-centre/leagues`: the tables worked out from results | — |
 | **Real Madrid** | `/teams/86-real-madrid`: the club this season (overview, matches, squad, season, transfers); `/players/{id}-{slug}`: a player; `/match-centre/scouting`: goals by opponent | `/player`: Player profiles (Player Lab); `/squad` and `/transfer`: Squad depth and Signings (Squad Lab and Transfer Lab) |
-| **Lineup** | `/lineup`: the Lineup board, pick and share an XI | `/xi`: Check against targets (XI Lab) |
+| **Lineup** | `/lineup/builder`: the lineup builder, the XI your criteria pick against an opponent, and why; `/lineup`: the Lineup board, pick and share an XI | `/xi`: Check against targets (XI Lab) |
 | **Following** | `/following`: the clubs, players and matches you follow, kept on this device (Real Madrid by default); no account and no cookie | — |
 
 `/search` answers the header's search with clubs, players and competitions in a declared order
@@ -59,6 +59,50 @@ runs only on a local install. A shared link shows the page's own description, an
 lineup or match its server sentence, in the preview card.
 
 ## Lineup
+
+### The lineup builder
+
+[Open the lineup builder](https://galactico-sandy.vercel.app/lineup/builder) to ask "Which XI do
+your criteria pick against Norte?" and get the server's answer: a formation, eleven players on
+the pitch, and for each one why he is picked. It works in three steps:
+
+1. **The opponent.** Real Madrid's next five fixtures, another club at home or away (on
+   today's facts), or Past matches, which replays a played match from the facts recorded
+   before it and ticks the picks who appeared in it.
+2. **The criteria.** Six presets (Season use, Recent appearances, Goals, Rotation, This
+   competition, Against this part of the table), or "Adjust criteria": for each position
+   family, up to four named facts from a published catalogue (listed position, appearances in
+   all competitions or this one, appearances in the last N matches, matchday squads, goals,
+   days since his last appearance, goals against this club since 2023/24, age, and more), each
+   with its definition, source and date. Move one up or down, flip its direction, give it a
+   window or a floor.
+3. **The XI.** Each position's eligible players are ordered by your criteria in your order,
+   the first deciding and the next only where two are level; the XI is the exact assignment
+   that gives the most positions the first player on their list, then the most their second,
+   and so on. Ties stay ties: they are broken by lower shirt numbers, said so, and the tied
+   XIs are one disclosure away. Tap a plate for "Why he is picked": the server's sentence,
+   each fact with its source and date, the next players on that list, and Lock here, Mark
+   unavailable and Swap.
+
+The four formations are compared under the same criteria, each as a mini board with how many
+positions get their first player. No free source records the formation either club has used,
+so nothing maps an opponent to a shape: the opponent changes the picks through the fixture's
+own facts (this competition, home or away, the opponent's part of the table, earlier meetings).
+There is no rating, no score and no "best": the page picks by the criteria you can see, and
+nothing combines them into one number per player (ADR-0038, R1a). Every change is a link, so a
+copied link reopens the same criteria and the page works with script off; "Open on the lineup
+board" takes the eleven to the Lineup board.
+
+E-14, a check registered before any figure was worked out (ADR-0039), compared each preset's
+picks with who appeared in Real Madrid's matches and, in a replay of the 2017/18 archive, with
+who started; its fixed lines are in the page's About. It is a check of the machinery, never a
+measure of the picks or a prediction.
+
+![The lineup builder: the opponent, the criteria, and the XI they pick with why each player is picked](docs/screenshots/23-lineup-builder.png)
+
+![The lineup builder on a phone: the reasons for one pick in a bottom sheet](docs/screenshots/24-lineup-builder-mobile.png)
+
+### The Lineup board
 
 [Open the lineup](https://galactico-sandy.vercel.app/lineup) to pick Madrid’s current XI.
 The board opens on the XI the server proposes by a declared key, stated on the board: the

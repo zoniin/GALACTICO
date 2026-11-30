@@ -6,7 +6,8 @@ per-position criteria pick, why each player is picked, and how the pick changes 
 criteria, the opponent, a lock or an unavailable player change. It reads exactly the object the
 JSON reads (M-02), only through ``routes``' public functions: ``read``, ``parse_query``,
 ``resolve``, ``settle_hypothetical``, ``clubs``, ``canonical_pairs``, ``query_text``,
-``compose``, ``options`` and ``check``; and the opponent card's ``read_card``. The server writes
+``compose``, ``options``, ``check``, ``slot_list`` (a position's whole list) and ``ties`` (who
+is in every tied XI); and the opponent card's ``read_card``. The server writes
 every sentence, every order and every link (R10): each control is a link or a GET form whose
 address the server wrote, so the page works with script off, and with script on
 ``web/season/builder.js`` asks this module's fragment (``/api/season/lineup/builder/panel``,
@@ -48,8 +49,9 @@ set it, against the pick, position by position.
 **Addresses.** One canonical address per view, as the API's (``canonical_pairs``), plus the
 page's own extras in a fixed order: ``xi`` (an edited lineup), ``list`` (the position whose
 whole list is open), ``ties`` (who is in every tied XI); anything else is a 308. Cache states
-as the API's: ``builder``, ``degraded`` where a read was partial, ``missing`` for a 422; a 503
-carries no lifetime.
+as the API's: ``builder``, ``degraded`` where the pick's reads were partial (the opponent's card
+names what it has not read, line by line, and does not shorten the page's lifetime),
+``missing`` for a 422; a 503 carries no lifetime.
 
 Claim: every number on the page is a field of the pick's reply or of the card's, or a count of
 its rows (a test recomputes them). Non-claim: nothing here combines criteria into one number
@@ -58,10 +60,13 @@ per player, orders a list the reply did not order, or says a pick will play (R1a
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import date
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -74,7 +79,8 @@ from ..season.catalog import CREDIT_ORDER
 from ..season.competitions import BY_SLUG
 from ..season.model import TeamRef
 from ..season.views import season
-from ..studio import ROLE_NAMES
+from ..season.views.following import covers, read_named
+from ..studio import FORMATIONS, ROLE_NAMES
 from . import assign as a
 from . import criteria as c
 from . import page_copy as copy
@@ -144,6 +150,17 @@ _OUT = _icon('<circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" 
              'stroke-width="1.7"/><path d="M5.6 14.4l8.8-8.8" stroke="currentColor" '
              'stroke-width="1.7"/>')
 
+_TICK = _icon('<path d="M4.5 10.5 8.2 14l7.3-8" fill="none" stroke="currentColor" '
+              'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+              "bd-seen-icon")
+_NOT = _icon('<path d="M6 6l8 8M14 6l-8 8" fill="none" stroke="currentColor" '
+             'stroke-width="2.2" stroke-linecap="round"/>', "bd-seen-icon")
+_PAST = _icon('<path d="M4.2 10a5.8 5.8 0 1 0 1.7-4.1M4 3.5v3h3" fill="none" '
+              'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+              'stroke-linejoin="round"/><path d="M10 7v3.2l2.2 1.4" fill="none" '
+              'stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>')
+_SEEN = {True: "yes", False: "no"}
+
 _MARKINGS = (
     '<svg class="ln-markings" viewBox="0 0 640 440" preserveAspectRatio="none" '
     'aria-hidden="true" focusable="false"><g fill="none"><rect x="17" y="16" width="606" '
@@ -152,16 +169,38 @@ _MARKINGS = (
     'd="M279 78q41 32 82 0 M279 362q41-32 82 0 M17 27q11 0 11-11 M612 16q0 11 11 11 M17 413q11 '
     '0 11 11 M612 424q0-11 11-11"/></g><g class="ln-spots"><circle cx="320" cy="220" r="2.8"/>'
     '<circle cx="320" cy="62" r="2.5"/><circle cx="320" cy="378" r="2.5"/></g></svg>')
-_MINI_MARKINGS = (
-    '<svg class="bd-mini-lines" viewBox="0 0 100 130" preserveAspectRatio="none" '
-    'aria-hidden="true" focusable="false"><g fill="none"><rect x="3" y="3" width="94" '
-    'height="124" rx="1"/><path d="M3 65H97 M30 3v15h40V3 M30 127v-15h40v15"/><circle cx="50" '
-    'cy="65" r="9"/></g></svg>')
+_MINI_MARKINGS = _MARKINGS.replace('class="ln-markings"', 'class="bd-mini-lines"')
+"""A mini board's markings: the board's own pitch, drawn small."""
 
 
-def _href(query: api.Query, extra: Sequence[tuple[str, str]] = ()) -> str:
+_MATCH: ContextVar[str | None] = ContextVar("builder_replay_match", default=None)
+"""The played match a replay view is composed for (its link's ``match=`` token), else
+``None``: every link and form of that view keeps it first, as ``routes.replay``'s link does,
+except the ones that leave the replay (a fixture, another club)."""
+
+
+def _with_match(pairs: Sequence[tuple[str, str]]) -> list[tuple[str, str]]:
+    token = _MATCH.get()
+    if token is None or any(k in ("match", "fixture", "opponent") for k, _ in pairs):
+        return list(pairs)
+    return [("match", token), *pairs]
+
+
+def _href(query: api.Query, extra: Sequence[tuple[str, str]] = (), *,
+          keep: bool = True) -> str:
     pairs = api.canonical_pairs(query, extra=extra)
+    if keep:
+        pairs = _with_match(pairs)
     return PATH + (f"?{api.query_text(pairs)}" if pairs else "")
+
+
+def _raw(text: str | None) -> str:
+    """The page's address for a query the reply wrote (a repair, "Mark them unavailable"),
+    the replay's match kept first."""
+    token = _MATCH.get()
+    if token is not None:
+        text = f"match={token}" + (f"&{text}" if text else "")
+    return f"{PATH}?{text}" if text else PATH
 
 
 def _go(href: str, body: str, cls: str, *, key: str | None = None, said: str | None = None,
@@ -194,9 +233,18 @@ def _form(body: str, pairs: Iterable[tuple[str, str]], skip: Iterable[str], *, c
     (hidden), so the address it sends differs from this one by that choice alone. The page
     answers a spelling out of the canonical one with a 308 (the script follows it)."""
     named = f' aria-label="{e(label)}"' if label else ""
+    pairs = _with_match(list(pairs))
     return (f'<form class="{cls}" method="get" action="{PATH}" data-bd-form{named}>'
             f"{_hidden(pairs, skip)}{body}"
             f'<button class="ui-btn bd-apply" type="submit">{copy.APPLY}</button></form>')
+
+
+_SHAPE = re.compile(r"\b\d-\d-\d(?:-\d)?\b")
+
+
+def _nobreak(text: str) -> str:
+    """``text`` escaped, each formation in it ("4-2-3-1") kept on one line."""
+    return _SHAPE.sub(lambda m: f'<span class="bd-nobreak">{m.group(0)}</span>', e(text))
 
 
 def _family_words(family: str) -> str:
@@ -213,6 +261,9 @@ def _day(text: str | None, today: date) -> str | None:
 
 
 def _source_name(provider: str | None) -> str:
+    """A source as a fact's row names it ("Wikipedia", "football-data.org")."""
+    if provider in copy.SOURCE_NAMES:
+        return copy.SOURCE_NAMES[provider]
     if provider and provider in site_nav.SOURCES:
         return site_nav.SOURCES[provider].name
     return provider or ""
@@ -300,11 +351,14 @@ def _make_available(query: api.Query, number: int) -> api.Query:
 # ------------------------------------------------------------------ the header
 
 
-def _actions(reply: Mapping[str, Any] | None) -> str:
+def _actions(reply: Mapping[str, Any] | None, board: str | None = None) -> str:
+    """The page's actions; ``board`` is "Open on the lineup board"'s address where it is not
+    the pick's (an edited lineup's)."""
     parts = []
-    if reply is not None and reply["share"]["board"]:
+    board = board or (reply["share"]["board"] if reply is not None else None)
+    if board:
         parts.append(f'<a class="ui-btn ui-btn-primary bd-board-link" '
-                     f'href="{e(reply["share"]["board"])}">{_PITCH}{copy.OPEN_BOARD}</a>')
+                     f'href="{e(board)}">{_PITCH}{copy.OPEN_BOARD}</a>')
     if reply is not None:
         share = reply["share"]
         parts.append(f'<button type="button" class="ui-btn page-copy" '
@@ -343,7 +397,7 @@ def _fixture_card(item: Mapping[str, Any], query: api.Query, *, href_key: str | 
             f'<span class="bd-fixture-meta">{e(mark)} · {e(item["competition"]["name"])}</span>')
     target = _fixture(query, href_key)
     label = f"{item['label']}"
-    return _go(_href(target), body, "bd-fixture", key=f"fixture-{item['key']}",
+    return _go(_href(target, keep=False), body, "bd-fixture", key=f"fixture-{item['key']}",
                current=current, label=label, said=label)
 
 
@@ -375,9 +429,9 @@ def _another_club(menus: Mapping[str, Any], query: api.Query, fixture: Any | Non
             f'<button class="ui-btn ui-btn-primary" type="submit">{copy.PICK_AGAINST}</button>'
             "</form>")
     current = chosen is not None
-    return (f'<details class="bd-another"{" open" if current else ""} data-bd-key="another">'
-            f'<summary class="bd-fixture bd-fixture-another"'
-            f'{" aria-current=\"true\"" if current else ""}>'
+    marked = ' aria-current="true"' if current else ""
+    return (f'<details class="bd-another" data-bd-key="another">'
+            f'<summary class="bd-fixture bd-fixture-another"{marked}>'
             f'<span class="bd-fixture-when">{copy.ANOTHER_CLUB}</span>'
             f'<span class="bd-fixture-club"><span class="bd-plus" aria-hidden="true">{_PLUS}'
             f'</span><span class="bd-fixture-name">'
@@ -387,8 +441,41 @@ def _another_club(menus: Mapping[str, Any], query: api.Query, fixture: Any | Non
             f"{form}</div></details>")
 
 
+def _past_matches(menus: Mapping[str, Any], query: api.Query,
+                  replay: Mapping[str, Any] | None) -> str:
+    """Past matches (REC 8.3, 8.10): a GET form of Real Madrid's played matches
+    (``routes.options``' ``past``, newest first), which opens the replay of one."""
+    past = menus.get("past") or []
+    if not past:
+        return ""
+    chosen = _MATCH.get() if replay is not None else None
+    options = "".join(
+        f'<option value="{e(m["key"])}"{" selected" if m["key"] == chosen else ""}>'
+        f'{e(m["label"])}</option>' for m in past)
+    pairs = [p for p in api.canonical_pairs(query)
+             if p[0] not in ("fixture", "opponent", "venue", "competition")]
+    form = (f'<form class="bd-past-form" method="get" action="{PATH}" data-bd-form '
+            f'data-bd-key="past-match"><label class="bd-field"><span class="bd-field-label">'
+            f'{copy.MATCH}</span><select name="match" class="ui-select">{options}</select>'
+            f"</label>{_hidden(pairs)}"
+            f'<button class="ui-btn ui-btn-primary" type="submit">{copy.REPLAY_GO}</button>'
+            "</form>")
+    current = replay is not None
+    marked = ' aria-current="true"' if current else ""
+    name = e(replay["opponent"]) if current else "Any played match"
+    meta = e(replay["meta"]) if current else copy.PAST_MATCHES_META
+    return (f'<details class="bd-past" data-bd-key="past">'
+            f'<summary class="bd-fixture bd-fixture-another"{marked}>'
+            f'<span class="bd-fixture-when">{copy.PAST_MATCHES}</span>'
+            f'<span class="bd-fixture-club"><span class="bd-plus" aria-hidden="true">{_PAST}'
+            f'</span><span class="bd-fixture-name">{name}</span></span>'
+            f'<span class="bd-fixture-meta">{meta}</span></summary>'
+            f'<div class="bd-another-body"><p class="bd-note">{copy.PAST_MATCHES_NOTE}</p>'
+            f"{form}</div></details>")
+
+
 def _opponents(menus: Mapping[str, Any], query: api.Query, fixture: Any | None,
-               today: date) -> str:
+               today: date, replay: Mapping[str, Any] | None = None) -> str:
     cards = []
     for n, item in enumerate(menus["fixtures"]):
         current = (fixture is not None and not fixture.hypothetical
@@ -396,15 +483,19 @@ def _opponents(menus: Mapping[str, Any], query: api.Query, fixture: Any | None,
         cards.append(_fixture_card(item, query, href_key=None if n == 0 else item["key"],
                                    current=current, today=today))
     cards.append(_another_club(menus, query, fixture))
+    past = _past_matches(menus, query, replay)
+    if past:
+        cards.append(past)
     note = ""
     if fixture is not None and fixture.hypothetical:
         note = f'<p class="bd-note bd-note-hypothetical">{e(say.HYPOTHETICAL)}</p>'
     return (f'<section class="bd-control bd-opponents" aria-labelledby="bd-step-1">'
             f"{_step(1, copy.STEP_OPPONENT, 'bd-step-1')}"
+            f'<div class="bd-control-body">'
             f'<div class="bd-fixtures" role="list" aria-label="{copy.OPPONENT}">'
             + "".join(f'<div role="listitem" class="bd-fixture-item">{card}</div>'
                       for card in cards)
-            + f"</div>{note}</section>")
+            + f"</div>{note}</div></section>")
 
 
 def _presets(reply: Mapping[str, Any], menus: Mapping[str, Any], query: api.Query) -> str:
@@ -425,9 +516,10 @@ def _presets(reply: Mapping[str, Any], menus: Mapping[str, Any], query: api.Quer
     off_html = f'<ul class="bd-off">{off}</ul>' if off else ""
     return (f'<section class="bd-control bd-criteria" aria-labelledby="bd-step-2">'
             f"{_step(2, copy.STEP_CRITERIA, 'bd-step-2')}"
+            f'<div class="bd-control-body">'
             f'<nav class="bd-presets" aria-label="{copy.CRITERIA}">{"".join(items)}</nav>'
             f'<p class="bd-preset-note">{e(note)}</p>{off_html}'
-            f"{_adjust(reply, menus, query)}</section>")
+            f"{_adjust(reply, menus, query)}</div></section>")
 
 
 # ------------------------------------------------------------------ adjust criteria
@@ -574,20 +666,22 @@ def _adjust(reply: Mapping[str, Any], menus: Mapping[str, Any], query: api.Query
     rules = (f'<p class="bd-adjust-rules">{e(reply["criteria"]["order"])} '
              f'{e(say.FAMILY_NOTE)}</p>')
     count = sum(len(query.criteria.lists[f]) for f in c.FAMILIES)
+    # The presets not offered, each with its line (B14's gate, E-14's consequence (2)).
+    notes = "".join(f'<p class="bd-note">{e(p["why"])}</p>' for p in menus["presets"]
+                    if not p["available"] and p["why"])
     return (f'<details class="ui-disclosure bd-adjust" id="bd-adjust" '
             f'data-kit-persist="builder-adjust"><summary>{copy.ADJUST}'
             f'<span class="bd-adjust-count">{count} criteria in 6 lists</span></summary>'
             f'<div class="ui-disclosure-body bd-adjust-body">{rules}'
             f'<div class="bd-families">{"".join(cards)}</div>'
-            f'<div class="bd-adjust-foot">{back}'
-            f'<p class="bd-note">{e(c.WITHDRAWN_EXPERIENCE)}</p></div></div></details>')
+            f'<div class="bd-adjust-foot">{back}{notes}</div></div></details>')
 
 
 # ------------------------------------------------------------------ the board
 
 
 def _plate(entry: Mapping[str, Any], *, selected: bool, kit: str, edited: bool = False,
-           changed: bool = False) -> str:
+           changed: bool = False, replay: bool = False) -> str:
     slot = entry["slot"]
     player = entry["player"]
     level = entry.get("level")
@@ -601,7 +695,12 @@ def _plate(entry: Mapping[str, Any], *, selected: bool, kit: str, edited: bool =
         mark = f'<span class="bd-level" aria-hidden="true">{copy.level_mark(level)}</span>'
     lock = f'<span class="bd-lock" aria-hidden="true">{_LOCK}</span>' if locked else ""
     words = copy.plate_words(ROLE_NAMES[slot], player["short"], level,
-                             entry.get("class_label"), locked)
+                             entry.get("class_label"), locked, entry.get("appeared"), replay)
+    seen = ""
+    if replay:
+        state = _SEEN.get(entry.get("appeared"), "unknown")
+        icon = {"yes": _TICK, "no": _NOT}.get(state, "?")
+        seen = f'<span class="bd-seen" data-seen="{state}" aria-hidden="true">{icon}</span>'
     attrs = (f'class="ln-slot bd-slot" href="#bd-why-{slot}" id="bd-slot-{slot}" '
              f'data-slot="{slot}" data-number="{player["number"]}" data-class="{cls}" '
              f'data-level="{level if level is not None else ""}" '
@@ -613,8 +712,10 @@ def _plate(entry: Mapping[str, Any], *, selected: bool, kit: str, edited: bool =
         attrs += " data-locked"
     if changed:
         attrs += " data-changed"
+    if replay:
+        attrs += f' data-appeared="{_SEEN.get(entry.get("appeared"), "unknown")}"'
     return (f"<li><a {attrs}><span class=\"ln-shirt{keeper}\"><img src=\"{kit}\" alt=\"\" "
-            f'draggable="false"><b>{player["number"]}</b></span>{lock}{mark}'
+            f'draggable="false"><b>{player["number"]}</b>{seen}</span>{lock}{mark}'
             f'<span class="ln-plate"><small>{slot}</small><span>{e(player["short"])}</span>'
             "</span></a></li>")
 
@@ -624,9 +725,9 @@ def _empty_plate(slot: Mapping[str, Any], empty: bool) -> str:
     state = " data-empty" if empty else ""
     return (f'<li><span class="ln-slot bd-slot bd-slot-open"{state} data-slot="{role}" '
             f'style="--x:{slot["x"]};--y:{slot["y"]}">'
-            f'<span class="ln-shirt bd-shirt-open"><b>—</b></span>'
-            f'<span class="ln-plate"><small>{role}</small><span>{e(slot["name"])}</span>'
-            "</span></span></li>")
+            f'<span class="ln-shirt bd-shirt-open"><b aria-hidden="true">—</b></span>'
+            f'<span class="ln-plate"><span>{role}</span><span class="sr-only">'
+            f'{e(slot["name"])}</span></span></span></li>')
 
 
 def _shape_form(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -> str:
@@ -649,6 +750,7 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
     formation = reply["formation"]
     picked = formation["picked"]
     conflict = reply.get("conflict")
+    replay = reply.get("replay")
     if edited is not None:
         by_slot = {x["slot"]: x for x in reply["xi"]}
         entries = []
@@ -665,8 +767,8 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
         status = (f'<span class="ln-status bd-status" data-state="edited">{copy.EDITED}'
                   "</span>")
     elif reply["xi"]:
-        plates = "".join(_plate(x, selected=x["slot"] == selected, kit=kit)
-                         for x in reply["xi"])
+        plates = "".join(_plate(x, selected=x["slot"] == selected, kit=kit,
+                                replay=replay is not None) for x in reply["xi"])
         rule = ("Your formation" if query.chosen else formation["rule_label"])
         status = (f'<span class="ln-status bd-status" data-state="proposed">{e(rule)}'
                   "</span>")
@@ -683,18 +785,33 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
                        key="back-to-pick") if back else "") + "</div>")
     elif conflict:
         repairs = "".join(
-            _go(f"{PATH}?{r['query']}" if r["query"] else PATH, e(r["label"]),
+            _go(_raw(r["query"]), e(r["label"]),
                 "ln-pitch-btn bd-repair", key=f"repair-{n}", said=r["label"])
             for n, r in enumerate(conflict["repairs"]))
         note = (f'<div class="bd-board-note bd-board-conflict" role="status">'
                 f'<p>{e(conflict["sentence"])}</p><div class="bd-repairs">{repairs}</div></div>')
+    if replay is not None and replay.get("sentence"):
+        counts = "".join(
+            f'<span class="bd-replay-count" data-seen="{k}">{icon}<b>{n}</b></span>'
+            for k, icon, n in (("yes", _TICK, replay["appeared"]),
+                               ("no", _NOT, replay["not_appeared"])))
+        note += (f'<div class="bd-board-note bd-replay-note" role="status">'
+                 f'<p class="bd-replay-head"><span class="bd-replay-tag">{copy.REPLAYING}'
+                 f'</span><span class="bd-replay-counts" aria-hidden="true">{counts}</span>'
+                 f'</p><p>{e(replay["sentence"])}</p></div>')
+    if reply["xi"] and replay is None:
+        note += (f'<div class="bd-board-note bd-swap-note" data-bd-swap-note role="status" '
+                 f'hidden><p>{copy.SWAP_HINT}</p><button type="button" class="ln-pitch-btn" '
+                 f"data-bd-swap-cancel>{copy.SWAP_CANCEL}</button></div>")
     first = next((x["first_choices"] for x in formation["comparison"]
                   if x["formation"] == picked), None)
     figure = ""
     if first is not None and edited is None:
         figure = (f'<p class="bd-figure"><b>{first}</b> of {len(reply["xi"])} positions get the '
                   "first player on their list</p>")
-    legend = "".join(f'<li data-mark="{k}">{e(text)}</li>' for k, text in copy.LEGEND_LINES)
+    marks = [*copy.LEGEND_LINES, *([copy.LEGEND_EDITED] if edited is not None else []),
+             *(copy.LEGEND_REPLAY if replay is not None else [])]
+    legend = "".join(f'<li data-mark="{k}">{e(text)}</li>' for k, text in marks)
     return (f'<section class="ln-board bd-board" aria-labelledby="bd-board-head" '
             f'data-formation="{e(picked)}">'
             f'<div class="ln-board-bar bd-board-bar"><div class="ln-board-title">'
@@ -702,7 +819,7 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
             f'<p class="bd-shape-name" id="bd-board-head"><span class="sr-only">{copy.BOARD}: '
             f"</span>{e(picked)}</p>{status}</div>{_shape_form(reply, query, menus)}</div>"
             f"{note}"
-            f'<div class="ln-field bd-field">{_MARKINGS}'
+            f'<div class="ln-field bd-pitch">{_MARKINGS}'
             f'<span class="ln-direction" aria-hidden="true">{copy.ATTACK}</span>'
             f'<ol class="ln-slots bd-slots" aria-label="{e(reply.get("names") or picked)}">'
             f"{plates}</ol></div>"
@@ -741,7 +858,8 @@ def _why(entry: Mapping[str, Any], query: api.Query, *, shown: bool, today: date
     for n, row in enumerate(why["facts"], start=1):
         source = _source_name(row["source"])
         when = _day(row["as_of"], today)
-        rows.append(f'<tr{" data-missing" if row["value"] is None and row["criterion"] != "pos" else ""}>'
+        gone = row["value"] is None and row["criterion"] != "pos"
+        rows.append(f'<tr{" data-missing" if gone else ""}>'
                     f'<th scope="row"><span class="bd-fact-n" aria-hidden="true">{n}</span>'
                     f'{e(row["label"])}</th><td>{_fact_value(row)}</td>'
                     f'<td class="bd-fact-source">{e(source)}'
@@ -778,10 +896,23 @@ def _why(entry: Mapping[str, Any], query: api.Query, *, shown: bool, today: date
     actions.append(_go(_href(_mark_out(query, number)), f"{_OUT}{copy.MARK_UNAVAILABLE}",
                        "ui-btn bd-why-action", key=f"out-{number}",
                        said=f"{player['short']} marked unavailable."))
-    actions.append(f'<button type="button" class="ui-btn bd-why-action" data-bd-swap="{slot}" '
-                   f'hidden>{_SWAP}{copy.SWAP}</button>')
-    whole = (f'<a class="bd-why-whole" href="{e(_href(query, [("list", slot)]))}#bd-lists" '
+    replaying = "appeared" in entry
+    if not replaying:
+        actions.append(f'<button type="button" class="ui-btn bd-why-action" '
+                       f'data-bd-swap="{slot}" hidden>{_SWAP}{copy.SWAP}</button>')
+    whole = ("" if replaying else
+             f'<a class="bd-why-whole" href="{e(_href(query, [("list", slot)]))}#bd-lists" '
              f'data-bd-list="{slot}">{copy.WHY_WHOLE_LIST}</a>')
+    seen = ""
+    if replaying:
+        state = _SEEN.get(entry["appeared"], "unknown")
+        text = {"yes": copy.APPEARED, "no": copy.NOT_APPEARED}.get(state, copy.UNSETTLED)
+        icon = {"yes": _TICK, "no": _NOT}.get(state, "")
+        named = entry.get("named")
+        squad = (copy.NAMED if named else copy.NOT_NAMED if named is False
+                 else copy.NAMED_UNKNOWN)
+        seen = (f'<p class="bd-why-seen"><span class="bd-pill bd-pill-seen" data-seen="{state}">'
+                f'{icon}{text}</span><span class="bd-pill bd-pill-named">{squad}</span></p>')
     place = f'<span class="bd-pill" data-level="{entry["level"]}">{e(why["place"])}</span>'
     klass = (f'<span class="bd-pill bd-pill-class" data-class="{entry["position_class"]}">'
              f'{e(entry["class_label"])}</span>')
@@ -794,7 +925,7 @@ def _why(entry: Mapping[str, Any], query: api.Query, *, shown: bool, today: date
             f'</p><h3 id="bd-why-{slot}-name">{e(player["name"])}</h3></div>'
             f'<button type="button" class="ui-btn ui-btn-icon bd-why-close" data-bd-close '
             f'aria-label="{copy.CLOSE}" hidden>{_CROSS}</button></header>'
-            f'<p class="bd-why-pills">{place}{klass}{lock}</p>'
+            f'<p class="bd-why-pills">{place}{klass}{lock}</p>{seen}'
             f'<p class="bd-why-sentence">{e(why["sentence"])}</p>{table}{next_html}{also_html}'
             f'<div class="bd-why-actions">{"".join(actions)}</div>{whole}</section>')
 
@@ -866,7 +997,7 @@ def _mini(item: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -
     facts = [f'<div><dt>Listed first</dt><dd>{item["listed_first"]}</dd></div>']
     if item["other_line"]:
         facts.append(f'<div><dt>From another line</dt><dd>{item["other_line"]}</dd></div>')
-    for key, total in item["sums"].items():
+    for total in item["sums"].values():
         value = "—" if total["value"] is None else str(total["value"])
         facts.append(f'<div><dt>{e(total["label"])}</dt><dd>{value}</dd></div>')
     levels = " · ".join(f"{n}" for n in item["levels"])
@@ -921,24 +1052,28 @@ def _formations(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, 
     return (f'<section class="bd-formations" aria-labelledby="bd-formations-head">'
             f'<div class="bd-section-head"><h2 id="bd-formations-head">{copy.FORMATIONS}</h2>'
             f"{_rule_form(reply, query, menus)}</div>"
-            f'<p class="bd-formation-sentence">{e(formation["sentence"])}</p>'
+            f'<p class="bd-formation-sentence">{_nobreak(formation["sentence"])}</p>'
             f'<p class="bd-rule-sentence">{e(formation["rule_sentence"])} '
             f"{copy.FORMATIONS_NOTE}</p>"
             f'<ol class="bd-minis">{minis}</ol>'
-            f'<p class="bd-minis-key"><span class="bd-dot-key"></span>{copy.FILLED}'
-            f'<span class="bd-dot-key" data-hollow></span>{copy.HOLLOW}</p>'
+            f'<p class="bd-minis-key"><span><span class="bd-dot-key"></span>{copy.FILLED}</span>'
+            f'<span><span class="bd-dot-key" data-hollow></span>{copy.HOLLOW}</span></p>'
             f'<p class="bd-opponent-note">{e(formation["opponent_note"])}</p></section>')
 
 
 # ------------------------------------------------------------------ bench and availability
 
 
-def _bench(reply: Mapping[str, Any], query: api.Query, kit: str) -> str:
+def _bench(reply: Mapping[str, Any], query: api.Query, kit: str, *,
+           replay: bool = False) -> str:
+    """The bench in squad order; in a replay nobody is swapped in (the pick is as it stood
+    before the match), so its chips are not choices."""
     groups: dict[str | None, list[str]] = {}
+    chooses = "" if replay else " data-bd-reserve"
     for player in reply["bench"]:
         out = player["unavailable"]
-        note = (f'<span class="bd-reserve-note">Unavailable</span>' if out else "")
-        chip = (f'<button type="button" class="ln-reserve bd-reserve" data-bd-reserve '
+        note = (f'<span class="bd-reserve-note">{copy.UNAVAILABLE}</span>' if out else "")
+        chip = (f'<button type="button" class="ln-reserve bd-reserve"{chooses} '
                 f'data-number="{player["number"]}"{" data-out" if out else ""} '
                 f'aria-pressed="false" disabled>'
                 f'<span class="ln-reserve-number">{player["number"]}</span>'
@@ -961,8 +1096,9 @@ def _bench(reply: Mapping[str, Any], query: api.Query, kit: str) -> str:
             f'<div class="season-card-head"><h2 id="bd-bench-head">{copy.BENCH} '
             f'<span class="season-card-meta">{count}</span></h2></div>'
             f'<div class="season-card-body"><p class="ui-order">{e(reply["bench_order"])}</p>'
-            f'<p class="bd-hint" data-bd-hint hidden>{copy.BENCH_HINT}</p>'
-            f'{"".join(blocks)}</div></section>')
+            + ("" if replay else
+               f'<p class="bd-hint" data-bd-hint hidden>{copy.BENCH_HINT}</p>')
+            + f'{"".join(blocks)}</div></section>')
 
 
 def _availability(reply: Mapping[str, Any], query: api.Query) -> str:
@@ -984,7 +1120,7 @@ def _availability(reply: Mapping[str, Any], query: api.Query) -> str:
     named = unavailable["not_named_last"]
     if named:
         parts.append(f'<div class="bd-not-named"><p>{e(named["sentence"])}</p>'
-                     + _go(f"{PATH}?{named['query']}" if named["query"] else PATH,
+                     + _go(_raw(named["query"]),
                            e(named["action"]), "ui-btn bd-mark-them", key="mark-them",
                            said=named["sentence"])
                      + "</div>")
@@ -1077,24 +1213,41 @@ def _opponent_card(card: Mapping[str, Any] | None, fixture: Any, links: ui.Links
 
 
 def _lists_body(found: Mapping[str, Any] | None) -> str:
-    """One position's whole list (``routes.Pick``'s levels for the shown shape, in
-    ``assign.by_level``'s order: level, then the lower shirt number within it)."""
+    """One position's whole list: ``routes.slot_list``'s reply (the shape the pick shows),
+    level by level in its order (the level, then the lower shirt number within it), each
+    level after the first with the server's line of what puts it behind the one before, each
+    player with where he is and the fact that decided his level."""
     if found is None:
         return ""
-    rows = []
+    blocks = []
     for group in found["levels"]:
-        for n, player in enumerate(group["players"]):
-            level = (f'<span class="bd-list-level">{copy.level_mark(group["level"])}</span>'
-                     if n == 0 else '<span class="bd-list-level" aria-hidden="true"></span>')
-            where = player["where"]
-            rows.append(f'<li{" data-in" if player["in_xi"] else ""}'
-                        f'{" data-out" if player["out"] else ""}>{level}'
+        rows = []
+        for player in group["players"]:
+            slot = player["slot"]
+            where = (copy.LIST_HERE if player["here"] else
+                     copy.LIST_IN_XI.format(role=say.role_words(slot)) if slot else
+                     copy.LIST_BENCH)
+            lock = (f'<span class="bd-list-lock" aria-label="{copy.LOCKED}">{_LOCK}</span>'
+                    if player["locked"] else "")
+            rows.append(f'<li{" data-here" if player["here"] else ""}'
+                        f'{" data-in" if slot and not player["here"] else ""}>'
                         f'<span class="bd-list-name"><b>{player["number"]}</b> '
-                        f'{e(player["short"])}</span><span class="bd-list-where">{e(where)}'
-                        f'</span><span class="bd-list-facts">{e(player["facts"])}</span></li>')
-    return (f'<p class="bd-list-head">{e(found["heading"])}</p>'
-            f'<ol class="bd-list">{"".join(rows)}</ol>'
-            f'<p class="ui-order">{e(c.TIE_KEY)}</p>')
+                        f'{e(player["short"])}{lock}</span>'
+                        f'<span class="bd-list-where">{e(where)}</span>'
+                        f'<span class="bd-list-facts">{e(player["facts_text"])}</span></li>')
+        behind = (f'<p class="bd-list-behind">{e(group["sentence"])}</p>'
+                  if group["sentence"] else "")
+        blocks.append(f'<li class="bd-list-level" data-level="{group["level"]}">'
+                      f'<span class="bd-list-mark">{copy.level_mark(group["level"])}</span>'
+                      f'<div class="bd-list-group">{behind}<ol class="bd-list-players">'
+                      f'{"".join(rows)}</ol></div></li>')
+    out = ""
+    if found["out"]:
+        names = say.listing([f'{p["number"]} {p["short"]}' for p in found["out"]])
+        out = f'<p class="bd-list-out">{e(copy.LIST_OUT.format(names=names))}</p>'
+    return (f'<p class="bd-list-head">{e(found["sentence"])}</p>'
+            f'<ol class="bd-list">{"".join(blocks)}</ol>{out}'
+            f'<p class="ui-order">{e(found["order"])}</p>')
 
 
 def _lists(reply: Mapping[str, Any], query: api.Query, chosen: str | None,
@@ -1120,12 +1273,12 @@ def _lists(reply: Mapping[str, Any], query: api.Query, chosen: str | None,
 
 
 def _ties_body(membership: Mapping[str, Any] | None) -> str:
+    """Who is in every XI that ties with the pick, and who in some of them only:
+    ``routes.ties``' two sentences (worked out when the disclosure opens)."""
     if membership is None:
         return ""
-    every = say.listing(membership["every"]) or "—"
-    some = say.listing(membership["some"]) or "—"
-    return (f'<dl class="bd-ties-members"><div><dt>{copy.TIES_EVERY}</dt><dd>{e(every)}</dd>'
-            f'</div><div><dt>{copy.TIES_SOME}</dt><dd>{e(some)}</dd></div></dl>')
+    return (f'<div class="bd-ties-members"><p data-ties="every">{e(membership["every"])}</p>'
+            f'<p data-ties="some">{e(membership["some"])}</p></div>')
 
 
 def _ties(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
@@ -1197,11 +1350,15 @@ def _about(reply: Mapping[str, Any] | None, menus: Mapping[str, Any] | None) -> 
                        status["objective"], *status["tie_rules"], status["words"],
                        reply["criteria"]["order"], reply["criteria"]["missing"],
                        reply["criteria"]["tie_key"], say.PRESET_RULE,
-                       reply["formation"]["rule_sentence"], *lines["agreement"],
-                       reply["bench_order"], c.WITHDRAWN_EXPERIENCE]
+                       reply["formation"]["rule_sentence"], reply["bench_order"],
+                       c.WITHDRAWN_EXPERIENCE]
     else:
         paragraphs += [say.ABOUT_PICK, say.NO_RATING, say.NOT_FORECAST]
     body = "".join(f"<p>{e(line)}</p>" for line in paragraphs if line)
+    if reply is not None and reply["lines"]["agreement"]:
+        # E-14 (ADR-0039): what the registered check is, then its committed lines.
+        body += (f'<h3 class="bd-about-head">{copy.E14_HEAD}</h3>'
+                 + "".join(f"<p>{e(line)}</p>" for line in reply["lines"]["agreement"]))
     if menus is not None:
         rows = []
         for item in menus["criteria"]:
@@ -1224,59 +1381,12 @@ def _about(reply: Mapping[str, Any] | None, menus: Mapping[str, Any] | None) -> 
 
 def _slot_list(reads: api.Reads, query: api.Query, fixture: Any, slot: str
                ) -> Mapping[str, Any] | None:
-    """One position's whole list for the shape the pick shows: every eligible player, by level
-    (``assign.by_level``: the level, then the lower shirt number), with where he is and the
-    facts of the active criteria as the reply's rows write them."""
-    pick = api.Pick(reads, query, fixture)
-    shape = pick.shape
-    if shape.levels is None or slot not in shape.levels:
+    """``routes.slot_list`` for one position of the shape the pick shows (``None`` where that
+    shape has no such position, or no list: a conflict)."""
+    try:
+        return api.slot_list(reads, query, fixture, slot)
+    except api.Refused:
         return None
-    levels = shape.levels[slot]
-    tokens = pick.lists[c.family_of(slot)]
-    placed = shape.xi.placement if shape.xi is not None else {}
-    at = {pid: sid for sid, pid in placed.items()}
-    found = []
-    for level, group in a.by_level(levels, pick.shirts):
-        players = []
-        for pid in group:
-            p = pick.asof.by_id[pid]
-            texts = []
-            for token in tokens:
-                if token.id == "pos":
-                    klass = c.position_class(p.positions, p.group, slot, query.allow) or "D"
-                    texts.append(c.CLASS_LABELS[klass])
-                    continue
-                fact = pick.asof.fact(pid, token.key)
-                window = token.window
-                if window is not None and fact.out_of is not None:
-                    window = fact.out_of + fact.unresolved
-                age = (pick.asof.age_of(pid) if token.id == "age" and fact.value is not None
-                       else None)
-                texts.append(say.fact_text(token.id, value=fact.value, out_of=fact.out_of,
-                                           window=window, unresolved=fact.unresolved,
-                                           missing=fact.missing, age=age)
-                             if fact.value is not None else "—")
-            where = (f"In the XI at {say.role_words(at[pid])}" if pid in at
-                     else "Unavailable" if pid in pick.out else "On the bench")
-            players.append({"number": p.number, "short": p.short, "in_xi": pid in at,
-                            "out": pid in pick.out, "where": where,
-                            "facts": " · ".join(texts)})
-        found.append({"level": level, "players": players})
-    heading = (f"{ROLE_NAMES[slot]} in the {shape.formation}: "
-               + " · ".join(c.token_label(t) for t in tokens))
-    return {"slot": slot, "heading": heading, "levels": found}
-
-
-def _membership(reads: api.Reads, query: api.Query, fixture: Any) -> Mapping[str, Any] | None:
-    """Who is in every XI that ties with the pick, and who in some of them
-    (``assign.Pick.membership``), by short name in shirt order."""
-    pick = api.Pick(reads, query, fixture)
-    xi = pick.shape.xi
-    if xi is None:
-        return None
-    found = xi.membership()
-    return {"every": [pick.asof.by_id[pid].short for pid in found.every],
-            "some": [pick.asof.by_id[pid].short for pid in found.some]}
 
 
 # ------------------------------------------------------------------ composing the view
@@ -1358,15 +1468,31 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
     params = _params(asked)
     today = catalog.today()
     refusal: str | None = None
+    # A replay (REC 8.10, from root step L4): ``match=`` names a played match; without the
+    # flag the parameter is unknown and the canonical rule drops it (a 308).
+    token = (params.get("match") or "").strip().lower() if api.REPLAY else ""
+    if token and (params.get("fixture") or params.get("opponent")):
+        refusal, token = api.MORE_REFUSALS["match_both"], ""
     try:
-        query = api.parse_query(params, today=today)
+        query = api.parse_query({k: v for k, v in params.items() if k != "match"},
+                                today=today)
     except api.Refused as refused:
-        refusal, query = refused.sentence, api.Query()
+        refusal, query, token = refused.sentence, api.Query(), ""
     wants_h2h = any(t.id == "h2h_goals" for tokens in query.criteria.lists.values()
                     for t in tokens)
     reads = await api.read(catalog, past=wants_h2h)
     if reads.madrid is None or not reads.madrid.squad:
         return _unavailable_view()
+    if token:
+        try:
+            played = api.played_match(reads, token)
+        except api.Refused as refused:
+            refusal = refused.sentence
+        else:
+            view = await _replay_view(request, asked, query, reads, played, panel=panel)
+            if view is not None:
+                return view
+            refusal = say.REFUSALS["shirt"]
     try:
         fixture = api.resolve(query, reads)
     except api.Refused as refused:
@@ -1401,10 +1527,12 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
             found.pop("xi")
     if edited is not None and all(row["same"] for row in edited["slots"]):
         edited = None
-    card, card_partial = await read_card(catalog, reads, fixture)
+    # The card's own reads (a scorers list, a squad, the earlier seasons) may wait for the warm
+    # run; what it lacks it names, line by line, so it does not shorten the pick's lifetime.
+    card, _ = await read_card(catalog, reads, fixture)
     chosen = found.get("list")
     listed = _slot_list(reads, query, fixture, chosen) if chosen else None
-    membership = _membership(reads, query, fixture) if "ties" in found else None
+    membership = api.ties(reads, query, fixture) if "ties" in found else None
     selected = chosen if chosen and any(x["slot"] == chosen for x in reply["xi"]) else (
         reply["xi"][0]["slot"] if reply["xi"] else None)
     slots = _slots(request, reply, menus, query, fixture, today, edited=edited, card=card,
@@ -1417,9 +1545,55 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
     if refusal is not None:
         state, status = "missing", 422
     else:
-        state = "degraded" if (reads.partial or card_partial) else "builder"
+        state = "degraded" if reads.partial else "builder"
         status = 200
     return _View(slots, status=status, state=state, credits=credits, canonical=canonical,
+                 description=reply["answer"])
+
+
+def _match_token(match: Any) -> str:
+    """A played match's token in a replay link: its football-data.org id, else its key (the
+    API's rule, ``routes.replay``'s ``share.path``)."""
+    return str(match.fd_id) if match.fd_id is not None else match.key
+
+
+async def _replay_view(request: Request, asked: Sequence[tuple[str, str]], query: api.Query,
+                       reads: api.Reads, played: Any, *, panel: bool
+                       ) -> _View | Response | None:
+    """The replay of a played match (REC 8.10): the pick from the facts recorded before it,
+    each pick marked appeared or not (Wikipedia's revision history) and, in his reasons, named
+    or not (football-data.org's matchday squad, where P-D7's checks pass). ``None`` where the
+    link's criteria name a shirt the squad does not have (the caller refuses it)."""
+    context = season(request)
+    catalog = context.catalog
+    today = catalog.today()
+    token = _match_token(played)
+    pairs = [("match", token), *api.canonical_pairs(query)]
+    if list(asked) != pairs:
+        return _redirect(PANEL if panel else PATH, pairs, context.private)
+    if reads.fd_on and covers(played):
+        reads.named = await read_named(catalog, reads.madrid, played) or {}
+    try:
+        reply = api.replay(reads, query, played)
+    except api.Refused:
+        return None
+    menus = api.options(reads)
+    marker = _MATCH.set(token)
+    try:
+        selected = reply["xi"][0]["slot"] if reply["xi"] else None
+        fixture = reply["fixture"]
+        info = {"opponent": fixture["opponent"]["short"],
+                "meta": f'{_day(fixture["day"], today) or ""} · '
+                        f'{fixture["competition"]["name"]}'}
+        slots = _slots(request, reply, menus, query, None, today, edited=None, card=None,
+                       listed=None, chosen=None, membership=None, selected=selected,
+                       extras=[], refusal=None, replay=info)
+    finally:
+        _MATCH.reset(marker)
+    credits = [p for p in CREDIT_ORDER if p in set(reply["credits"])]
+    canonical = PATH + f"?{api.query_text(pairs)}"
+    state = "degraded" if reads.partial else "builder"
+    return _View(slots, state=state, credits=credits, canonical=canonical,
                  description=reply["answer"])
 
 
@@ -1427,34 +1601,53 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
            query: api.Query, fixture: Any, today: date, *, edited: Mapping[str, Any] | None,
            card: Mapping[str, Any] | None, listed: Mapping[str, Any] | None,
            chosen: str | None, membership: Mapping[str, Any] | None, selected: str | None,
-           extras: Sequence[tuple[str, str]], refusal: str | None) -> dict[str, str]:
+           extras: Sequence[tuple[str, str]], refusal: str | None,
+           replay: Mapping[str, Any] | None = None) -> dict[str, str]:
     links = season(request).links
     kit = _kit_url()
     back = _href(query) if edited is not None else None
     scope = copy.SCOPE.format(season=menus["season_label"])
     controls = ((_refusal(refusal) if refusal else "")
-                + f'<div class="bd-controls">{_opponents(menus, query, fixture, today)}'
+                + f'<div class="bd-controls">{_opponents(menus, query, fixture, today, replay)}'
                 + f"{_presets(reply, menus, query)}</div>")
     stage = (f'<div class="bd-stage" data-bd-selected="{e(selected or "")}">'
              f"{_board(reply, query, menus, selected, edited, kit, back)}"
              f"{_whys(reply, query, selected, edited, today)}</div>")
-    lower = (f'<div class="bd-lower">{_bench(reply, query, kit)}'
+    lower = (f'<div class="bd-lower">{_bench(reply, query, kit, replay=replay is not None)}'
              f"{_availability(reply, query)}</div>")
     primary = stage + _formations(reply, query, menus) + lower
-    tabs = (_opponent_card(card, fixture, links, today)
-            + _lists(reply, query, chosen, listed, extras)
-            + _ties(reply, query, menus, membership, extras) + _cannot_know(reply))
+    if replay is not None:
+        tabs = _cannot_know(reply)
+    else:
+        tabs = (_opponent_card(card, fixture, links, today)
+                + _lists(reply, query, chosen, listed, extras)
+                + _ties(reply, query, menus, membership, extras) + _cannot_know(reply))
     return {
         "scope": f'<p class="page-scope">{e(scope)}</p>',
         "title": e(reply["question"]),
-        "answer": e(reply["answer"]),
-        "actions": _actions(reply),
+        "answer": _nobreak(reply["answer"]),
+        "actions": _actions(reply, _edited_board(edited, menus)),
         "controls": controls,
         "primary": primary,
         "tabs": tabs,
         "freshness": _freshness(reply),
         "about": _about(reply, menus),
     }
+
+
+def _edited_board(edited: Mapping[str, Any] | None, menus: Mapping[str, Any]) -> str | None:
+    """LB-6 for an edited lineup: ``/lineup`` with the reader's XI, its shirt numbers in the
+    board's own slot order (``studio.FORMATIONS``, as ``routes``' link for the pick)."""
+    if edited is None:
+        return None
+    by_slot = {row["slot"]: row["player"]["number"] for row in edited["slots"]}
+    numbers = [str(by_slot[slot["role"]]) for slot in FORMATIONS[edited["formation"]]
+               if slot["role"] in by_slot]
+    if len(numbers) != len(by_slot):
+        return None
+    season_text = menus["season_label"].replace("/", "-")
+    return "/lineup?" + urlencode({"formation": edited["formation"], "xi": "-".join(numbers),
+                                   "season": season_text})
 
 
 def _no_fixture_view(menus: Mapping[str, Any], query: api.Query, today: date) -> _View:
@@ -1568,9 +1761,9 @@ async def _part(request: Request, asked: Sequence[tuple[str, str]], part: str) -
             slot = (params.get("list") or "").strip().upper()
             if slot not in ROLE_NAMES:
                 raise api.Refused(say.REFUSALS["slot"])
-            body = _lists_body(_slot_list(reads, query, fixture, slot))
+            body = _lists_body(api.slot_list(reads, query, fixture, slot))
         else:
-            body = _ties_body(_membership(reads, query, fixture))
+            body = _ties_body(api.ties(reads, query, fixture))
     except api.Refused as refused:
         return http.html(f"<p>{e(refused.sentence)}</p>", "missing", status=422, api=True,
                          private=context.private)

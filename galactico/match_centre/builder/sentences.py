@@ -62,14 +62,33 @@ minutes or injuries."""
 AGREEMENT: tuple[str, ...] = (
     ("A registered check compares each preset’s picks with who appeared in Real Madrid’s "
      "matches, by a plan committed before any figure was worked out."),
-    ("This comparison has not been run yet: it runs once, when this page is complete, and its "
-     "figures will be printed here."),
+    ("For each Real Madrid match from the 7th of the season on, the builder picked an XI in "
+     "4-3-3 from the facts before that match’s day, with no one marked unavailable, and the "
+     "count is how many of the 11 picks Wikipedia’s appearance table shows appearing in it."),
+    ("Appearing includes coming on as a substitute, so the count is at least the number of "
+     "picks who started; no free source says who started."),
     "Agreement with who played is not a measure of the picks, and it is not a prediction.",
+    ("Season use: 8.83 of the 11 picks appeared, on average over 12 matches; an XI drawn at "
+     "random from the same positions: 6.60."),
+    ("Goals: 8.92 of the 11 picks appeared, on average over 12 matches; an XI drawn at random "
+     "from the same positions: 6.60."),
+    ("This competition: 8.92 of the 11 picks appeared, on average over 12 matches; an XI drawn "
+     "at random from the same positions: 6.60."),
+    ("1 match could not be counted: Wikipedia’s table does not attribute every appearance in "
+     "it."),
+    ("In a replay of 2017/18, where starters are known, the picks that appeared exceeded the "
+     "picks that started by 1.34 per match on average."),
+    ("Rotation is withdrawn while a fault is looked for: its picks appeared no more often than "
+     "an XI drawn at random from the same positions."),
 )
-"""What the page says of E-14 while it is not run (ADR-0039): what the check is, the
-protocol's not-run line (``ABOUT_NOT_RUN`` with its reason) and its denial (``ABOUT_DENIAL``),
-in the pipeline's words, which a test holds equal; the product never imports the pipeline. At
-root step L4 the run's committed About lines replace the last two."""
+"""What the page says of E-14 (ADR-0039), run once at root step L4 (30 November 2026): what
+the check is, then the About lines its committed results give (``about_lines`` over
+``results.part_a.json`` and ``results.part_b.json``, in the pipeline's words), then the
+withdrawal its consequence (2) made (``criteria.E14_WITHDRAWN``; the row it judged read
+football-data.org's matchday squads, so its figures stay in the local results). A test ties
+every line to the committed files; the product never imports the pipeline. The rows the
+committed report holds are Season use, Goals and This competition: the others read
+football-data.org's facts."""
 COPIED = "Link copied. It opens these criteria against this opponent."
 SQUAD_UNAVAILABLE = ("The squad list is unavailable: Wikipedia can’t be read right now, so no "
                      "XI is picked. Try again in a minute.")

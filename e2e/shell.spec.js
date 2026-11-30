@@ -135,9 +135,10 @@ test('every served page is reached from / and each destination lists its pages',
   // served. Re-pinned in wave P4 (the nav switch, PLAN B6, PR 3.1, ADR-0037): Real Madrid lists
   // the club page, Goals by opponent and the archive's Player profiles, Squad depth and Signings
   // (Squad & signings left the bar); Leagues lists the competitions and the table worked out
-  // from results; Lineup the board and the archive's XI check (the builder joins in L4).
+  // from results; Lineup the board and the archive's XI check. Re-pinned in wave L3 (PLAN L3-A,
+  // ADR-0038): the builder is served, first in Lineup (B6, P-D13).
   const MADRID = ['/teams/86-real-madrid', '/match-centre/scouting', '/player', '/squad', '/transfer'];
-  for (const [path, pages] of [['/match', ['/match-centre', '/match']], ['/xi', ['/lineup', '/xi']],
+  for (const [path, pages] of [['/match', ['/match-centre', '/match']], ['/xi', ['/lineup/builder', '/lineup', '/xi']],
     ['/player', MADRID], ['/transfer', MADRID], ['/teams/86-real-madrid', MADRID],
     ['/match-centre/leagues', ['/competitions', '/match-centre/leagues']]]) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
@@ -216,7 +217,8 @@ test('the nav opens the current season first, and a narrow tab bar keeps one lin
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav.getByRole('link', { name: 'Real Madrid' })).toHaveAttribute('href', '/teams/86-real-madrid');
   await expect(nav.getByRole('link', { name: 'Leagues' })).toHaveAttribute('href', '/competitions');
-  await expect(nav.getByRole('link', { name: 'Lineup' })).toHaveAttribute('href', '/lineup');
+  // Re-pinned in wave L3 (PLAN L3-A, ADR-0038): Lineup opens the builder.
+  await expect(nav.getByRole('link', { name: 'Lineup' })).toHaveAttribute('href', '/lineup/builder');
   await expect(nav.getByRole('link', { name: 'Following' })).toHaveAttribute('href', '/following');
   // Five 64 px items at 320 px, each label on one line at the 12 px floor (PR 3.1's phone fit).
   // (A short label's full text is kept, transparent and clipped, for the link's name.)

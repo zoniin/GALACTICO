@@ -28,7 +28,11 @@ __all__ = [
     "LISTS_PICK", "LISTS_SHOW", "TIES", "TIES_NONE", "TIES_EVERY", "TIES_SOME", "TIES_WORK",
     "CANNOT_KNOW", "ABOUT", "REFUSED_BELOW", "EDITED", "BACK_TO_PICK", "EDITED_NOT_LISTED",
     "CONFLICT_HEAD", "NO_FIXTURE_TITLE", "UNAVAILABLE_TITLE", "RETRY", "CREDITS",
-    "STEP_OPPONENT", "STEP_CRITERIA", "STEP_XI", "FAMILY_NOTE",
+    "STEP_OPPONENT", "STEP_CRITERIA", "STEP_XI", "FAMILY_NOTE", "SOURCE_NAMES", "SWAP_CANCEL",
+    "LEGEND_EDITED", "PAST_MATCHES", "PAST_MATCHES_NOTE", "PAST_MATCHES_META", "REPLAY_GO",
+    "MATCH", "REPLAYING", "APPEARED", "NOT_APPEARED", "UNSETTLED", "NAMED", "NOT_NAMED",
+    "NAMED_UNKNOWN", "LEGEND_REPLAY", "E14_HEAD",
+    "LIST_HERE", "LIST_IN_XI", "LIST_BENCH", "LIST_OUT", "LOCKED", "UNAVAILABLE",
     "level_words", "level_mark", "said_move", "said_remove", "said_add", "said_reverse",
     "said_window", "said_floor", "floor_option", "plate_words", "edited_place", "sources_line",
     "family_slots", "mini_words", "count_line",
@@ -43,6 +47,23 @@ SAVE_FAILED = "This browser couldn’t save them."
 OPEN_SAVED = "Open your saved criteria"
 UNDO = "Undo"
 PICKING = "Picking…"
+
+PAST_MATCHES = "Past matches"
+PAST_MATCHES_NOTE = ("Real Madrid’s played matches this season: the pick from the facts "
+                     "recorded before each one, with who appeared in it.")
+PAST_MATCHES_META = "Replay a played match"
+REPLAY_GO = "Replay this match"
+MATCH = "Match"
+REPLAYING = "Replay"
+APPEARED = "Appeared in the match"
+NOT_APPEARED = "Did not appear in the match"
+UNSETTLED = "Wikipedia’s history doesn’t say whether he appeared"
+NAMED = "Named in the matchday squad"
+NOT_NAMED = "Not named in the matchday squad"
+NAMED_UNKNOWN = "Matchday squad not shown for this match"
+LEGEND_REPLAY = (("appeared", "Tick: appeared in the match (Wikipedia’s revision history)"),
+                 ("not-appeared", "Cross: did not appear in it"))
+E14_HEAD = "The registered check (E-14)"
 
 STEP_OPPONENT = "Opponent"
 STEP_CRITERIA = "Criteria"
@@ -81,6 +102,7 @@ LEGEND_LINES: tuple[tuple[str, str], ...] = (
     ("ring-c", "Dotted ring: from the same line; his article lists another position"),
     ("lock", "Padlock: locked here by you"),
 )
+LEGEND_EDITED = ("changed", "Bright ring: a position you changed from the pick")
 
 WHY = "Why he is picked"
 WHY_LABEL = "Why each player is picked"
@@ -93,6 +115,7 @@ UNLOCK = "Unlock"
 MARK_UNAVAILABLE = "Mark unavailable"
 SWAP = "Swap with another player"
 SWAP_HINT = "Choose the player to swap with: a position on the board, or a player on the bench."
+SWAP_CANCEL = "Cancel the swap"
 CLOSE = "Close"
 
 BENCH = "Bench"
@@ -102,6 +125,7 @@ AVAILABILITY = "Availability"
 NONE_OUT = ("No player is marked unavailable. Mark one from his panel on the board to leave "
             "him out of every list.")
 MAKE_AVAILABLE = "Make available"
+UNAVAILABLE = "Unavailable"
 OTHER_LINES_ON = "Allow players from other lines"
 OTHER_LINES_OFF = "Only the positions their lists include"
 
@@ -116,6 +140,11 @@ OPPONENT_FACTS = "Opponent: {club}"
 LISTS = "The list for each position"
 LISTS_PICK = "Position"
 LISTS_SHOW = "Show its list"
+LIST_HERE = "Takes this position"
+LIST_IN_XI = "In the XI at {role}"
+LIST_BENCH = "On the bench"
+LIST_OUT = "Marked unavailable, so off this list: {names}."
+LOCKED = "Locked by you"
 TIES = "Ties"
 TIES_NONE = "No other XI gives every position as high a place on its list."
 TIES_EVERY = "In every XI that ties"
@@ -132,19 +161,27 @@ NO_FIXTURE_TITLE = "Which XI do your criteria pick?"
 UNAVAILABLE_TITLE = "Lineup builder"
 RETRY = "Try again"
 CREDITS = "Sources used on this page: {names}."
+SOURCE_NAMES: dict[str, str] = {
+    "wikipedia": "Wikipedia", "football_data_org": "football-data.org", "wikidata": "Wikidata",
+}
+"""A source as a fact's row names it (the footer and About give the full credit)."""
 
 LINES: tuple[str, ...] = (
     OPEN_BOARD, COPY_LINK, SAVE, SAVED, SAVE_FAILED, OPEN_SAVED, UNDO, PICKING, STEP_OPPONENT,
     STEP_CRITERIA, STEP_XI, OPPONENT, ANOTHER_CLUB, ANOTHER_CLUB_NOTE, PICK_AGAINST, HOME, AWAY,
     CLUB, CRITERIA, ADJUST, ADJUSTED, BACK_TO_PRESET, SAME_FOR_EVERY, ADD_CRITERION, ADD_FULL,
     NO_FLOOR, FLOOR, WINDOW, APPLY, FAMILY_NOTE, FORMATION, FORMATION_AUTO, RULE, BOARD,
-    ATTACK, LEGEND, *(text for _, text in LEGEND_LINES), WHY, WHY_LABEL, WHY_FACTS, WHY_NEXT,
-    WHY_ALSO, WHY_WHOLE_LIST, LOCK_HERE, UNLOCK, MARK_UNAVAILABLE, SWAP, SWAP_HINT, CLOSE,
+    ATTACK, LEGEND, *(text for _, text in LEGEND_LINES), LEGEND_EDITED[1], WHY, WHY_LABEL,
+    WHY_FACTS, WHY_NEXT,
+    WHY_ALSO, WHY_WHOLE_LIST, LOCK_HERE, UNLOCK, MARK_UNAVAILABLE, SWAP, SWAP_HINT,
+    SWAP_CANCEL, CLOSE, LIST_HERE, LIST_IN_XI, LIST_BENCH, LIST_OUT, LOCKED, UNAVAILABLE,
     BENCH, BENCH_HINT, AVAILABILITY, NONE_OUT, MAKE_AVAILABLE, OTHER_LINES_ON, OTHER_LINES_OFF,
     FORMATIONS, FORMATIONS_NOTE, PICKED_TAG, FILLED, HOLLOW, LISTS, LISTS_PICK, LISTS_SHOW,
     TIES, TIES_NONE, TIES_EVERY, TIES_SOME, TIES_WORK, CANNOT_KNOW, ABOUT, REFUSED_BELOW,
     EDITED, BACK_TO_PICK, EDITED_NOT_LISTED, CONFLICT_HEAD, NO_FIXTURE_TITLE,
-    UNAVAILABLE_TITLE, RETRY,
+    UNAVAILABLE_TITLE, RETRY, PAST_MATCHES, PAST_MATCHES_NOTE, PAST_MATCHES_META, REPLAY_GO,
+    MATCH, REPLAYING, APPEARED, NOT_APPEARED, UNSETTLED, NAMED, NOT_NAMED, NAMED_UNKNOWN,
+    *(text for _, text in LEGEND_REPLAY), E14_HEAD,
 )
 """Every fixed line of the page, for the copy guard's test."""
 
@@ -166,7 +203,7 @@ def level_mark(level: int) -> str:
 
 
 def plate_words(role_name: str, name: str, level: int | None, class_label: str | None,
-                locked: bool) -> str:
+                locked: bool, appeared: bool | None = None, replay: bool = False) -> str:
     """What a screen reader hears for a plate: "Right-back: Zaga, first on this position’s
     list; lists this position first; locked here"."""
     parts = [f"{role_name}: {name}"]
@@ -178,6 +215,9 @@ def plate_words(role_name: str, name: str, level: int | None, class_label: str |
         parts.append(class_label.lower())
     if locked:
         parts.append("locked here")
+    if replay:
+        parts.append((APPEARED if appeared else NOT_APPEARED if appeared is False
+                      else UNSETTLED).lower())
     return "; ".join([", ".join(parts[:2]), *parts[2:]])
 
 

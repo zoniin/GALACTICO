@@ -965,7 +965,8 @@
       white-space: normal;
     }
 
-    .ln-actions #reset {
+    .ln-actions #reset,
+    .ln-actions .ln-build {
       grid-column: 1 / -1;
     }
 

@@ -193,7 +193,11 @@ def test_options_are_the_next_fixtures_clubs_formations_rules_presets_and_criter
     assert body["fixtures"][0]["selected"] is True and body["fixtures"][0]["key"] == "100008"
     assert [f["selected"] for f in body["fixtures"]].count(True) == 1
     assert len(body["fixtures"]) <= builder.FIXTURES
-    assert body["past"] == []                      # B12: no replay before E-14 (L4)
+    # Re-pinned at root step L4 (B12, ADR-0039): E-14 has run and the replay is on, so the
+    # past matches are Real Madrid's played ones, newest first (was [] before L4).
+    past = body["past"]
+    assert past and [p["day"] for p in past] == sorted((p["day"] for p in past), reverse=True)
+    assert all(p["day"] < body["as_of"] for p in past)
     assert body["formation_menu"] == ["4-3-3", "4-2-3-1", "4-4-2", "3-5-2"]
     assert [s["role"] for s in body["formations"]["4-3-3"]] == [
         "GK", "LB", "LCB", "RCB", "RB", "LCM", "DM", "RCM", "LW", "ST", "RW"]
@@ -320,8 +324,13 @@ def test_a_link_this_page_refuses_is_a_422_with_one_plain_sentence(site, asked, 
     assert "s-maxage=300" in reply.headers["vercel-cdn-cache-control"]
 
 
+ROTATION = ";".join(f"{f}:pos,named_last,load-,apps" for f in c.FAMILIES)
+"""Rotation's lists written out (root step L4: E-14's consequence (2) withdrew the preset, and
+its criteria stay in the catalogue, so a reader may still list them)."""
+
+
 def test_every_criterion_of_a_preset_shows_with_whether_it_is_read(site):
-    body = get(site, "/pick?preset=rotation").json()
+    body = get(site, "/pick?lists=" + ROTATION).json()
     rows = body["criteria"]["lists"]["MF"]
     assert [r["id"] for r in rows] == ["pos", "named_last", "load", "apps"]
     assert rows[2]["direction"] == "Fewer first"
@@ -476,9 +485,11 @@ def test_a_kept_reply_is_served_for_the_same_query_and_data_only(site, monkeypat
     assert len(calls) == 2
 
 
-def test_the_hosted_app_serves_the_builders_api_and_not_yet_its_page(site):
+def test_the_hosted_app_serves_the_builders_api_and_its_page(site):
+    # Re-pinned in wave L3 (PLAN L3-A, ADR-0038): the page is served (builder/page.py); its
+    # own tests are tests/test_builder_page.py.
     assert get(site, "/pick").status_code == 200
-    assert site.get("/lineup/builder", follow_redirects=False).status_code == 404
+    assert site.get("/lineup/builder", follow_redirects=False).status_code == 200
 
 
 # ------------------------------------------------------------------ check and the card

@@ -73,8 +73,19 @@ const NEXT_REPLY = {
   warning: null,
 };
 
-async function openStudio(page, { squad = SQUAD_REPLY, next = NEXT_REPLY, path = '/lineup' } = {}) {
+// The lineup builder's menus, as the next match's card reads them (PLAN L3-B): the builder's
+// fixture on the card's day is the one its "Pick an XI for <opponent>" link names.
+const BUILDER_MENUS = {
+  fixtures: [
+    { key: '100014', day: '2026-11-29', hypothetical: false, opponent: { short: 'Example' } },
+    { key: '100015', day: '2026-12-02', hypothetical: false, opponent: { short: 'Another' } },
+  ],
+};
+
+async function openStudio(page, { squad = SQUAD_REPLY, next = NEXT_REPLY, menus = BUILDER_MENUS, path = '/lineup' } = {}) {
   const asked = [];
+  await page.route((url) => url.pathname === '/api/season/lineup/builder/options', (route) =>
+    menus ? route.fulfill({ json: menus }) : route.fulfill({ status: 503, json: { detail: 'Unavailable.' } }));
   await page.route('**/api/studio/squad', (route) =>
     squad ? route.fulfill({ json: squad }) : route.fulfill({ status: 503, json: { detail: 'The current squad list is unavailable.' } }));
   await page.route((url) => url.pathname === '/api/studio/lineup', (route) => {
@@ -139,6 +150,13 @@ test('the page answers first: the proposed XI, its key, the next match and a lab
   await expect(next.getByRole('link', { name: 'Table' })).toHaveAttribute('href', /highlight=Real\+Madrid\+CF/);
   await expect(next.getByRole('link', { name: 'Goals by opponent' })).toHaveCount(0);
   await expect(next.getByRole('link', { name: 'OpenFootball' })).toBeVisible();
+  // The ways into the lineup builder (PLAN L3-B): the header's, and the next match's, which
+  // names the builder's fixture on the card's day; the untouched proposal carries no
+  // formation, so the builder compares the shapes itself.
+  await expect(page.getByRole('link', { name: 'Build against an opponent' })).toHaveAttribute('href', '/lineup/builder');
+  const pick = next.getByRole('link', { name: 'Pick an XI for Example' });
+  await expect(pick).toHaveAttribute('href', '/lineup/builder?fixture=100014');
+  await expect(next.locator('.ln-next-links a').first()).toHaveText('Pick an XI for Example');
 
   // The archive sample says what it is, and its own season, behind a closed disclosure.
   const map = page.locator('#map-panel');
@@ -237,6 +255,9 @@ test('change shape, swap, undo, save on this device and restore it', async ({ pa
   await expect(page.locator('#xi-status')).toHaveText('Proposed');
   expect(await names()).toEqual(SQUAD_REPLY.proposals['3-5-2'].xi.map((id) => players.find((p) => p.id === id).name).sort());
   await expect(page).toHaveURL(/formation=3-5-2/);
+  // The ways into the builder carry the board's formation once the board's own link does.
+  await expect(page.getByRole('link', { name: 'Build against an opponent' })).toHaveAttribute('href', '/lineup/builder?formation=3-5-2');
+  await expect(page.getByRole('link', { name: 'Pick an XI for Example' })).toHaveAttribute('href', '/lineup/builder?fixture=100014&formation=3-5-2');
   // An edited lineup moves from the formation it was edited in, whatever was tried on the way;
   // each centre-back comes from the back four the reader picked.
   await page.getByLabel('Formation', { exact: true }).selectOption('4-3-3');
@@ -271,6 +292,14 @@ test('change shape, swap, undo, save on this device and restore it', async ({ pa
   await page.getByRole('link', { name: 'View profile' }).click();
   await expect(page.locator('#player-name')).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('without the builder menus the next match keeps its links and offers no pick', async ({ page }) => {
+  await openStudio(page, { menus: null });
+  const next = page.locator('#next');
+  await expect(next.getByRole('link', { name: 'Recent form' })).toBeVisible();
+  await expect(next.getByRole('link', { name: /^Pick an XI/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Build against an opponent' })).toHaveAttribute('href', '/lineup/builder');
 });
 
 test('a link that names only a formation opens its proposal, with no notice', async ({ page }) => {

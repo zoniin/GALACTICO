@@ -65,6 +65,7 @@ __all__ = [
     "ALLOW", "OTHER_LINES",
     "Criterion", "CATALOGUE", "WINDOWS", "DEFAULT_WINDOW", "MAX_TOKENS", "MAX_FLOOR",
     "Token", "token_label", "direction_words", "Preset", "PRESETS", "DEFAULT_PRESET",
+    "E14_WITHDRAWN", "preset_withdrawn",
     "WITHDRAWN_EXPERIENCE", "PRESET_RULE", "ORDER_RULE", "MISSING_RULE", "TIE_KEY",
     "MENU_ORDER", "Criteria", "Refusal", "normalise", "parse_token",
 ]
@@ -582,7 +583,27 @@ PRESETS: dict[str, Preset] = {preset.id: preset for preset in (
            _split(("pos", "band_apps", "apps"), ("pos", "band_apps", "band_goals", "apps"),
                   ("pos", "band_goals", "band_apps", "apps"))),
 )}
-"""The presets in menu order (REC 3.5, with P-D12's label for Experience)."""
+"""The presets in menu order (REC 3.5, with P-D12's label for Experience), as E-14's protocol
+registered them (its frozen config holds each one, ``withdrawn`` included)."""
+
+E14_WITHDRAWN: dict[str, str] = {
+    "rotation": ("Rotation is withdrawn while a fault is looked for: its picks appeared no "
+                 "more often than an XI drawn at random from the same positions."),
+}
+"""Presets E-14's consequence (2) withdrew at root step L4 (ADR-0038, ADR-0039): fixed in
+advance, a preset whose picks appeared, on average, no more often than its paired random draw
+in the arms with no one unavailable is withdrawn pending a defect investigation. Each line is
+the pipeline's ``ABOUT_WITHDRAWN`` (a test holds them equal). Kept apart from ``PRESETS`` so
+the registered presets, which the protocol's config freezes, stay as registered; the product
+reads a preset's withdrawal through ``preset_withdrawn``. Its criteria stay in the catalogue,
+so a reader may still order a list by them."""
+
+
+def preset_withdrawn(preset_id: str) -> str | None:
+    """Why a preset is not offered (B14's gate, or E-14's consequence (2)), else ``None``."""
+    preset = PRESETS[preset_id]
+    return preset.withdrawn or E14_WITHDRAWN.get(preset_id)
+
 
 DEFAULT_PRESET = "season"
 
@@ -665,8 +686,9 @@ def normalise(query: str | None, preset: str | None = None) -> Criteria | Refusa
     chosen = PRESETS.get(preset_id)
     if chosen is None:
         return Refusal(UNKNOWN_PRESET)
-    if chosen.withdrawn:
-        return Refusal(chosen.withdrawn)
+    withdrawn = preset_withdrawn(preset_id)
+    if withdrawn:
+        return Refusal(withdrawn)
     text = (query or "").strip()
     if len(text) > _MAX_QUERY:
         return Refusal(BAD_SHAPE)

@@ -216,6 +216,19 @@ SEASON_REPLIES: dict[str, tuple[str, dict[str, str]]] = {
     "/api/season/lineup/builder/check": (
         "/api/season/lineup/builder/check?xi=1-2-3-4-5-6-8-10-7-9-11", {}),
     "/api/season/lineup/builder/opponent": ("/api/season/lineup/builder/opponent", {}),
+    # Its further routes (PLAN L3-B): one position's list, the ties and the fact table read
+    # Wikipedia's squad list too, so they answer the designed 503 here (``UNAVAILABLE``); the
+    # replay is not served until root step L4 (B12).
+    "/api/season/lineup/builder/list": ("/api/season/lineup/builder/list?slot=GK", {}),
+    "/api/season/lineup/builder/ties": ("/api/season/lineup/builder/ties", {}),
+    "/api/season/lineup/builder/facts": ("/api/season/lineup/builder/facts", {}),
+    # The replay (root step L4, B12): served once E-14 has run; it picks from Wikipedia's
+    # squad list too, so it answers the designed 503 here (``UNAVAILABLE``).
+    "/api/season/lineup/builder/replay": ("/api/season/lineup/builder/replay?match=100001", {}),
+    # The builder's page fragment (PLAN L3-A, ADR-0038): its <main> for the same address, an
+    # HTML fragment; it picks from Wikipedia's squad list, so here it answers the designed 503
+    # (``UNAVAILABLE``).
+    "/api/season/lineup/builder/panel": ("/api/season/lineup/builder/panel?preset=goals", {}),
 }
 """Each ``/api/season/*`` GET route -> (an address of it, the headers it needs). A wave that
 adds a season API adds its route here, or the test below fails and says which."""
@@ -225,10 +238,14 @@ ENTITY_REPLIES = frozenset({"/api/season/matches/{key}", "/api/season/matches/{k
 """An entity's routes: the keyless app with nothing held (an empty season) lists no such
 entity, and answers its designed 404 (``{"detail": ...}``, ``noindex``), whose keys are
 guarded too (re-pinned in wave P2, PLAN P2-A, ADR-0037)."""
-UNAVAILABLE = frozenset({"/api/season/lineup/builder/pick", "/api/season/lineup/builder/check"})
+UNAVAILABLE = frozenset({"/api/season/lineup/builder/pick", "/api/season/lineup/builder/check",
+                         "/api/season/lineup/builder/list", "/api/season/lineup/builder/ties",
+                         "/api/season/lineup/builder/facts", "/api/season/lineup/builder/panel",
+                         "/api/season/lineup/builder/replay"})
 """The builder's routes that pick from Wikipedia's squad list: with Wikipedia answering
 nothing they answer the designed 503 (``{"detail": ..., "state": "unavailable"}``, never kept,
-``noindex``), whose keys are guarded too (re-pinned in wave L2, PLAN L2-A)."""
+``noindex``), whose keys are guarded too (re-pinned in wave L2, PLAN L2-A; the further routes
+in wave L3, PLAN L3-A and L3-B; the replay at root step L4)."""
 
 
 def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):

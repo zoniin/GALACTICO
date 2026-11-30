@@ -1,0 +1,754 @@
+{
+  "experiment": "E-14",
+  "part": "A",
+  "version": "e14-builder-agreement-v1",
+  "protocol_commit": "5732636298acc69143a12300ffa079a02a94b013",
+  "protocol_hashes": {
+    "preregistration.md": "31130d9e76b3bd1b3672a7fbfb913b5db793514712312e69ef6a501a8e6168e4",
+    "config.json": "88652c860c46d8b23b82ac23693f45371eaf365c2be01cb05a557df077bdf40e"
+  },
+  "source_hashes": {
+    "galactico/validation/builder_agreement.py": "0dc9c78eb313bd208c0799fe2d67988863812f41ec94848822a649b4d7d19a9f",
+    "experiments/run_builder_agreement.py": "88b56e3bc289d3e015ead98ae15670b452aa10e5eb8a30c51d09e8604ee950f7",
+    "galactico/match_centre/builder/criteria.py": "ccfa34053383464f4c623a40b9977a3583b432cb865efd369a53fc0524489a83",
+    "galactico/match_centre/builder/assign.py": "d6383451b06299c92ab74030e709fdf277362070d7b11ab5d4c047cf55cf42a2",
+    "galactico/match_centre/studio.py": "ec398ef3a856746c9c35e4aa81aaccbfc41f07ee1feff38c8bee4dfac04fd682"
+  },
+  "report": {
+    "experiment": "E-14",
+    "part": "A",
+    "version": "e14-builder-agreement-v1",
+    "season": "2026/27",
+    "sources": {
+      "appearances": "wikipedia",
+      "bands": "football_data_org",
+      "goals": "wikipedia",
+      "named": "football_data_org"
+    },
+    "decisions": [
+      {
+        "k": 7,
+        "day": "2026-09-15",
+        "competition": "la-liga",
+        "counted": false,
+        "late": false,
+        "candidates_appeared": null
+      },
+      {
+        "k": 8,
+        "day": "2026-09-20",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 15
+      },
+      {
+        "k": 9,
+        "day": "2026-10-10",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 15
+      },
+      {
+        "k": 10,
+        "day": "2026-10-14",
+        "competition": "champions-league",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 11,
+        "day": "2026-10-18",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 12,
+        "day": "2026-10-21",
+        "competition": "champions-league",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 13,
+        "day": "2026-10-25",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 15
+      },
+      {
+        "k": 14,
+        "day": "2026-11-01",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 14
+      },
+      {
+        "k": 15,
+        "day": "2026-11-04",
+        "competition": "champions-league",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 16,
+        "day": "2026-11-07",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 17,
+        "day": "2026-11-21",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 18,
+        "day": "2026-11-24",
+        "competition": "champions-league",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 16
+      },
+      {
+        "k": 19,
+        "day": "2026-11-28",
+        "competition": "la-liga",
+        "counted": true,
+        "late": false,
+        "candidates_appeared": 14
+      }
+    ],
+    "not_attributable": 1,
+    "late": 0,
+    "arms": [
+      {
+        "formation": "4-3-3",
+        "unavailable": "none",
+        "rows": [
+          {
+            "row": "season",
+            "label": "Season use",
+            "kind": "preset",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "8.83",
+              "exact": "53/6",
+              "matches": 12,
+              "values": [
+                null,
+                10,
+                8,
+                8,
+                9,
+                8,
+                9,
+                9,
+                7,
+                10,
+                9,
+                10,
+                9
+              ],
+              "random_draw": {
+                "mean": "6.60",
+                "exact": "150660977/22840192",
+                "matches": 12,
+                "values": [
+                  null,
+                  "35938433/5710048",
+                  "18396481/2855024",
+                  "37993721/5710048",
+                  "39416533/5710048",
+                  "39070391/5710048",
+                  "36923429/5710048",
+                  "35332663/5710048",
+                  "19125797/2855024",
+                  "4943375/713756",
+                  "38952005/5710048",
+                  "39138111/5710048",
+                  "34626089/5710048"
+                ]
+              }
+            },
+            "no_xi": 0,
+            "not_known": 0,
+            "formations": [
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3"
+            ]
+          },
+          {
+            "row": "recent",
+            "label": "Recent appearances",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "goals",
+            "label": "Goals",
+            "kind": "preset",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "8.92",
+              "exact": "107/12",
+              "matches": 12,
+              "values": [
+                null,
+                10,
+                8,
+                8,
+                10,
+                8,
+                9,
+                9,
+                7,
+                10,
+                9,
+                10,
+                9
+              ],
+              "random_draw": {
+                "mean": "6.60",
+                "exact": "150660977/22840192",
+                "matches": 12,
+                "values": [
+                  null,
+                  "35938433/5710048",
+                  "18396481/2855024",
+                  "37993721/5710048",
+                  "39416533/5710048",
+                  "39070391/5710048",
+                  "36923429/5710048",
+                  "35332663/5710048",
+                  "19125797/2855024",
+                  "4943375/713756",
+                  "38952005/5710048",
+                  "39138111/5710048",
+                  "34626089/5710048"
+                ]
+              }
+            },
+            "no_xi": 0,
+            "not_known": 0,
+            "formations": [
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3"
+            ]
+          },
+          {
+            "row": "experience",
+            "label": "Caps and league games",
+            "kind": "preset",
+            "withdrawn": "Caps and league games is not offered: some squad players’ Wikipedia infoboxes list no senior national team, so the counts cannot be shown for every player."
+          },
+          {
+            "row": "rotation",
+            "label": "Rotation",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "competition",
+            "label": "This competition",
+            "kind": "preset",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "8.92",
+              "exact": "107/12",
+              "matches": 12,
+              "values": [
+                null,
+                10,
+                8,
+                8,
+                10,
+                8,
+                9,
+                9,
+                7,
+                10,
+                9,
+                10,
+                9
+              ],
+              "random_draw": {
+                "mean": "6.60",
+                "exact": "150660977/22840192",
+                "matches": 12,
+                "values": [
+                  null,
+                  "35938433/5710048",
+                  "18396481/2855024",
+                  "37993721/5710048",
+                  "39416533/5710048",
+                  "39070391/5710048",
+                  "36923429/5710048",
+                  "35332663/5710048",
+                  "19125797/2855024",
+                  "4943375/713756",
+                  "38952005/5710048",
+                  "39138111/5710048",
+                  "34626089/5710048"
+                ]
+              }
+            },
+            "no_xi": 0,
+            "not_known": 0,
+            "formations": [
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3"
+            ]
+          },
+          {
+            "row": "band",
+            "label": "Against this part of the table",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "season_apps",
+            "kind": "baseline",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "9.42",
+              "exact": "113/12",
+              "matches": 12,
+              "values": [
+                null,
+                11,
+                10,
+                10,
+                9,
+                9,
+                9,
+                8,
+                8,
+                9,
+                10,
+                10,
+                10
+              ]
+            },
+            "no_xi": 0,
+            "not_known": 0
+          },
+          {
+            "row": "frequent_6",
+            "kind": "baseline",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "9.83",
+              "exact": "59/6",
+              "matches": 12,
+              "values": [
+                null,
+                11,
+                10,
+                11,
+                9,
+                8,
+                9,
+                10,
+                8,
+                11,
+                11,
+                10,
+                10
+              ]
+            },
+            "no_xi": 0,
+            "not_known": 0
+          }
+        ]
+      },
+      {
+        "formation": "4-3-3",
+        "unavailable": "not_named_previous",
+        "rows": [
+          {
+            "row": "season",
+            "label": "Season use",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "recent",
+            "label": "Recent appearances",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "goals",
+            "label": "Goals",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "experience",
+            "label": "Caps and league games",
+            "kind": "preset",
+            "withdrawn": "Caps and league games is not offered: some squad players’ Wikipedia infoboxes list no senior national team, so the counts cannot be shown for every player."
+          },
+          {
+            "row": "rotation",
+            "label": "Rotation",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "competition",
+            "label": "This competition",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "band",
+            "label": "Against this part of the table",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          }
+        ]
+      },
+      {
+        "formation": "most_first_choices",
+        "unavailable": "none",
+        "rows": [
+          {
+            "row": "season",
+            "label": "Season use",
+            "kind": "preset",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "8.83",
+              "exact": "53/6",
+              "matches": 12,
+              "values": [
+                null,
+                10,
+                8,
+                8,
+                9,
+                8,
+                9,
+                9,
+                7,
+                10,
+                9,
+                10,
+                9
+              ],
+              "random_draw": {
+                "mean": "6.60",
+                "exact": "150660977/22840192",
+                "matches": 12,
+                "values": [
+                  null,
+                  "35938433/5710048",
+                  "18396481/2855024",
+                  "37993721/5710048",
+                  "39416533/5710048",
+                  "39070391/5710048",
+                  "36923429/5710048",
+                  "35332663/5710048",
+                  "19125797/2855024",
+                  "4943375/713756",
+                  "38952005/5710048",
+                  "39138111/5710048",
+                  "34626089/5710048"
+                ]
+              }
+            },
+            "no_xi": 0,
+            "not_known": 0,
+            "formations": [
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3"
+            ]
+          },
+          {
+            "row": "recent",
+            "label": "Recent appearances",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "goals",
+            "label": "Goals",
+            "kind": "preset",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "8.92",
+              "exact": "107/12",
+              "matches": 12,
+              "values": [
+                null,
+                10,
+                8,
+                8,
+                10,
+                8,
+                9,
+                9,
+                7,
+                10,
+                9,
+                10,
+                9
+              ],
+              "random_draw": {
+                "mean": "6.60",
+                "exact": "150660977/22840192",
+                "matches": 12,
+                "values": [
+                  null,
+                  "35938433/5710048",
+                  "18396481/2855024",
+                  "37993721/5710048",
+                  "39416533/5710048",
+                  "39070391/5710048",
+                  "36923429/5710048",
+                  "35332663/5710048",
+                  "19125797/2855024",
+                  "4943375/713756",
+                  "38952005/5710048",
+                  "39138111/5710048",
+                  "34626089/5710048"
+                ]
+              }
+            },
+            "no_xi": 0,
+            "not_known": 0,
+            "formations": [
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3"
+            ]
+          },
+          {
+            "row": "experience",
+            "label": "Caps and league games",
+            "kind": "preset",
+            "withdrawn": "Caps and league games is not offered: some squad players’ Wikipedia infoboxes list no senior national team, so the counts cannot be shown for every player."
+          },
+          {
+            "row": "rotation",
+            "label": "Rotation",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "competition",
+            "label": "This competition",
+            "kind": "preset",
+            "reads": [
+              "wikipedia"
+            ],
+            "appeared": {
+              "mean": "8.92",
+              "exact": "107/12",
+              "matches": 12,
+              "values": [
+                null,
+                10,
+                8,
+                8,
+                10,
+                8,
+                9,
+                9,
+                7,
+                10,
+                9,
+                10,
+                9
+              ],
+              "random_draw": {
+                "mean": "6.60",
+                "exact": "150660977/22840192",
+                "matches": 12,
+                "values": [
+                  null,
+                  "35938433/5710048",
+                  "18396481/2855024",
+                  "37993721/5710048",
+                  "39416533/5710048",
+                  "39070391/5710048",
+                  "36923429/5710048",
+                  "35332663/5710048",
+                  "19125797/2855024",
+                  "4943375/713756",
+                  "38952005/5710048",
+                  "39138111/5710048",
+                  "34626089/5710048"
+                ]
+              }
+            },
+            "no_xi": 0,
+            "not_known": 0,
+            "formations": [
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3",
+              "4-3-3"
+            ]
+          },
+          {
+            "row": "band",
+            "label": "Against this part of the table",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          }
+        ]
+      },
+      {
+        "formation": "most_first_choices",
+        "unavailable": "not_named_previous",
+        "rows": [
+          {
+            "row": "season",
+            "label": "Season use",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "recent",
+            "label": "Recent appearances",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "goals",
+            "label": "Goals",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "experience",
+            "label": "Caps and league games",
+            "kind": "preset",
+            "withdrawn": "Caps and league games is not offered: some squad players’ Wikipedia infoboxes list no senior national team, so the counts cannot be shown for every player."
+          },
+          {
+            "row": "rotation",
+            "label": "Rotation",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "competition",
+            "label": "This competition",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          },
+          {
+            "row": "band",
+            "label": "Against this part of the table",
+            "kind": "preset",
+            "held_locally": "This row read football-data.org’s facts; its figures are in the local results only."
+          }
+        ]
+      }
+    ],
+    "withdrawn": []
+  },
+  "digest": "c3c44ef29cc1451d84e466f7c8f518fc26a2ee53d767d872cf67a4870671a0df",
+  "about": [
+    "For each Real Madrid match from the 7th of the season on, the builder picked an XI in 4-3-3 from the facts before that match’s day, with no one marked unavailable, and the count is how many of the 11 picks Wikipedia’s appearance table shows appearing in it.",
+    "Appearing includes coming on as a substitute, so the count is at least the number of picks who started; no free source says who started.",
+    "Agreement with who played is not a measure of the picks, and it is not a prediction.",
+    "Season use: 8.83 of the 11 picks appeared, on average over 12 matches; an XI drawn at random from the same positions: 6.60.",
+    "Goals: 8.92 of the 11 picks appeared, on average over 12 matches; an XI drawn at random from the same positions: 6.60.",
+    "This competition: 8.92 of the 11 picks appeared, on average over 12 matches; an XI drawn at random from the same positions: 6.60.",
+    "1 match could not be counted: Wikipedia’s table does not attribute every appearance in it."
+  ]
+}

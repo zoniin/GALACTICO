@@ -10,6 +10,7 @@ One directory per experiment:
                              frozen definitions with their fingerprints, where a protocol has them
         acceptance.json      the synthetic acceptance stamp, committed before the run where a protocol requires one
         results.json         raw output
+        results.part_a.json  raw output of one part, where a protocol runs in parts (E-14)
         analysis.md          interpretation, written after
 
 The point is not academic theatre. It is to make changing the rules after seeing
@@ -28,4 +29,4 @@ the contradiction is the finding.
 | E-08 partial opening histories | executed; NOT_ESTABLISHED, development selection chose context only |
 | E-11 provider agreement | preregistered; pipeline built and acceptance stamped on synthetic data; not run |
 | E-10 conceded shape | preregistered, not run |
-| E-14 builder agreement | preregistered; pipeline built and acceptance run on synthetic data; not run |
+| E-14 builder agreement | executed once with its determinism re-run (30 November 2026): parts A and B; Rotation withdrawn by consequence (2); `analysis.md` |

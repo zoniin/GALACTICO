@@ -361,22 +361,39 @@ def test_every_answer_shape_passes_the_copy_guard(args, expected):
 # ------------------------------------------------------------------ TM-3: the builder's action
 
 
-def test_the_builder_action_shows_only_where_the_app_serves_the_builder(site):
-    assert "Build an XI" not in page(site, MADRID)
-    assert "Build Real Madrid’s XI" not in page(site, "/teams/90001-a-fc")
-    site.app.add_api_route("/lineup/builder", lambda: "builder", methods=["GET"])
+def test_the_builder_action_shows_only_where_the_app_serves_the_builder(site, monkeypatch):
+    # Re-pinned at wave L3. The app serves the builder (L3-A), so the page is first read as
+    # an app without it. The action names a fixture as the builder does (L3-B): the coming
+    # match's football-data.org id, the builder's canonical link, never a 308 and never
+    # another club's hypothetical fixture where the next match is a cup tie.
+    from galactico import site_nav
+
+    served = site_nav.served_paths
+    with monkeypatch.context() as patch:
+        patch.setattr(site_nav, "served_paths",
+                      lambda app: served(app) - {"/lineup/builder"})
+        assert "Build an XI" not in page(site, MADRID)
+        assert "Build Real Madrid’s XI" not in page(site, "/teams/90001-a-fc")
     text = page(site, MADRID)
     action = re.search(r'<a class="ui-btn ui-btn-primary tm-builder" href="([^"]+)">.*?'
                        r"Build an XI against ([^<]+)</a>", text, re.S)
-    assert action and html.unescape(action.group(1)) == (
-        "/lineup/builder?opponent=90002-norte&venue=home")
+    assert action and html.unescape(action.group(1)) == "/lineup/builder?fixture=100008"
     assert action.group(2) == "Norte"
     other = page(site, "/teams/90002-norte")
     found = re.search(r'class="ui-btn ui-btn-primary tm-builder" href="([^"]+)">.*?'
                       r"(Build Real Madrid’s XI against [^<]+)</a>", other, re.S)
     assert found and found.group(2) == "Build Real Madrid’s XI against Norte"
-    # Norte's next meeting with Real Madrid is at the Bernabéu-like ground: Madrid at home.
-    assert html.unescape(found.group(1)) == "/lineup/builder?opponent=90002-norte&venue=home"
+    # Norte's next meeting with Real Madrid is that fixture.
+    assert html.unescape(found.group(1)) == "/lineup/builder?fixture=100008"
+    # A club Real Madrid meet with no meeting to come: the builder's "another club".
+    a_fc = re.search(r'class="ui-btn ui-btn-primary tm-builder" href="([^"]+)">',
+                     page(site, "/teams/90001-a-fc"))
+    assert a_fc and html.unescape(a_fc.group(1)) == "/lineup/builder?opponent=90001-a-fc"
+    # Each answers the builder's pick at once: no 308, no refusal.
+    for href in (action.group(1), found.group(1), a_fc.group(1)):
+        reply = site.get(html.unescape(href).replace(
+            "/lineup/builder", "/api/season/lineup/builder/pick"), follow_redirects=False)
+        assert reply.status_code == 200, (href, reply.status_code)
     # A club Real Madrid don't meet in La Liga or the Champions League gets none.
     assert "Build Real Madrid’s XI" not in page(site, "/teams/90021-test-albion")
 
