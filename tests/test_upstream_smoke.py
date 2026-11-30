@@ -41,6 +41,14 @@ LIGADB = [{"matchID": 1, "matchDateTimeUTC": "2026-08-28T18:30:00Z", "group": {"
                       "goalGetterName": "A. One", "scoringTeamId": 1}]}]
 
 
+class _Clock(datetime):
+    """The probe's clock on the sample world's Friday 27 November 2026, 18:00 UTC."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
+
+
 @pytest.fixture
 def feeds(monkeypatch):
     broken: set[str] = set()
@@ -120,6 +128,7 @@ def test_football_data_is_asked_three_times_and_reported_in_counts_only(feeds, m
                                                                         capsys):
     world = v4.sample_world()
     monkeypatch.setattr(smoke._Kept, "from_env", classmethod(lambda cls: _client(world)))
+    monkeypatch.setattr(smoke, "datetime", _Clock)  # the sample world's Friday, not today's
     assert smoke.main(["--json"]) == 0
     results = [row for row in json.loads(capsys.readouterr().out)
                if row["upstream"].startswith("football-data.org")]
@@ -130,14 +139,27 @@ def test_football_data_is_asked_three_times_and_reported_in_counts_only(feeds, m
     listed = v4.competitions(winners=world.winners)
     assert by_name["football-data.org competitions"]["rows"] == listed["count"]
     assert by_name["football-data.org standings PD"]["rows"] == len(world.clubs["PD"])
-    today = datetime.now(UTC).date().isoformat()
-    assert by_name[f"football-data.org day {today}"]["ok"]
+    assert by_name["football-data.org day 2026-11-27"]["ok"]
+    assert by_name["football-data.org day 2026-11-27"]["rows"] > 0
     for row in results:
         assert row["ok"] and not row["skipped"], row
         assert re.search(r"fields: 0 of the contract's \d+ missing, 0 not in it", row["note"])
     text = json.dumps(results)
     for word in ("Real Madrid", "A FC", "Norte", "Test Roma", "Kai", "test-only"):
         assert word not in text, word
+
+
+def test_a_day_without_a_match_is_not_a_field_gone():
+    # football-data.org sends only resultSet.count for an empty day; its other fields
+    # summarise a list that holds nothing, so they are not looked for.
+    world = v4.sample_world()
+    results = asyncio.run(smoke._football_data(date(2026, 12, 9), _client(world)))
+    day = results[-1]
+    assert day.ok and day.rows == 0, day
+    assert re.search(r"fields: 0 of the contract's \d+ missing, 0 not in it", day.note)
+    contract = ["resultSet", "resultSet.count", "resultSet.first", "matches"]
+    assert smoke.contract_gaps(b'{"resultSet": {"count": 1}, "matches": [{}]}', contract) \
+        == (1, 0)
 
 
 def test_a_field_gone_from_a_reply_fails_the_run_and_a_new_one_is_counted():

@@ -161,12 +161,17 @@ def _shape(node, prefix: str, fields: set[str], objects: set[str]) -> None:
 def contract_gaps(body: bytes, expected: list[str]) -> tuple[int, int]:
     """(missing, new): the contract's fields gone from an object the reply still sends, and
     the reply's fields the contract does not name. A field under an object the reply leaves
-    out (``null``, or an empty list) is not looked for."""
+    out (``null``, or an empty list) is not looked for, nor a result set's summary of a list
+    that holds nothing (football-data.org sends only ``resultSet.count`` when it is 0)."""
     fields: set[str] = set()
     objects: set[str] = set()
-    _shape(json.loads(body), "", fields, objects)
+    reply = json.loads(body)
+    _shape(reply, "", fields, objects)
+    empty = isinstance(reply, dict) and isinstance(reply.get("resultSet"), dict) \
+        and reply["resultSet"].get("count") == 0
     missing = [field for field in expected if field not in fields
-               and (field.rpartition(".")[0] if "." in field else "") in objects]
+               and (field.rpartition(".")[0] if "." in field else "") in objects
+               and not (empty and field.startswith("resultSet.") and field != "resultSet.count")]
     return len(missing), len(fields - set(expected))
 
 
