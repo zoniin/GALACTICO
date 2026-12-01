@@ -317,6 +317,97 @@ def test_with_the_players_articles_unread_the_reply_says_no_position_is_known(mo
         assert found["freshness"]["partial"] is False
 
 
+def test_the_board_itself_says_why_every_list_goes_by_the_squad_group(monkeypatch):
+    """Root step W2's real-data walk: with the players' articles refused, the line that says
+    no listed position is known sat only in the freshness line at the page's foot, so the first
+    screen showed a board of ringed plates (a full-back at centre-back) with no reason. The
+    board says it, above the pitch; a whole read has no such note."""
+    from bs4 import BeautifulSoup
+    offline(monkeypatch)
+    with TestClient(app_for(world(), mediawiki=NoArticles())) as client:
+        html = client.get("/lineup/builder").text
+    board = BeautifulSoup(html, "html.parser").select_one("section.bd-board")
+    note = board.select_one(".bd-board-note.bd-board-unread")
+    assert note is not None and note.get_text(" ", strip=True) == say.LISTED_UNREAD
+    assert str(board).index("bd-board-unread") < str(board).index('class="ln-field bd-pitch"')
+    offline(monkeypatch)
+    with TestClient(app_for(world())) as client:
+        html = client.get("/lineup/builder").text
+    assert "bd-board-unread" not in html
+
+
+def test_the_catalogue_marks_real_madrids_view_partial_while_the_players_articles_are_refused(
+        monkeypatch):
+    """Root step W2, the root cause of the case above: ``Infoboxes.read`` dropped a refused
+    batch silently, so ``Catalog.madrid()``'s view (the Real Madrid page's and the builder's)
+    said nothing and was kept as if whole. A refused batch now makes the view partial, with the
+    "still loading" line; a whole read stays whole."""
+    import asyncio
+
+    from galactico.match_centre.season.budget import DEFERRED_LINE
+    offline(monkeypatch)
+    view = asyncio.run(app_for(world(), mediawiki=NoArticles()).state.catalog.madrid())
+    assert view.value.people and not any(p.positions for p in view.value.people)
+    assert view.freshness.partial is True
+    assert DEFERRED_LINE in view.freshness.lines
+    offline(monkeypatch)
+    view = asyncio.run(app_for(world()).state.catalog.madrid())
+    assert any(p.positions for p in view.value.people)
+    assert view.freshness.partial is False
+
+
+class NoHistory(api.Wiki):
+    """Wikipedia answers the article and the infoboxes but asks this site to wait for the
+    season article's revision history (as on 1 December, root step W2's real-data walk)."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("rvprop") == "ids|timestamp":
+            self.requests += 1
+            return httpx.Response(429, headers={"retry-after": "30"})
+        return super().__call__(request)
+
+
+def test_a_criterion_off_while_the_revision_history_is_refused_says_it_cant_be_read_now(
+        monkeypatch):
+    """Root step W2's real-data walk: with Wikipedia refusing the revision history, "Appeared
+    in the last 6 matches" was off "…, which isn't read here" (as if this site never read it).
+    It says the history can't be read right now; with no history to read, the old words."""
+    offline(monkeypatch)
+    with TestClient(app_for(world(), mediawiki=NoHistory())) as client:
+        body = client.get(B + "/pick?preset=recent").json()
+        off = body["criteria"]["off"]
+        assert any(say.OFF["revisions_down"] in line for line in off), off
+        assert not any(say.OFF["revisions"] in line for line in off), off
+    assert scan_labels([say.OFF["revisions_down"]]) == []
+
+
+def test_a_phone_s_closed_criteria_fold_says_how_many_criteria_are_off(monkeypatch):
+    """Root step W2's real-data walk: with the revision history refused, Recent appearances
+    had three of its criteria off and its lists went by listed position and shirt number; on
+    a phone the off lines sit inside the closed criteria fold, under the board, so the fold's
+    summary says how many are off ("Criteria: Recent appearances, 2 off")."""
+    from bs4 import BeautifulSoup
+
+    from galactico.match_centre.builder import page_copy as copy
+    offline(monkeypatch)
+    with TestClient(app_for(world(), mediawiki=NoHistory())) as client:
+        off = client.get(B + "/pick?preset=recent").json()["criteria"]["off"]
+        html = client.get("/lineup/builder?preset=recent").text
+        whole = client.get("/lineup/builder").text
+    assert len(off) >= 2
+    value = BeautifulSoup(html, "html.parser").select_one("#bd-fold-criteria .bd-fold-value")
+    assert value.get_text() == f"Recent appearances, {len(off)} off"
+    assert copy.fold_criteria("Recent appearances", False, off=len(off)) == (
+        f"Criteria: Recent appearances, {len(off)} off")
+    assert scan_labels([value.get_text()]) == []
+    offline(monkeypatch)
+    with TestClient(app_for(world())) as client:
+        html = client.get("/lineup/builder").text
+    value = BeautifulSoup(html, "html.parser").select_one("#bd-fold-criteria .bd-fold-value")
+    assert value.get_text() == "Season use"
+    assert whole  # the Season use page with the history refused answered too
+
+
 # ------------------------------------------------------------------ E-14 keeps its reading
 
 

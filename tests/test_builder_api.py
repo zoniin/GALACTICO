@@ -427,7 +427,7 @@ def test_each_formation_rule_takes_the_shape_its_sentence_names(site, rule):
         if rule == "first":
             return tuple(item["levels"] + [0] * (16 - len(item["levels"])))
         if rule == "listed":
-            return (item["listed_first"],)
+            return (item["listed"],)
         return (item["sums"][rule[5:]]["value"],)
 
     best = max(figure(i) for i in items.values() if i["xi"])
@@ -468,6 +468,32 @@ def test_the_formation_line_names_each_shape_level_on_first_choices_and_what_par
             if shape != picked and row[:1] == rows[picked][:1]:
                 assert shape in reply["sentence"].split(": ", 1)[1].split(").", 1)[1], (
                     query, shape, reply["sentence"])
+
+
+def test_a_declaration_that_moves_the_formation_says_so_not_that_the_xi_is_the_same(site):
+    """Root step W2's walk: marking Ala (7) unavailable moved the rule's pick from 4-3-3 to
+    3-5-2, and the availability line said "With Ala marked unavailable, the XI is the same."
+    (true only of 3-5-2 with and without him, a shape the reader hadn't seen). Where the
+    reader's declarations move the formation rule's pick, the line says which shape it picks
+    rather than which; where they don't, the line is as before."""
+    plain = get(site, "/pick").json()["formation"]["picked"]
+    moved = 0
+    for number in (2, 5, 6, 7, 9, 14, 19):
+        body = get(site, f"/pick?out={number}").json()
+        picked, sentence = body["formation"]["picked"], body["unavailable"]["sentence"]
+        name = next(p["player"]["short"] for p in body["unavailable"]["by_reader"])
+        assert sentence.startswith(f"With {name} marked unavailable, "), sentence
+        if picked != plain:
+            moved += 1
+            assert sentence == (f"With {name} marked unavailable, the formation rule picks "
+                                f"{picked} rather than {plain}."), sentence
+        else:
+            assert "rather than" not in sentence, sentence
+        assert scan_labels([sentence]) == []
+    assert moved, "no declaration moved the formation: the test is vacuous"
+    # A formation the reader chose is never "picked by the rule".
+    chosen = get(site, f"/pick?formation={plain}&out=7").json()["unavailable"]["sentence"]
+    assert "formation rule" not in chosen
 
 
 def test_without_football_data_the_pick_is_a_200_with_its_criteria_off(keyless):

@@ -712,11 +712,13 @@ to the server's sentence in a comparison. For the
 - "Results through" counts finished rows only, not a result awarded by the organiser. Two squad
   players with one surname share a short name on the builder's plates (the shirt number tells
   them apart). On a day other than today, Matches' rail card is Real Madrid's next match from
-  today. A view with an in-play card can say twice what the free sources don't carry. While
-  Wikipedia refuses, Matches leaves out Real Madrid's next match and its card (the cup ties are
-  unread), though Real Madrid's page still names the next La Liga match. A club joined from a
-  Wikipedia table can draw its initials as its plate on a cup page ("RS") where football-data.org's
-  pages draw its three-letter code ("RSO"). These were found in Phase V and left as polish.
+  today. A view with an in-play card can say twice what the free sources don't carry. These were
+  found in Phase V and left as polish.
+- While Wikipedia refuses, Matches names Real Madrid's next La Liga or Champions League match
+  and keeps its card, saying the cup ties are left out (Phase W); its last result is left out
+  then, since an unread cup tie could be it. A club joined from a Wikipedia table wears
+  football-data.org's plate only where the crosswalk joins it to exactly one club this process
+  has read; one it cannot join keeps the initials rule's plate.
 - When none of the clubs you follow plays on the shown day, Matches' Following group names each
   one's next match from what is held, Real Madrid first while followed, then by kick-off (two
   clubs that meet are named in one line); at most three lines, and the rest are on Following.
@@ -780,17 +782,32 @@ to the server's sentence in a comparison. For the
   (ADR-0038, Phase V note). E-14's figures in About are for the presets as registered, which
   started from listed position, and About says so. Recent appearances keeps four criteria a
   list, so its last tie-break (appearances in all competitions) gave way to the floor.
-- That floor (at least one appearance) does not separate a regular from a squad player: listed
-  position comes next, so a player whose article lists the position first stands ahead of one
-  who lists it second, whatever their appearances. On the real season (1 December) Season use's
-  4-3-3 against Real Sociedad left Bellingham and Vinícius on the bench this way. Moving
-  appearances above listed position in Adjust criteria gives the other reading; changing the
-  preset itself is a later product decision (D02), not taken in Phase V.
-- On a phone the board starts below the first screen: the answer, the buttons, the opponent row
-  and the criteria come first.
-- Where several shapes are level on first choices, the formation line names those level on every
-  count, but not the later level that puts the picked shape ahead of one with fewer second
-  choices; the mini boards show each shape's count at every level.
+- Listed position reads every position a player's article lists, in any order (ADR-0038, Phase
+  W), so where several players list a position, appearances order them. On the real season (1
+  December) Vinícius (15 appearances) stands third at left wing, behind Diomande (19) and Güler
+  (17), and Season use's 4-3-3 leaves him on the bench: that is the appearances order, not a
+  defect. Which order counts is the reader's call, not the page's: he can lock Vinícius at left
+  wing, mark Güler unavailable, or put another criterion first in Adjust criteria, and the page
+  says what each of those moves. E-14's figures are for the registered reading (the first listed
+  position only), and About says the figures are for the presets as registered.
+- An article's list is read as written: a player whose article lists only a generic word
+  ("Midfielder") counts as listing central midfield, and a full-back whose article also lists
+  "Central midfielder" (Valverde) is on central midfield's list too. Infobox order is not read
+  as preference.
+- While Wikipedia refuses the players' articles, no listed position is known: every list goes by
+  the squad group (a full-back can then stand at centre-back); the board says so above the
+  pitch, and the reply is kept half a minute only; the Real Madrid page's view is partial then
+  too.
+- While Wikipedia refuses the season article's revision history, the criteria it feeds
+  (appearances in the last N matches and its floor, days since his last appearance, and
+  appearances by venue or by part of the table) are off, each with its line ("can't be read
+  right now"). Recent appearances then loses its floor and its last-6 criterion, and where the
+  matchday squads are unread too its lists go by listed position and shirt number; the page
+  says which criteria are off, keeps the reply half a minute, and on a phone the closed
+  criteria fold says how many are off.
+- On a phone (640 px and below) the board comes right after the answer and its buttons; the
+  opponent and the criteria fold under it, each behind a summary of what is chosen. At 320 by
+  640 the board's bar and rule are in the first screen and its shirts one scroll below.
 - A link that named a fixture since played opens the same criteria against Real Madrid's next
   fixture, with one line and a link to that match's replay; the API's `/pick` still refuses it
   (422). "Save on this device" keeps the criteria without the fixture.

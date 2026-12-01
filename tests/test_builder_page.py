@@ -264,7 +264,7 @@ def test_every_number_on_the_board_and_in_the_comparison_is_the_replys(site):
         assert not any(item["levels"][depth:])
         values = [dd.get_text() for dd in mini.select(".bd-mini-facts dd")]
         sums = ["—" if s["value"] is None else str(s["value"]) for s in item["sums"].values()]
-        assert values == [str(item["listed_first"]), *sums]
+        assert values == [str(item["listed"]), *sums]
         assert (mini.get("data-picked") is not None) == item["picked"]
 
 
@@ -990,7 +990,8 @@ def test_every_formation_rule_option_carries_a_short_name_for_a_narrow_phone(sit
     options = doc.select('select[name="rule"] option')
     assert options
     shorts = {o["value"]: o.get("data-bd-short") for o in options}
-    assert shorts["first"] == "First choices" and shorts["listed"] == "Listed first"
+    # Re-pinned in Phase W (D02): listed position reads every position an article lists.
+    assert shorts["first"] == "First choices" and shorts["listed"] == "Listed positions"
     for value, short in shorts.items():
         assert short, value
         if value.startswith("most."):

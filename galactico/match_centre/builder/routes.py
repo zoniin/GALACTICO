@@ -83,7 +83,7 @@ from ..freshness import day_label
 from ..openfootball import NoSeason, season_start
 from ..season import canon, crosswalk, derive, http
 from ..season.budget import Deferred, RequestBudget
-from ..season.catalog import CREDIT_ORDER, Catalog, MadridFacts
+from ..season.catalog import CREDIT_ORDER, REVISIONS_DOWN, Catalog, MadridFacts
 from ..season.competitions import BY_SLUG
 from ..season.football_data import Unknown
 from ..season.keys import KEY, parse
@@ -143,6 +143,12 @@ part B was worked out on (its figure is printed in every pick's About lines)."""
 LINES: tuple[str, ...] = (c.ORDER_RULE, c.MISSING_RULE, c.TIE_KEY, c.PRESET_RULE,
                           c.MENU_ORDER, c.OTHER_LINES, a.OBJECTIVE, a.SHIRT_RULE,
                           a.PLACEMENT_RULE, a.ALTERNATIVES_RULE)
+
+
+def _revisions_down(reads: Reads) -> bool:
+    """Whether the season article's revision history was asked for and refused this read
+    (the catalogue's freshness line says so; root step W2)."""
+    return any(REVISIONS_DOWN in v.freshness.lines for v in reads.views)
 
 
 def _class(player: Player, slot: str, allow: str) -> str | None:
@@ -606,7 +612,8 @@ class Pick:
         inputs = Inputs(madrid=reads.madrid, schedule=tuple(reads.schedule),
                         league=tuple(reads.league), named=reads.named,
                         scorers=reads.scorers, past=reads.past, fd_on=reads.fd_on,
-                        revisions=reads.madrid.grid is not None)
+                        revisions=reads.madrid.grid is not None,
+                        revisions_down=_revisions_down(reads))
         self.asof = AsOf(inputs, fixture)
         self.players = self.asof.players
         self.by_number = {p.number: p for p in self.players}
@@ -638,8 +645,19 @@ class Pick:
         self.picked = self._rule()
         self.shape = self.shapes[self.picked]
         self.baseline: Shape | None = None
+        self.undeclared: str | None = None
+        """The shape the formation rule picks without the reader's locks and unavailable
+        players, where it differs from ``picked`` (root step W2): the availability line then
+        says the declarations moved the formation, never "the XI is the same"."""
         if (self.locks or self.out) and self.shape.xi is not None:
-            self.baseline = self._solve(self.picked, {}, frozenset())
+            if self.query.chosen or self.ruled:
+                self.baseline = self._solve(self.picked, {}, frozenset())
+            else:
+                plain = {f: self._solve(f, {}, frozenset()) for f in MENU}
+                before = self._rule(plain, record=False)
+                self.baseline = plain[self.picked]
+                if before != self.picked and plain[before].xi is not None:
+                    self.undeclared = before
 
     def _solve(self, formation: str, locks: Mapping[str, str], out: frozenset[str]) -> Shape:
         slots = a.formation_slots(formation)
@@ -671,17 +689,21 @@ class Pick:
             return self.classes(shape).count("A")
         return self.sum(shape, self.query.most.key)["value"]
 
-    def _rule(self) -> str:
+    def _rule(self, shapes: Mapping[str, Shape] | None = None, *, record: bool = True) -> str:
+        """The formation rule's shape over ``shapes`` (the pick's, by default); ``record``
+        notes whether the reader's own rule decided it."""
         if self.query.chosen:
             return self.query.formation
-        candidates = [self.shapes[f] for f in MENU if not self.shapes[f].absent]
+        shapes = self.shapes if shapes is None else shapes
+        candidates = [shapes[f] for f in MENU if not shapes[f].absent]
         solved = [s for s in candidates if s.xi is not None]
         named = self.outcome.shape if self.outcome is not None else None
-        if named is not None and not self.shapes[named].absent and (
-                self.shapes[named].xi is not None or not solved):
+        if named is not None and not shapes[named].absent and (
+                shapes[named].xi is not None or not solved):
             # The reader's rule applies: its shape is the pick (a conflict shows on its board
             # only where no shape has an XI; otherwise the default rule takes another).
-            self.ruled = self.shapes[named].xi is not None
+            if record:
+                self.ruled = shapes[named].xi is not None
             return named
         if not solved:
             return candidates[0].formation if candidates else MENU[0]
@@ -980,11 +1002,11 @@ def _comparison(pick: Pick) -> list[dict]:
                                 "rule_names": (pick.outcome is not None
                                                and pick.outcome.shape == formation)}
         if shape.absent:
-            item.update({"levels": [], "first_choices": None, "listed_first": None,
+            item.update({"levels": [], "first_choices": None, "listed": None,
                          "other_line": None, "sums": {}, "xi": [], "conflict": False,
                          "sentence": say.lock_absent(formation, shape.absent)})
         elif shape.xi is None:
-            item.update({"levels": [], "first_choices": None, "listed_first": None,
+            item.update({"levels": [], "first_choices": None, "listed": None,
                          "other_line": None, "sums": {}, "xi": [], "conflict": True,
                          "sentence": _conflict(pick, shape)["sentence"]})
         else:
@@ -993,7 +1015,7 @@ def _comparison(pick: Pick) -> list[dict]:
             first = xi.vector[0] if xi.vector else 0
             item.update({
                 "levels": list(xi.vector), "first_choices": first,
-                "listed_first": classes.count("A"), "other_line": classes.count("D"),
+                "listed": classes.count("A"), "other_line": classes.count("D"),
                 "sums": _sums(pick, shape), "conflict": False,
                 "xi": [{"slot": s.id, "player": xi.placement[s.id],
                         "number": pick.shirts[xi.placement[s.id]],
@@ -1210,6 +1232,8 @@ def _changes(pick: Pick) -> str | None:
     if locks:
         parts.append(say.listing(locks))
     declared = "With " + " and ".join(parts)
+    if pick.undeclared is not None:
+        return say.moved_sentence(declared=declared, shape=pick.picked, before=pick.undeclared)
     before, now = pick.baseline.xi.placement, pick.shape.xi.placement
     moves = [(pick.asof.by_id[now[s.id]].short, s.id, pick.shape.levels[s.id][now[s.id]])
              for s in pick.shape.slots if now[s.id] != before[s.id]]
@@ -1469,7 +1493,8 @@ def options(reads: Reads) -> dict:
         asof = AsOf(Inputs(madrid=reads.madrid, schedule=tuple(reads.schedule),
                            league=tuple(reads.league), named=reads.named,
                            scorers=reads.scorers, past=None, fd_on=reads.fd_on,
-                           revisions=reads.madrid.grid is not None),
+                           revisions=reads.madrid.grid is not None,
+                           revisions_down=_revisions_down(reads)),
                     fixture_of(first, key=_token(first)))
     criteria = []
     for item in c.CATALOGUE.values():
@@ -1898,7 +1923,8 @@ def fact_table(reads: Reads, fixture: Fixture) -> dict:
     inputs = Inputs(madrid=reads.madrid, schedule=tuple(reads.schedule),
                     league=tuple(reads.league), named=reads.named, scorers=reads.scorers,
                     past=reads.past, fd_on=reads.fd_on,
-                    revisions=reads.madrid.grid is not None)
+                    revisions=reads.madrid.grid is not None,
+                    revisions_down=_revisions_down(reads))
     asof = AsOf(inputs, fixture)
     columns = []
     for item in c.CATALOGUE.values():

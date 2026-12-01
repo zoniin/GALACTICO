@@ -40,7 +40,8 @@ __all__ = [
     "pick_sentence", "fact_text", "phrase", "versus_sentence", "versus_noun", "VERSUS_NOUNS",
     "versus_position", "CLASS_WORDS",
     "place_sentence", "ahead_clause", "some_names", "PLACE_NAMED",
-    "changes_sentence", "not_named_sentence", "conflict_sentence", "ties_sentence",
+    "changes_sentence", "moved_sentence", "not_named_sentence", "conflict_sentence",
+    "ties_sentence",
     "check_sentence", "freshness_sentence", "unused_sentence", "left_out_line",
     "left_out_lines", "SQUAD_TODAY",
     "off_line",
@@ -175,6 +176,8 @@ OFF: dict[str, str] = {
     "scorers_unread": "football-data.org’s scorers lists aren’t read yet.",
     "revisions": ("Appearances by match come from Wikipedia’s revision history, which isn’t "
                   "read here."),
+    "revisions_down": ("Appearances by match come from Wikipedia’s revision history, which "
+                       "can’t be read right now."),
     "no_matches": "Real Madrid have no match before the fixture date in the sources read.",
     "band_cup": "This competition has no table, so the opponent has no part of one.",
     "band_unplaced": ("The La Liga table before the fixture date doesn’t place the opponent "
@@ -719,6 +722,13 @@ def changes_sentence(*, declared: str, moves: Sequence[tuple[str, str, int]]) ->
         return f"{declared}, the XI is the same."
     return f"{declared}, {_moves([(name, role, level) for name, role, level in moves])}; " \
            "no other position changes."
+
+
+def moved_sentence(*, declared: str, shape: str, before: str) -> str:
+    """Where the reader's locks and unavailable players move the formation rule's pick (root
+    step W2): "With Ala marked unavailable, the formation rule picks 3-5-2 rather than 4-3-3."
+    The board shows the new shape's XI; no position is compared across two shapes."""
+    return f"{declared}, the formation rule picks {shape} rather than {before}."
 
 
 def _moves(moves: Sequence[tuple[str, str, int | None]]) -> str:

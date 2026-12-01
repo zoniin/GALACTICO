@@ -167,7 +167,9 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
                say.changes_sentence(declared="With Kai marked unavailable",
                                     moves=[("Punta", "ST", 2)]),
                say.changes_sentence(declared="With Kai locked at right wing",
-                                    moves=[("Punta", "ST", 1), ("Kai", "RW", 1)])]
+                                    moves=[("Punta", "ST", 1), ("Kai", "RW", 1)]),
+               say.moved_sentence(declared="With Kai marked unavailable", shape="3-5-2",
+                                  before="4-3-3")]
     shapes.append(say.not_named_sentence(["Medio", "Zaga"]))
     for empty, short in (((), ("LB", "RB")), (("GK",), ()), (("LB", "RB"), ())):
         for undo in ((), ("make Portero available",)):

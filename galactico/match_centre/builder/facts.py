@@ -158,6 +158,9 @@ class Inputs:
     past: Sequence[MadridSeasonFacts] | None = None
     fd_on: bool = False
     revisions: bool = True
+    revisions_down: bool = False
+    """The revision history was asked for and refused (a freshness line says so): the
+    criteria it feeds say it can't be read right now, not that it isn't read here."""
 
 
 def madrid_side(match: Match) -> str | None:
@@ -391,7 +394,8 @@ class AsOf:
             if self.fd_later:
                 return Availability(False, OFF["later_fd"])
         if criterion in ("last", "load", "rest", "venue_apps", "band_apps") and not self.grid:
-            return Availability(False, OFF["revisions"])
+            return Availability(False, OFF["revisions_down" if self.inputs.revisions_down
+                                           else "revisions"])
         if criterion in ("band_apps", "band_goals"):
             band = self.band()
             if isinstance(band, str):

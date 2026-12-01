@@ -83,7 +83,7 @@ from .budget import DEFERRED_LINE, Deferred, RequestBudget
 from .competitions import BY_SLUG, COMPETITIONS, CompetitionConfig, season_label, season_year
 from .competitions import competition as competition_object
 from .football_data import Disabled, FootballData, NotCovered, Unknown, madrid_day
-from .infobox import Infobox, Infoboxes
+from .infobox import WAITED, Infobox, Infoboxes
 from .keys import MADRID_FD_ID, MADRID_KEY, Key, fold, legacy, parse, slugify
 from .model import (
     Appearance,
@@ -185,6 +185,7 @@ _http.degrade_on(
     "OpenLigaDB returned an unreadable season.",
     "Wikipedia’s season article couldn’t be read.", "Wikipedia’s revision list couldn’t be read.",
     "Wikipedia’s revisions couldn’t be read.", "The players’ articles couldn’t be read.",
+    WAITED,
     "Wikidata couldn’t be read.", "Wikidata couldn’t be read just now.",
     "Wikipedia’s article items couldn’t be read.",
     "football-data.org can’t be read right now.", "football-data.org didn’t answer just now.",
@@ -1372,7 +1373,13 @@ class Catalog:
         titles = {a.person.key: a.title for a in facts.articles}
         boxes: dict[str, Infobox] = {}
         if self.infoboxes is not None and titles:
-            boxes = await self.infoboxes.read(list(titles.values()))
+            refused: list[str] = []
+            boxes = await self.infoboxes.read(list(titles.values()), refused=refused)
+            if refused:
+                # Wikipedia refused the players' articles (a 429, as on 1 December): their
+                # positions and dates of birth are missing, so the view is partial (kept half
+                # a minute, with the "still loading" line), never an hour as if whole.
+                trace.partial = True
         wd: dict[str, WikidataPerson] = {}
         if self.wikidata is not None and titles:
             wd = await self.wikidata.people(list(titles.values()))

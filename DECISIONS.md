@@ -3111,6 +3111,68 @@ every list (PRESET_RULE, root step L2). Every sentence was true and R1a held; th
   verdict is not repeated; a replay shows no next-fixture runs and reads its rule fact "Before
   the match".
 
+**Phase W: listed position reads every position an article lists (D02; a product amendment in
+the form of W8, as the Phase V floor is).** On the real season (1 December), Season use as
+amended in Phase V benched Bellingham (19 appearances in 19 matches): at left central midfield
+he stood 4th, behind Pitarch (1 of 19), because class A read only the first position an article
+lists, so "Midfielder" listed first stood ahead of "Attacking midfielder, Central midfielder",
+whose exact fit is listed second; "Winger" first stood ahead of "Forward, Left winger" at left
+wing the same way. Infobox order is a weak signal, and the generic word beat the precise one.
+
+- *Decision.* Class A is a listed position, any one, that fits the slot exactly (its family, its
+  depth for midfield, a side that does not contradict); B a listed position next to it (the
+  family on the other side or at another depth, or a second home); C and D unchanged.
+- *Mechanism.* `criteria.position_class(..., reading=)`. `REGISTERED_READING` ("first", REC 2.3
+  as E-14 froze it) is the default of it, `assign.lists` and `assign.levels_for`, so
+  `validation.builder_agreement`, E-14's config and a rerun of part A read what was registered
+  (a test spies on the pipeline's calls). `PRODUCT_READING` ("any") is passed on every product
+  path (`routes._class`, `Pick._solve`; a test spies on every class `/pick`, `/list`, `/ties`
+  and `/check` work out). The oracle (`tests/builder_oracle.listed_class`) implements both
+  readings from the decision's text and is held equal to `position_class` on every list of one
+  or two of the vocabulary's meanings (and 400 of three) at every slot, and to `assign.lists`
+  and `assign.pick` on 600 seeded squads under both readings.
+- *What the page says.* Labels: A "Lists this position", B "Lists a position next to it", C
+  "Same line", D "Another line"; the Why, "ahead of" and the list's "behind" sentences say "lists
+  this position" or "lists a position next to this one"; `pos`'s definition and `PRESET_RULE`
+  say the article's list is read in any order; the "listed" formation rule is "Most players in a
+  position their article lists" (short "Listed positions") and the mini boards say "In a listed
+  position"; `AMENDED_LINE` adds that listed position reads every position an article lists, not
+  only the first, and that the figures are for the presets as registered.
+- *Evidence (1 December, real data, Real Sociedad away, Season use, 4-3-3, 8 of 11 first
+  choices before and after).* Before: Camavinga, Tchouaméni and Bernardo Silva in midfield,
+  Bellingham and Vinícius on the bench. After: Bellingham at left central midfield, first on its
+  list (19 appearances; Valverde 18, at right-back; Bernardo Silva 16), with Tchouaméni and
+  Bernardo Silva; Camavinga (15) on the bench. Vinícius stays on the bench: at left wing four
+  players list the position and appearances order them (Diomande 19, Güler 17, Vinícius 15); the
+  reader can lock him.
+- *Replies old → new.* Every `class_label`, Why and list sentence that names a class;
+  `/options`' `criteria[pos].definition`, `direction`, `preset_rule` and the `listed` rule's
+  label; About's amended line; the pick wherever a player's exact fit is listed after his first
+  position; the formation comparison's key `listed_first` is renamed `listed` (it counts class A
+  as the product reads it, and its old name said "first"). Re-pinned: `test_builder_criteria`'s
+  direction words, `test_builder_page`'s rule short label and comparison key,
+  `test_builder_api`'s comparison key.
+- *Also in Phase W.* The formation line names each shape as level on first choices with the level
+  that parts it from the picked one ("4-2-3-1 has as many first and second choices, and fewer
+  third choices: 0 to 1."; N-G20); level on every count keeps "it comes earlier in the menu".
+  Where no squad player has a listed position (Wikipedia refusing the players' articles, seen on
+  1 December), the reply says so (`LISTED_UNREAD`) and is partial: half a minute at the CDN,
+  never kept. At the source, `Infoboxes.read` reports a batch Wikipedia refused (`refused=`,
+  told apart by `infobox.WAITED`), and `Catalog.madrid()`'s view is then partial with the "still
+  loading" line, so the Real Madrid page is never kept for an hour without its players'
+  positions and dates of birth either.
+- *Root step W2, found on its walks.* Where the reader's locks or unavailable players move the
+  formation rule's pick, the availability line says so ("With Ala marked unavailable, the
+  formation rule picks 3-5-2 rather than 4-3-3.", `say.moved_sentence`), never "the XI is the
+  same" of a shape the reader had not seen (`Pick.undeclared`: the rule over the four shapes
+  without declarations, three more solves on a declared pick only). A criterion fed by the
+  revision history, while Wikipedia refuses it, is off "…, which can't be read right now"
+  (`OFF["revisions_down"]`), not "…, which isn't read here". On a phone the criteria fold's
+  summary counts the criteria off for the pick ("Criteria: Recent appearances, 3 off"), since
+  their lines sit inside the closed fold. With the players' articles refused, `LISTED_UNREAD`
+  is also a note on the board, above the pitch, not only in the freshness line at the foot
+  (seen on real data on 1 December: a board of ringed plates, a full-back at centre-back).
+
 **Alternatives rejected.**
 
 - A weighted sum of criteria: a rating by another name, with normalisation constants of no

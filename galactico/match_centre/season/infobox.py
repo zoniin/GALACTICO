@@ -54,7 +54,11 @@ from .wiki_season import (
 )
 
 __all__ = ["Spell", "Infobox", "positions", "birth_date", "parse_infobox", "articles",
-           "Infoboxes"]
+           "Infoboxes", "WAITED"]
+
+WAITED = "Wikipedia asked this site to wait before reading the players’ articles."
+"""Why a batch of infoboxes wasn't read where Wikipedia refused it (a 429, a 5xx or maxlag):
+``Infoboxes.read`` reports those titles as refused, so the view built on them is partial."""
 
 PARSED_KEPT = 128
 """Article texts whose parse is kept (a squad is about 26, read in batches of 50)."""
@@ -225,9 +229,13 @@ class Infoboxes:
         self.cache = FeedCache(32)
         self._transport = transport
 
-    async def read(self, titles: list[str]) -> dict[str, Infobox]:
+    async def read(self, titles: list[str], *,
+                   refused: list[str] | None = None) -> dict[str, Infobox]:
         """Each title's infobox, keyed by the title as given (``title_key``-normalised).
-        Empty where no article can be read."""
+        Empty where no article can be read. A batch Wikipedia refuses (asks this site to wait:
+        a 429, a 5xx or maxlag) is left out, and its titles are added to ``refused`` where the
+        caller passes a list, so that the view it builds can say it is partial (Phase W, root
+        step W2); a batch whose articles hold no infobox is not refused."""
         assert_may_host(PROVIDER)
         asked = sorted({title_key(t) for t in titles if t})
         found: dict[str, Infobox] = {}
@@ -236,7 +244,11 @@ class Infoboxes:
             try:
                 snap = await self.cache.get("infobox/" + "|".join(batch), self.TTL,
                                             lambda batch=batch: self._fetch(batch))
-            except FeedError:
+            except FeedError as error:
+                # ``FeedCache`` re-raises a plain ``FeedError`` with the message: Wikipedia's
+                # "wait" is told apart by its own words.
+                if refused is not None and str(error) == WAITED:
+                    refused.extend(batch)
                 continue
             for row in snap.rows:
                 if (box := _parsed(row["title"], row["text"])) is not None:
@@ -255,8 +267,7 @@ class Infoboxes:
                 response = None
             # Wikipedia asking this site to wait is not asked again article by article: the
             # batch fails and is held for its Retry-After (N-G07).
-            waiting = (wiki_refusal(response, "The players’ articles couldn’t be read.")
-                       if response is not None else None)
+            waiting = wiki_refusal(response, WAITED) if response is not None else None
             if waiting is not None:
                 raise waiting
             try:

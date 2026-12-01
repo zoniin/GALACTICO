@@ -117,7 +117,7 @@ ATTACK = "↑ Attack"
 LEGEND = "Reading the board"
 LEGEND_LINES: tuple[tuple[str, str], ...] = (
     ("level", "2nd, 3rd: his place on that position’s list, where he is not first"),
-    ("ring-b", "Dashed ring: his Wikipedia article lists this position, not first"),
+    ("ring-b", "Dashed ring: his Wikipedia article lists a position next to this one"),
     ("ring-c", "Dotted ring: from the same line; his article lists another position"),
     ("lock", "Padlock: locked here by you"),
 )
@@ -272,7 +272,7 @@ def level_mark(level: int) -> str:
 def plate_words(role_name: str, name: str, level: int | None, class_label: str | None,
                 locked: bool, appeared: bool | None = None, replay: bool = False) -> str:
     """What a screen reader hears for a plate: "Right-back: Zaga, first on this position’s
-    list; lists this position first; locked here"."""
+    list; lists this position; locked here"."""
     parts = [f"{role_name}: {name}"]
     if level is not None:
         parts.append(level_words(level).lower())
@@ -396,7 +396,9 @@ def fold_opponent(club: str | None, where: str | None) -> str:
     return f"{FOLD_OPPONENT}: {club}, {where}" if where else f"{FOLD_OPPONENT}: {club}"
 
 
-def fold_criteria(preset: str, adjusted: bool) -> str:
+def fold_criteria(preset: str, adjusted: bool, off: int = 0) -> str:
     """The criteria's summary on a phone (V4-05): "Criteria: Season use", "Criteria: Goals,
-    adjusted"."""
-    return f"{FOLD_CRITERIA}: {preset}{f', {FOLD_ADJUSTED}' if adjusted else ''}"
+    adjusted"; with criteria off for this pick, how many, since their lines sit inside the
+    closed fold (root step W2): "Criteria: Recent appearances, 3 off"."""
+    said = f"{FOLD_CRITERIA}: {preset}{f', {FOLD_ADJUSTED}' if adjusted else ''}"
+    return f"{said}, {off} off" if off else said

@@ -78,7 +78,9 @@ the pitch, and for each one why he is picked. It works in three steps:
    Against this part of the table; Rotation is withdrawn by E-14, below, and "Caps and league
    games" is not offered, each with its line). Season use and Recent appearances first put the
    players who have appeared (this season, or in at least one of the last 6 matches), then
-   listed position; the other presets start from listed position. Or "Adjust criteria": for each position
+   listed position; the other presets start from listed position. Listed position reads every
+   position a player's Wikipedia article lists, in any order (ADR-0038, Phase W; E-14 checked the
+   reading of the first one only). Or "Adjust criteria": for each position
    family, up to four named facts from a published catalogue (listed position, appearances in
    all competitions or this one, appearances in the last N matches, matchday squads, goals,
    days since his last appearance, goals against this club since 2023/24, age, and more), each
@@ -93,14 +95,17 @@ the pitch, and for each one why he is picked. It works in three steps:
    unavailable and Swap.
 
 The four formations are compared under the same criteria, each as a mini board with how many
-positions get their first player. No free source records the formation either club has used,
+positions get their first player, and the line above them names each shape as level on first
+choices and the level that parts it from the pick. No free source records the formation either club has used,
 so the page maps no opponent to a shape (only a rule of your own does, below): the opponent
 changes the picks through the fixture's own facts (this competition, home or away, the
 opponent's part of the table, earlier meetings).
 There is no rating, no score and no "best": the page picks by the criteria you can see, and
 nothing combines them into one number per player (ADR-0038, R1a). Every change is a link, so a
 copied link reopens the same criteria and the page works with script off; "Open on the lineup
-board" takes the eleven to the Lineup board.
+board" takes the eleven to the Lineup board. On a phone the board comes straight after the
+answer, and the opponent and the criteria fold under it, each behind one line that says what
+is chosen ("Opponent: Norte, home · Change").
 
 **Your own formation rule.** Under "Formations compared" you may write up to three rules from
 one fact of the opponent's record to a formation, as a sentence: "If Norte's goals conceded is
@@ -127,7 +132,7 @@ criteria against Real Madrid's next one.
 
 ![The lineup builder: the opponent, the criteria, and the XI they pick with why each player is picked](docs/screenshots/23-lineup-builder.png)
 
-![The lineup builder on a phone: the pitch and the XI the criteria pick; a tap on a plate opens why](docs/screenshots/24-lineup-builder-mobile.png)
+![The lineup builder on a phone: the question and the answer, then straight away the board with the XI the criteria pick](docs/screenshots/24-lineup-builder-mobile.png)
 
 ![Your own formation rules: three rules tried in order against Norte, the one that applies, and what they pick against Real Madrid's next fixtures](docs/screenshots/25-lineup-builder-rules.png)
 

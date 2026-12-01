@@ -25,13 +25,15 @@ a player or picking anything.
   Move up, Move down, direction, window, floor and Remove, and "Add a criterion";
 - the board (``lineup.css``'s pitch and shirts, ``studio.FORMATIONS``' coordinates): each
   plate's number and name, its place on its position's list where he is not first, a ring
-  where his article lists the position later or not at all, a padlock where locked; gold on
+  where his article lists only a position next to it, or none in its line, a padlock where
+  locked; gold on
   the selected plate only (LB-7). Beside it on a wide screen, under it on a narrow one (a sheet
   on a phone, with script), "Why he is picked" for each of the eleven: the server's sentence,
   each active criterion's value with its source and date (LB-2), the next two on the list,
   where else he is listed, and Lock here, Mark unavailable, Swap;
 - the formations compared, each shape's XI as a mini board with its first choices, players
-  listed first and each active criterion's sum over its eleven (REC 4.2), one choice away;
+  in a position their article lists (any listed position, D02) and each active criterion's
+  sum over its eleven (REC 4.2), one choice away;
   and the reader's own formation rules (PLAN L5-B, REC 4.5): a form that reads as the rule
   ("If Norte's goals conceded is at least …, pick …"), each fact's value for this opponent as
   the reply states it, and, with rules of his in force, the server's verdict, the rules in the
@@ -433,7 +435,7 @@ def _fold_criteria(reply: Mapping[str, Any], menus: Mapping[str, Any]) -> str:
     criteria = reply["criteria"]
     label = next((p["label"] for p in menus["presets"] if p["id"] == criteria["preset"]),
                  criteria["preset"])
-    return copy.fold_criteria(label, bool(criteria["adjusted"]))
+    return copy.fold_criteria(label, bool(criteria["adjusted"]), len(criteria.get("off") or ()))
 
 
 def _step(n: int, text: str, ident: str) -> str:
@@ -877,6 +879,11 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
             for n, r in enumerate(conflict["repairs"]))
         note = (f'<div class="bd-board-note bd-board-conflict" role="status">'
                 f'<p>{e(conflict["sentence"])}</p><div class="bd-repairs">{repairs}</div></div>')
+    if say.LISTED_UNREAD in ((reply.get("freshness") or {}).get("lines") or ()):
+        # The players' articles unread (root step W2): every list goes by the squad group, so
+        # the board says why, above the pitch, not only in the freshness line at the foot.
+        note = (f'<div class="bd-board-note bd-board-unread" role="status">'
+                f"<p>{e(say.LISTED_UNREAD)}</p></div>") + note
     if replay is not None and replay.get("sentence"):
         counts = "".join(
             f'<span class="bd-replay-count" data-seen="{k}">{icon}<b>{n}</b></span>'
@@ -1097,7 +1104,7 @@ def _mini(item: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
         hollow = " data-hollow" if spot["level"] > 1 else ""
         dots.append(f'<span class="bd-dot"{hollow} style="--x:{where["x"]};--y:{where["y"]}" '
                     f'title="{e(spot["slot"])} {e(spot["short"])}">{spot["number"]}</span>')
-    facts = [f'<div><dt>Listed first</dt><dd>{item["listed_first"]}</dd></div>']
+    facts = [f'<div><dt>In a listed position</dt><dd>{item["listed"]}</dd></div>']
     if item["other_line"]:
         facts.append(f'<div><dt>From another line</dt><dd>{item["other_line"]}</dd></div>')
     for total in item["sums"].values():
