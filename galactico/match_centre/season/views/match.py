@@ -679,6 +679,9 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
         about.append(h2h.span)
     if squad is not None:
         about += list(squad_copy.SQUAD_ABOUT)
+        if not squad.shown and squad.failed is not None:
+            # The withheld squad's check, here rather than on the page (C01).
+            about.append(squad_copy.check_failed(squad.failed))
     elif madrid is not None and match.status == "FINISHED":
         about.append(squad_copy.SQUAD_NOT_COVERED)
     about += list(reads.match.missing)
@@ -908,7 +911,16 @@ _SQUAD_GROUPS = (("GK", "Goalkeepers"), ("DF", "Defenders"), ("MF", "Midfielders
                  ("FW", "Forwards"), (None, "Position not listed"))
 
 
-def _squad_player(c: Composed, person, goals: int = 0) -> str:
+def _appeared_keys(c: Composed) -> set[str] | None:
+    """Who appeared, by person key, where the revision history says it (C01)."""
+    found = c.appeared
+    if found is None or not found.players:
+        return None
+    return {row.person.key for _, row in found.players if row.state == "appeared"}
+
+
+def _squad_player(c: Composed, person, goals: int = 0, *, appeared: set[str] | None = None
+                  ) -> str:
     club = c.match.home if c.madrid == "home" else c.match.away
     shirt = person.shirt
     mark = (f'<span class="mp-shirt" aria-hidden="true">{shirt}</span>' if shirt is not None
@@ -922,6 +934,12 @@ def _squad_player(c: Composed, person, goals: int = 0) -> str:
         count = f'<span class="mp-squad-goals-n">{goals}</span>' if goals > 1 else ""
         scored = (f'<span class="mp-squad-goals">{_BALL}{count}<span class="sr-only">, '
                   f'{ui.e(squad_copy.scored(goals))}</span></span>')
+    # Who appeared, marked inside the sheet (a Phase V decision, C01): a tick for the eye, the
+    # word for a screen reader; the separate "Appeared" list is then not repeated.
+    if appeared is not None and person.ref.key in appeared:
+        tick = ('<span class="sr-only">, appeared</span>'
+                '<span class="ms-tick" aria-hidden="true"></span>')
+        return f'<li class="mp-player" data-appeared="true">{mark}{said}{name}{scored}{tick}</li>'
     return f'<li class="mp-player">{mark}{said}{name}{scored}</li>'
 
 
@@ -932,19 +950,18 @@ def _squad_section(c: Composed) -> str:
     if found is None:
         return ""
     if not found.shown:
-        lines = f'<p class="mp-line">{ui.e(found.line or squad_copy.SQUAD_WITHHELD)}</p>'
-        if found.failed is not None:
-            lines += f'<p class="mp-caption">{ui.e(squad_copy.check_failed(found.failed))}</p>'
-        return _section("mp-squad", squad_copy.SQUAD_TITLE, lines,
-                        cls="mp-squad mp-squad-withheld")
+        # Withheld: no card, one muted line; the check that wasn't met is in About (C01).
+        return f'<p class="mp-caption mp-squad-withheld">{ui.e(squad_copy.SQUAD_UNCONFIRMED)}</p>'
     goals = dict(found.goals)
+    appeared = _appeared_keys(c)
     groups = []
     for group, label in _SQUAD_GROUPS:
         people = [p for p in found.named
                   if (p.group if p.group in ("GK", "DF", "MF", "FW") else None) == group]
         if not people:
             continue
-        items = "".join(_squad_player(c, p, goals.get(p.fd_id, 0)) for p in people)
+        items = "".join(_squad_player(c, p, goals.get(p.fd_id, 0), appeared=appeared)
+                        for p in people)
         groups.append(f'<div class="mp-squad-group" data-group="{group or "none"}">'
                       f'<h3 class="mp-group-title">{ui.e(label)}'
                       f'<span class="mp-group-count">{len(people)}</span></h3>'
@@ -958,12 +975,25 @@ def _squad_section(c: Composed) -> str:
                 f"{items}</ul></div></details>")
     unjoined = squad_copy.unjoined_line([p.ref.name for p in found.unjoined])
     note = f'<p class="mp-caption">{ui.e(unjoined)}</p>' if unjoined else ""
+    if appeared is not None:
+        # The ticks' source, said once under the sheet (the separate list is not shown).
+        note += (f'<p class="mp-caption mp-squad-ticked"><span class="ms-tick" '
+                 f'aria-hidden="true"></span>{_appeared_label(c.appeared)}</p>')
     count = (f'<span class="mp-count">{ui.e(squad_copy.named_count(len(found.named)))}'
              "</span>")
     body = (f'<p class="mp-caption">{ui.e(squad_copy.SQUAD_SUBTITLE)}</p>'
             f'<div class="mp-squad-groups">{"".join(groups)}</div>{rest}{note}'
             f"{ui.order_line(squad_copy.SQUAD_ORDER)}")
     return _section("mp-squad", squad_copy.SQUAD_TITLE, body, extra=count, cls="mp-squad")
+
+
+def _appeared_label(found) -> str:
+    """The appeared list's source label, linked to its revision where it is known."""
+    if found.revision_url and found.revised:
+        return (f'{ui.e(copy.APPEARED_HEAD)}, revision of <a href="'
+                f'{ui.e(found.revision_url)}" rel="noopener nofollow" data-no-prefetch>'
+                f"{ui.e(copy.revision_day(found.revised))}</a>)")
+    return ui.e(copy.appeared_label(found.revised))
 
 
 def _appeared_section(c: Composed) -> str:
@@ -997,12 +1027,7 @@ def _appeared_section(c: Composed) -> str:
             items.append(f'<li class="mp-player">{mark}{said}{name}</li>')
         blocks.append(f'<div class="mp-appeared-group"><h3 class="mp-group-title">'
                       f'{ui.e(label)}</h3><ul class="mp-players">{"".join(items)}</ul></div>')
-    if found.revision_url and found.revised:
-        label_html = (f'{ui.e(copy.APPEARED_HEAD)}, revision of <a href="'
-                      f'{ui.e(found.revision_url)}" rel="noopener nofollow" data-no-prefetch>'
-                      f"{ui.e(copy.revision_day(found.revised))}</a>)")
-    else:
-        label_html = ui.e(copy.appeared_label(found.revised))
+    label_html = _appeared_label(found)
     count = (f'<span class="mp-count">{ui.e(copy.appeared_count(len(found.players)))}</span>')
     body = (f'<p class="mp-caption">{label_html}</p><div class="mp-appeared-groups">'
             f'{"".join(blocks)}</div>{ui.order_line(copy.APPEARED_ORDER)}')
@@ -1042,7 +1067,8 @@ def summary(c: Composed) -> str:
     else:
         parts.append(goals_section(c))
     parts.append(_squad_section(c))
-    parts.append(_appeared_section(c))
+    if c.squad is None or not c.squad.shown or _appeared_keys(c) is None:
+        parts.append(_appeared_section(c))
     parts.append(_facts_section(c))
     parts.append(f'<p class="mp-lacks">{ui.e(copy.LACKS)}</p>')
     return "".join(part for part in parts if part)
@@ -1137,7 +1163,7 @@ def table_panel(c: Composed) -> str:
     control = (f'<div class="mp-seg" role="tablist" aria-label="Which table" data-kit-tabs>'
                f'{"".join(tabs)}</div>' if len(offered) > 1 else "")
     full = c.links.competition(c.match.competition)
-    link = (f'<a href="{ui.e(full)}?tab=table">{copy.FULL_TABLE}</a>' if full else "")
+    link = (f'<a href="{ui.e(full)}">{copy.FULL_TABLE}</a>' if full else "")
     moved = f'<p class="mp-movement">{ui.e(found.movement)}</p>' if found.movement else ""
     return _section("mp-table", _table_name(c), control + moved + "".join(panels), extra=link,
                     cls="mp-table")
@@ -1300,7 +1326,7 @@ def rail(c: Composed) -> str:
         name = "after" if found.after is not None else "now"
         if table is not None and _counted_any(table):
             full = c.links.competition(c.match.competition)
-            link = f'<a href="{ui.e(full)}?tab=table">{copy.FULL_TABLE}</a>' if full else ""
+            link = f'<a href="{ui.e(full)}">{copy.FULL_TABLE}</a>' if full else ""
             title = (f"{copy.comp_name(c.match.competition)} · "
                      f"{copy.SEGMENT_NAMES[name].lower()}")
             snippet = _table(c, table, name, around=RAIL_AROUND, mode="snippet",

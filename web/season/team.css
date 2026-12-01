@@ -191,8 +191,22 @@
     min-height: 40px;
   }
 
+  /* "Build Real Madrid's XI against <club>" wraps inside the hero, never past it (W06, Phase
+     V): at 320 and 360 px it ran out of the card and was clipped. On a phone it takes the
+     row. */
   .tm-builder {
+    max-width: 100%;
     font-weight: var(--weight-semibold);
+    text-align: start;
+    white-space: normal;
+  }
+
+  @media (max-width: 600px) {
+    .tm-hero .season-hero-actions > .tm-builder {
+      flex: 1 1 100%;
+      justify-content: center;
+      text-align: center;
+    }
   }
 
   .tm-hero-places {
@@ -489,10 +503,11 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* "Go to the next match": a 44 px target (W04, Phase V; it was 32 px tall on a phone). */
   .tm-summary > a {
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
+    min-height: var(--target-touch);
     color: var(--link);
     font-weight: var(--weight-semibold);
   }
@@ -684,6 +699,8 @@
   .ui-squad-split tbody th {
     font-weight: var(--weight-medium);
   }
+
+
 
   .tm-coach {
     display: flex;
@@ -1479,6 +1496,74 @@
 
     .tm-transfers :is(th, td) {
       padding: 0 var(--space-2);
+    }
+  }
+
+  /* Under 360 px (W03, Phase V): a row of rank, shirt, name and both figures left the name
+     38 px, cut to "Kai D…". The name now has the row's first line to itself, across the
+     figures' column, and wraps between words; the age and country line and the figures share
+     the second line. The rank stands right before the shirt, in the shirt's column, and the
+     chevron keeps its 44 px. */
+  @media (max-width: 359px) {
+    .ui-squad-row,
+    .ui-squad-row:has(> .ui-squad-pos) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 2px var(--space-2);
+    }
+
+    .ui-squad-pos {
+      grid-column: 1;
+      justify-self: start;
+      align-self: center;
+      min-width: 16px;
+      text-align: start;
+    }
+
+    .ui-squad-row:has(> .ui-squad-pos) > .ui-squad-mark {
+      grid-column: 1;
+      margin-left: 18px;
+    }
+
+    .ui-squad-figures {
+      grid-template-columns: 34px 34px;
+    }
+
+    .ui-squad-cols {
+      grid-template-columns: 34px 34px 44px;
+    }
+
+    .ui-squad-who {
+      display: contents;
+    }
+
+    .ui-squad-pos,
+    .ui-squad-mark {
+      grid-row: 1 / span 2;
+    }
+
+    .ui-squad-name {
+      grid-row: 1;
+      grid-column: -3 / -1;
+      overflow: visible;
+      white-space: normal;
+      text-overflow: clip;
+      overflow-wrap: break-word;
+    }
+
+    .ui-squad-meta {
+      grid-row: 2;
+      grid-column: -3 / -2;
+      align-self: center;
+    }
+
+    .ui-squad-figures {
+      grid-row: 2;
+      grid-column: -2 / -1;
+      align-self: center;
+    }
+
+    .ui-squad-row > .ui-squad-more {
+      grid-row: 3;
     }
   }
 }

@@ -8,6 +8,8 @@
 //   overflow(page)        nothing wider than the screen (at 1440, 390 and 320 px)
 //   smallText(page)       no visible text under 12 px, a drawing's labels included
 //   smallTargets(page)    on a phone, every control in the page is at least 44 by 44 px
+//   overlap(page, sel)    no text runs into other text or a plate inside sel; no name breaks
+//                         inside a word or takes more than two lines
 //   gold(page)            gold only on the selected subject (data-selected, aria-selected)
 //   focusClear(page)      on a phone, keyboard focus never under the bottom tab bar
 //   copy(page)            every word a reader meets, every disclosure opened, through the
@@ -29,7 +31,10 @@ const SELECTED = '[data-selected], [aria-selected="true"], .ui-selected-mark, .i
  *  WCAG 2.5.8 exempts inline links; every button, field, tab and row link is held to 44 px. */
 const CONTROLS = ['button', 'input:not([type="hidden"])', 'select', 'textarea', 'summary',
   '[role="tab"]', 'a.ui-btn', 'a.ui-chip', 'a.ui-match-row-link', 'a.ui-match-card',
-  'a.ui-next-match', '[role="button"]'].join(', ');
+  'a.ui-next-match', '[role="button"]',
+  // Widened in wave V2 (W04, V1-B1-04): a filter tab without a role, a section's own link
+  // ("Edit"), a place pill and an in-page jump were each a control under 44 px on a phone.
+  'a.ui-tab', 'a.mh-section-link', 'a.fl-place', 'a[href^="#"]:not(.skip-link)'].join(', ');
 
 const localPython = path.resolve('.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 const PYTHON = process.env.GALACTICO_PYTHON || (fs.existsSync(localPython) ? localPython : 'python');
@@ -158,6 +163,64 @@ async function smallTargets(page, selector = CONTROLS) {
     }
     return found;
   }, selector);
+}
+
+/** Text that runs into other text or a plate inside `selector` (each match of it): the line
+ *  boxes of every visible text, and every plate's box, held apart (Phase V, W02). A name
+ *  broken inside a word, or longer than two lines, is named too (`names`, a selector). */
+async function overlap(page, selector, names = '.ui-club-name') {
+  return page.evaluate(([selector, names]) => {
+    const found = [];
+    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'
+      && !el.closest('.sr-only, .sr, details:not([open]) > :not(summary)');
+    for (const root of document.querySelectorAll(selector)) {
+      const boxes = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const el = node.parentElement;
+        if (!node.textContent.trim() || !el || !visible(el)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.width > 1 && rect.height > 1) boxes.push({ el, rect, text: node.textContent.trim() });
+        }
+      }
+      for (const plate of root.querySelectorAll('.ui-club')) {
+        if (visible(plate)) boxes.push({ el: plate, rect: plate.getBoundingClientRect(), text: `plate ${plate.textContent.trim()}` });
+      }
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i], b = boxes[j];
+          if (a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+          const x = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+          const y = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
+          if (x > 1.5 && y > 1.5) found.push(`"${a.text.slice(0, 30)}" × "${b.text.slice(0, 30)}"`);
+        }
+      }
+      for (const name of root.querySelectorAll(names)) {
+        if (!visible(name)) continue;
+        const text = name.textContent;
+        const lines = new Set();
+        let at = 0;
+        for (const word of text.split(/(\s+)/)) {
+          if (word.trim()) {
+            const node = [...name.childNodes].find(n => n.nodeType === 3 && n.textContent === text) || name.firstChild;
+            const range = document.createRange();
+            if (node && node.nodeType === 3 && node.textContent.length >= at + word.length) {
+              range.setStart(node, at);
+              range.setEnd(node, at + word.length);
+              const rects = [...range.getClientRects()].filter(r => r.width > 0.5);
+              if (rects.length > 1) found.push(`"${text.trim()}" breaks inside "${word}"`);
+              rects.forEach(r => lines.add(Math.round(r.top)));
+            }
+          }
+          at += word.length;
+        }
+        if (lines.size > 2) found.push(`"${text.trim()}" takes ${lines.size} lines`);
+      }
+    }
+    return found;
+  }, [selector, names]);
 }
 
 async function gold(page) {
@@ -293,5 +356,5 @@ async function all(page, load, options = {}) {
 
 module.exports = {
   WIDTHS, THEMES, GOLD, SELECTED, CONTROLS, settle, template, answerFirst, overflow, smallText,
-  smallTargets, gold, focusClear, words, scan, copy, all,
+  smallTargets, overlap, gold, focusClear, words, scan, copy, all,
 };

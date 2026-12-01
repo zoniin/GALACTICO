@@ -698,10 +698,12 @@ def _span(team: TeamRef, opponent: TeamRef,
           rows: Sequence[Match]) -> tuple[str, str | None, tuple[str, ...]]:
     """The span line, the earliest season in it, and the providers it names.
 
-    The span is each (source, competition) whose rows hold a match of each club, from the
-    earliest season of that source's rows of that competition."""
+    The span is each (source, competition) whose rows hold a match of each club, by the
+    seasons of that source's rows of that competition: consecutive seasons are one range, so
+    a season not held shows as a gap (V1-R-04). A range reaching the latest season held reads
+    "since", a closed one "from … to …", a lone season "in"."""
     seen: dict[tuple[str, str], list[bool]] = {}
-    earliest: dict[tuple[str, str], tuple[int, str]] = {}
+    years: dict[tuple[str, str], dict[int, str]] = {}
     for match in rows:
         provider = _provider(match)
         year = _season_year(match.season)
@@ -711,33 +713,53 @@ def _span(team: TeamRef, opponent: TeamRef,
         has = seen.setdefault(pair, [False, False])
         has[0] = has[0] or _venue(team, match) is not None
         has[1] = has[1] or _venue(opponent, match) is not None
-        if pair not in earliest or year < earliest[pair][0]:
-            earliest[pair] = (year, match.season)
+        years.setdefault(pair, {})[year] = match.season
     pairs = [pair for pair, has in seen.items() if all(has)]
     if not pairs:
         return ("The free sources this site reads hold no competition with both clubs in it.",
                 None, ())
-    by_provider: dict[str, dict[tuple[int, str], list[str]]] = {}
+    latest = max(max(years[pair]) for pair in pairs)
+
+    def runs(pair: tuple[str, str]) -> tuple[tuple[int, str, int, str], ...]:
+        found: list[list] = []
+        for year in sorted(years[pair]):
+            if found and found[-1][2] == year - 1:
+                found[-1][2:] = [year, years[pair][year]]
+            else:
+                found.append([year, years[pair][year], year, years[pair][year]])
+        return tuple(tuple(run) for run in found)
+
+    def words(run: tuple[int, str, int, str]) -> str:
+        first, label, last, end = run
+        if first == last:
+            return f"in {label}"
+        if last == latest:
+            return f"since {label}"
+        return f"from {label} to {end}"
+
+    by_provider: dict[str, dict[tuple, list[str]]] = {}
     for provider, slug in pairs:
-        by_provider.setdefault(provider, {}).setdefault(earliest[(provider, slug)],
+        by_provider.setdefault(provider, {}).setdefault(runs((provider, slug)),
                                                         []).append(slug)
 
     def _rank(slug: str) -> tuple:
         config = BY_SLUG.get(slug)
         return (config.order if config else len(BY_SLUG) + 1, slug)
 
-    providers = sorted(by_provider, key=lambda p: (min(by_provider[p])[0],
+    providers = sorted(by_provider, key=lambda p: (min(by_provider[p])[0][0],
                                                    _SOURCE_NAMES.get(p, p), p))
     phrases = []
     for provider in providers:
         groups = sorted(by_provider[provider].items())
-        parts = [f"in {_listing([_named(s) for s in sorted(slugs, key=_rank)])} since {season}"
-                 for (_, season), slugs in groups]
+        parts = [f"in {_listing([_named(s) for s in sorted(slugs, key=_rank)])} "
+                 + _listing([words(run) for run in spans])
+                 for spans, slugs in groups]
         name = _SOURCE_NAMES.get(provider, "another source")
         phrases.append(f"{' and '.join(parts)} ({name})")
     line = "Meetings " + ", and ".join(phrases) + "."
-    first = min(earliest[pair] for pair in pairs)[1]
-    return line, first, tuple(providers)
+    first = min(min(years[pair]) for pair in pairs)
+    label = next(years[pair][first] for pair in pairs if first in years[pair])
+    return line, label, tuple(providers)
 
 
 def h2h(a: str | TeamRef, b: str | TeamRef, matches: Iterable[Match], before: Before) -> H2H:

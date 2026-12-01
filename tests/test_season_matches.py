@@ -875,3 +875,22 @@ def test_today_is_the_catalogues_day_not_the_machines(invented):
     later = NOW + timedelta(days=1)
     catalog = catalog_for(invented.world, clock=lambda: later)
     assert matches._now(catalog) == later
+
+
+def test_a_followed_club_that_does_not_play_on_the_day_gets_its_next_match_and_a_link(
+        monkeypatch, invented):
+    """Task 5 (V1-B1-05, V1-R-17): following Norte, on a day Norte don't play, the
+    Following group says when they play next and links that day (``a.mh-next-followed``),
+    from what is held alone."""
+    with app_for(monkeypatch, invented.world) as client:
+        warm(client, "/?day=2026-11-28")
+        warm(client, "/teams/90002-norte")
+        panel = client.get("/api/season/day/panel?day=2026-11-27&teams=90002")
+    text = html.unescape(panel.text)
+    assert panel.status_code == 200
+    assert copy.FOLLOWING_EMPTY in text
+    links = re.findall(r'<a class="ui-btn mh-next-followed" href="([^"]+)">', text)
+    assert links, text[-600:]
+    assert links[0].startswith("/?day=") and "filter=following" in links[0]
+    assert re.search(r"Norte play next on \w+day \d+ \w+: .+ v .+\.", text)
+    assert scan_labels(re.findall(r"<p>([^<]+)</p>", text)) == []

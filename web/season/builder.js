@@ -39,6 +39,7 @@
   var busy = 0;
   var selected = null;
   var swapFrom = null;
+  var pending = [];
 
   // ---------------------------------------------------------------- small helpers
 
@@ -91,6 +92,7 @@
     var fragment = window.Kit.fragment(PANEL + page.search);
     if (!fragment) return false;
     var mine = ++busy;
+    pending = [];
     var spinner = main.querySelector('[data-bd-busy]');
     main.setAttribute('aria-busy', 'true');
     if (spinner) spinner.hidden = false;
@@ -132,30 +134,93 @@
     return true;
   }
 
-  // Focus back on the control used, or on its neighbour where it is gone (a chip moved to the
-  // top has no Move up), and the control's own line read out with the server's answer.
+  // The keys that may stand for the control used once the view has changed (Phase V, W07):
+  // the control itself; its counterpart (Move up and Move down, Lock here and Unlock, Mark
+  // unavailable and Make available); for a criterion added, its new chip's controls; for one
+  // removed, the chips after it and before it (opts.near), then its family's Add; for any
+  // other control of a chip (a window, a direction, a floor), that chip's other controls.
+  function successors(opts) {
+    var key = opts.key;
+    var found = [key];
+    var m;
+    if (/-up$/.test(key)) found.push(key.replace(/-up$/, '-down'));
+    if (/-down$/.test(key)) found.push(key.replace(/-down$/, '-up'));
+    if ((m = /^lock-(.+)$/.exec(key))) found.push('unlock-' + m[1]);
+    if ((m = /^unlock-(.+)$/.exec(key))) found.push('lock-' + m[1]);
+    if ((m = /^out-(.+)$/.exec(key))) found.push('in-' + m[1]);
+    if ((m = /^in-(.+)$/.exec(key))) found.push('out-' + m[1]);
+    if ((m = /^([A-Z]{1,3})-add-(.+)$/.exec(key))) {
+      found.push(m[1] + '-' + m[2] + '-remove', m[1] + '-' + m[2] + '-up', m[1] + '-' + m[2] + '-down');
+    }
+    (opts.near || []).forEach(function (other) { found.push(other); });
+    if ((m = /^([A-Z]{1,3})-[a-z0-9_]+-remove$/.exec(key))) found.push(m[1] + '-add');
+    return found;
+  }
+
+  function byKey(key) {
+    return main.querySelector('[data-bd-key="' + String(key).replace(/["\\]/g, '') + '"]');
+  }
+
+  // A place that is not a control takes focus from the script alone.
+  function focusable(node) {
+    if (node && !node.matches('a[href], button, input, select, textarea, summary, [tabindex]')) {
+      node.setAttribute('tabindex', '-1');
+    }
+    return node;
+  }
+
+  // Where focus goes once a view has loaded in place: the control used, or what stands for it
+  // (successors), or the place its change shows (the picked mini board, the board's status,
+  // the chosen opponent's card, the plate a swap changed), or the control's own landmark (its
+  // family's heading, the board's heading). Never the page itself.
+  function target(opts, landmarks) {
+    // A popover's form used: the card it chose (its own summary, marked current).
+    var found = opts.card ? main.querySelector('.bd-fixture[aria-current="true"]') : null;
+    var keys = opts.key && !found ? successors(opts) : [];
+    for (var i = 0; i < keys.length && !found; i++) found = byKey(keys[i]);
+    if (!found && opts.key) {
+      var chip = /^([A-Z]{1,3}-[a-z0-9_]+)-/.exec(opts.key);
+      if (chip && !/-add-/.test(opts.key)) found = main.querySelector('[data-bd-key^="' + chip[1] + '-"]');
+    }
+    if (!found && /^mini-/.test(opts.key || '')) found = focusable(main.querySelector('.bd-mini[data-picked]'));
+    if (!found && /^repair-/.test(opts.key || '')) {
+      found = focusable(main.querySelector('.bd-status, #bd-board-head'));
+    }
+    if (!found && opts.slot && opts.key === 'back-to-pick') found = main.querySelector('#bd-slot-' + opts.slot);
+    if (!landmarks) return found;
+    if (!found && opts.within) found = focusable(main.querySelector(opts.within));
+    if (!found && opts.key) found = focusable(main.querySelector('#bd-step-3, #bd-board-head'));
+    return found;
+  }
+
+  // Focus back on the control used, or on what stands for it where it is gone, and the
+  // control's own line read out with the server's answer. A popover (Another club, Past
+  // matches) is never reopened for it: the chosen card takes focus instead.
   function settle(opts) {
-    var target = null;
-    if (opts.key) {
-      var keys = [opts.key, opts.key.replace(/-up$/, '-down'), opts.key.replace(/-down$/, '-up')];
-      for (var i = 0; i < keys.length && !target; i++) {
-        target = main.querySelector('[data-bd-key="' + keys[i].replace(/"/g, '') + '"]');
-      }
-      if (!target && opts.within) target = main.querySelector(opts.within);
-    }
-    if (target) {
-      var details = target.closest('details');
-      while (details) {
-        details.open = true;
-        details = details.parentElement && details.parentElement.closest('details');
-      }
-      try { target.focus({ preventScroll: true }); } catch (error) { target.focus(); }
-    }
     var answer = main.querySelector('.page-answer');
     var also = opts.announce ? main.querySelector(opts.announce) : null;
     var said = [opts.said, answer && answer.textContent, also && also.textContent]
       .filter(Boolean).join(' ');
     if (said) window.Kit.announce(said);
+    var found = target(opts, false);
+    // The control is in a part the page asks for when it opens (Adjust criteria's body): once
+    // that part has come, look again, and only then fall back to a landmark.
+    if (!found && pending.length) {
+      Promise.all(pending).then(function () { place(target(opts, true)); });
+      return;
+    }
+    place(found || target(opts, true));
+  }
+
+  function place(found) {
+    if (!found) return;
+    var details = found.closest('details');
+    while (details) {
+      if (details.matches('.bd-another, .bd-past')) break;
+      details.open = true;
+      details = details.parentElement && details.parentElement.closest('details');
+    }
+    try { found.focus({ preventScroll: true }); } catch (error) { found.focus(); }
   }
 
   // ---------------------------------------------------------------- motion
@@ -233,7 +298,9 @@
     all(main, 'details#bd-lists, details#bd-ties').forEach(function (box) {
       if (box.open) lazy(box);
     });
+    all(main, 'details[open]').forEach(lazyPart);
     all(main, 'form.bd-mine-form').forEach(mineFact);
+    shortNames(main);
   }
 
   // ---------------------------------------------------------------- selecting a plate
@@ -385,6 +452,42 @@
     window.Kit.swap(body, url);
   }
 
+  // Adjust criteria's body (C15, Phase V: page weight). A view loaded in place carries it
+  // empty, with the address of its own part (data-bd-lazy); it is asked for when it first
+  // opens, and filled where it was left empty: the element that carries the address, or, where
+  // the details itself carries it, its body (the first element after its summary). Without
+  // script the first view holds it whole. A control the reader used in it waits for it
+  // (pending) before focus goes back to it.
+  function lazyPart(box) {
+    var holder = box.hasAttribute('data-bd-lazy') ? box : box.querySelector('[data-bd-lazy]');
+    if (!holder || holder.closest('details') !== box || holder.hasAttribute('data-bd-asked')) return;
+    var into = holder;
+    if (holder === box) {
+      into = Array.prototype.filter.call(box.children, function (node) {
+        return node.tagName !== 'SUMMARY';
+      })[0];
+      if (!into) {
+        into = document.createElement('div');
+        box.appendChild(into);
+      }
+    }
+    holder.setAttribute('data-bd-asked', '');
+    var job = window.Kit.swap(into, holder.getAttribute('data-bd-lazy')).then(function (ok) {
+      var at = pending.indexOf(job);
+      if (at >= 0) pending.splice(at, 1);
+      if (!ok) holder.removeAttribute('data-bd-asked');
+      all(into, 'form.bd-mine-form').forEach(mineFact);
+      return ok;
+    });
+    pending.push(job);
+  }
+
+  // Another club and Past matches: a popover over the page, closed once used, on Escape and
+  // on a click outside it (W08, Phase V).
+  function popovers() {
+    return all(main, 'details.bd-another[open], details.bd-past[open]');
+  }
+
   function openList(slot) {
     var box = main.querySelector('details#bd-lists');
     if (!box) return false;
@@ -442,6 +545,39 @@
       var first = keep.querySelector('option');
       if (first) first.selected = true;
     }
+  }
+
+  // A select whose options carry a short name the server wrote (data-bd-short) shows that
+  // name while closed on a narrow screen, where the whole one is cut ("Most positions with the
+  // first player or…", N-W06, Phase V); open, every option reads whole again.
+  var NARROW = '(max-width: 360px)';
+  function shorten(select) {
+    var narrow = Boolean(window.matchMedia && window.matchMedia(NARROW).matches);
+    Array.prototype.forEach.call(select.options, function (option) {
+      var short = option.getAttribute('data-bd-short');
+      if (short && narrow && option.selected && document.activeElement !== select) {
+        option.label = short;
+      } else if (option.hasAttribute('label') && short) {
+        option.removeAttribute('label');
+      }
+    });
+  }
+
+  function shortNames(root) {
+    all(root, 'select').forEach(function (select) {
+      if (!select.querySelector('option[data-bd-short]')) return;
+      shorten(select);
+      if (select.hasAttribute('data-bd-short-ready')) return;
+      select.setAttribute('data-bd-short-ready', '');
+      ['focus', 'mousedown', 'touchstart'].forEach(function (type) {
+        select.addEventListener(type, function () {
+          Array.prototype.forEach.call(select.options, function (option) {
+            if (option.hasAttribute('data-bd-short')) option.removeAttribute('label');
+          });
+        }, { passive: true });
+      });
+      select.addEventListener('blur', function () { shorten(select); });
+    });
   }
 
   // ---------------------------------------------------------------- the page's actions
@@ -537,8 +673,19 @@
     if (node.matches('a[data-bd-go]')) {
       var family = node.closest('.bd-family');
       var rule = node.closest('.bd-mine');
+      var key = node.getAttribute('data-bd-key') || '';
+      // A criterion or a rule removed: focus goes to the one after it, else the one before.
+      var near = [];
+      if (/-remove$/.test(key) && (family || rule)) {
+        var kin = all(family || rule, '[data-bd-key$="-remove"]').map(function (other) {
+          return other.getAttribute('data-bd-key');
+        });
+        var at = kin.indexOf(key);
+        near = kin.slice(at + 1).concat(kin.slice(0, Math.max(at, 0)).reverse());
+      }
       var started = load(node.href, {
-        key: node.getAttribute('data-bd-key'),
+        key: key,
+        near: near,
         said: node.getAttribute('data-bd-said'),
         slot: selected,
         sheet: main.hasAttribute('data-bd-sheet') && Boolean(node.closest('.bd-why')),
@@ -557,11 +704,19 @@
     }
     var action = own(form.getAttribute('action') || PATH);
     if (!action) return false;
-    var params = new URLSearchParams(new FormData(form));
+    // The query as the server writes its links (N-W03, Phase V): ":", ",", ";", "@", "~" and
+    // "." kept readable, so the address bar, the share link and the cache key are one text.
+    var query = new URLSearchParams(new FormData(form)).toString()
+      .replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%3B/gi, ';')
+      .replace(/%40/gi, '@').replace(/%7E/gi, '~').replace(/%2E/gi, '.');
     var control = form.querySelector('[data-bd-key]');
-    return load(PATH + '?' + params.toString(), {
+    // A popover's form (another club, a past match) closes it; focus goes to the chosen card.
+    var popover = form.closest('details.bd-another, details.bd-past');
+    if (popover) popover.open = false;
+    return load(PATH + '?' + query, {
       key: (form.getAttribute('data-bd-key') || (control && control.getAttribute('data-bd-key'))),
       slot: selected,
+      card: Boolean(popover),
       announce: form.getAttribute('data-bd-announce'),
     });
   }
@@ -573,7 +728,7 @@
   });
 
   // A select is sent as it changes (the club form waits for its button: it has two choices;
-  // so does the reader's own rule, which has four).
+  // so do the past matches form and the reader's own rule, which has four).
   main.addEventListener('change', function (event) {
     var field = event.target;
     var form = field.form;
@@ -582,14 +737,25 @@
       mineFact(form);
       return;
     }
-    if (form.matches('.bd-club-form')) return;
+    // The club form and the past matches form wait for their buttons (N-W05, Phase V): a
+    // keyboard stepping through a closed select would load a view per step.
+    if (form.matches('.bd-club-form, .bd-past-form')) return;
     if (form.matches('form[data-bd-form], form[data-bd-lazy-form]')) send(form);
   });
 
   main.addEventListener('toggle', function (event) {
     var box = event.target;
-    if (box.matches && box.matches('details#bd-lists, details#bd-ties') && box.open) lazy(box);
+    if (!box.matches || !box.open) return;
+    if (box.matches('details#bd-lists, details#bd-ties')) lazy(box);
+    if (box.matches('details')) lazyPart(box);
   }, true);
+
+  // A click outside an open popover closes it.
+  document.addEventListener('click', function (event) {
+    popovers().forEach(function (box) {
+      if (!box.contains(event.target)) box.open = false;
+    });
+  });
 
   main.addEventListener('keydown', function (event) {
     var plate = event.target.closest && event.target.closest('.bd-slots .bd-slot');
@@ -604,6 +770,14 @@
     if (event.key !== 'Escape') return;
     if (swapFrom) {
       stopSwap();
+      return;
+    }
+    var open = popovers();
+    if (open.length) {
+      event.preventDefault();
+      open.forEach(function (box) { box.open = false; });
+      var summary = open[0].querySelector(':scope > summary');
+      if (summary) summary.focus();
       return;
     }
     if (main.hasAttribute('data-bd-sheet') || event.target.closest('.bd-why')) {

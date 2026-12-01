@@ -91,6 +91,23 @@ def answer(q: str, counts: Mapping[str, int]) -> str:
     return f"{_listing(parts)} {verb} “{q}”."
 
 
+def not_read_yet(q: str, loading: int) -> str:
+    """No result while covered competitions are still loading (V1-A2-06): never "no club
+    called … in the sources"."""
+    unit = "competition is" if loading == 1 else "competitions are"
+    return (f"“{q}” isn’t among the clubs and players read so far; {loading} {unit} still "
+            "loading.")
+
+
+KEYLESS_SCOPE = ("Without football-data.org, search finds the clubs of the six free "
+                 "competitions and Real Madrid’s players only.")
+
+
+def keyless_none(q: str) -> str:
+    """No result on an app without football-data.org (V1-B1-24): the limit is named."""
+    return f"No club or player called “{q}” found. {KEYLESS_SCOPE}"
+
+
 def none_of_kind(kind: str, q: str) -> str:
     """A type filter with no result: “No player matches “kai”.”"""
     return f"No {_WORDS[kind][0]} matches “{q}”."

@@ -221,6 +221,15 @@ def test_the_list_answers_one_position_of_the_shape_the_link_picks(client):
         assert "s-maxage=300" in reply.headers["vercel-cdn-cache-control"]
 
 
+@pytest.mark.parametrize("slot", ["xyz", "%20zz%20", "rcm%3B", "a" * 40, "gk1", "<b>"])
+def test_a_position_no_formation_has_is_refused_before_it_is_rewritten(client, slot):
+    """N-G05 (V1-A2-08): a ``slot`` that names no position is the 422 sentence at once, never
+    first a 308 to its upper-case spelling."""
+    reply = get(client, f"/list?slot={slot}&x=1")
+    assert reply.status_code == 422, (slot, reply.headers.get("location"))
+    assert guarded(reply) == {"detail": say.REFUSALS["slot"]}
+
+
 def test_an_empty_position_says_no_xi_is_picked(client):
     reply = guarded(get(client, "/list?formation=4-3-3&out=1,13&slot=GK"))
     assert reply["levels"] == [] and reply["picked"] is None
@@ -631,3 +640,61 @@ def test_the_further_routes_carry_the_builders_lifetime_and_noindex(client):
         assert "s-maxage=" in reply.headers["vercel-cdn-cache-control"], path
         assert "stale-if-error=86400" in reply.headers["vercel-cdn-cache-control"], path
 
+
+
+def _replay_of(article, squad=None, path="/replay?match=100001&out=6,8,10,14,20"):
+    """The replay of the 22 August match on a world whose article is ``article()`` and whose
+    squad list is ``squad`` (default: the invented one)."""
+    import season_wiki as wiki
+
+    with pytest.MonkeyPatch.context() as patch:
+        offline(patch)
+        patch.setattr(builder, "REPLAY", True)
+        patch.setattr(wiki, "sample_article", article)
+        if squad is not None:
+            original = wiki.squad_html
+            patch.setattr(wiki, "squad_html", lambda players=None: original(squad))
+        with TestClient(app_for(world())) as found:
+            found.portal.call(found.app.state.catalog.teams, "la-liga")
+            reply = get(found, path)
+            assert reply.status_code == 200, reply.text[:300]
+            return guarded(reply)
+
+
+def _shape(body: dict) -> tuple:
+    return (body["formation"]["picked"],
+            [(x["slot"], x["player"]["id"]) for x in body["xi"]],
+            [b["id"] for b in body["bench"]],
+            [(x["slot"], x["why"]["place"]) for x in body["xi"]])
+
+
+def test_a_player_who_joined_after_the_replayed_match_changes_nothing_in_it():
+    """R9 (V1-A1-01): a squad entry whose Transfers › In row is dated after the replayed day
+    is on no list, so the replay's lists, bench and pick are those of a squad without him,
+    and the reply says why he is left out."""
+    import season_v4 as v4
+    import season_wiki as wiki
+
+    original = wiki.sample_article
+
+    def later():
+        text = original()
+        moved = text.replace("6 August 2026", "1 September 2026")
+        assert moved != text
+        return moved
+
+    poisoned = _replay_of(later)
+    olcu = next(p for p in v4.SQUAD if p.name == "Kemal Olcu")
+    without = _replay_of(later, squad=[p for p in v4.SQUAD if p is not olcu])
+    assert _shape(poisoned) == _shape(without)
+    names = {x["player"]["name"] for x in poisoned["xi"]} | {
+        b["name"] for b in poisoned["bench"]}
+    assert not any("Olcu" in n or "Ölçü" in n for n in names)
+    lines = [m["why"] for m in poisoned["missing"] if m["what"] == "Players"]
+    assert any("joining on" in line and "after this match’s day" in line for line in lines)
+    for line in lines:
+        assert scan_labels([line]) == [], line
+    # On the article as it is (he joined on 6 August), the same replay may pick him.
+    clean = _replay_of(original)
+    assert any("Olcu" in b["name"] or "Ölçü" in b["name"] for b in clean["bench"]) or any(
+        "Olcu" in x["player"]["name"] or "Ölçü" in x["player"]["name"] for x in clean["xi"])

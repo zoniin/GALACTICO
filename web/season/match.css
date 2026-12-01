@@ -126,10 +126,11 @@
     text-wrap: balance;
   }
 
-  /* A phone: the centre keeps to the result's width, so both plates and names stay whole. */
+  /* A phone: the status has a row of its own under the names (season-components.css), and
+     wraps there, centred, if it must. */
   @media (max-width: 640px) {
-    .ui-scoreline-centre {
-      max-width: 136px;
+    .ui-scoreline {
+      row-gap: 0;
     }
 
     .ui-scoreline .ui-status {
@@ -631,8 +632,83 @@
   }
 
   .mp-squad .ui-order,
-  .mp-squad-withheld .mp-caption {
+  .mp-squad-withheld {
     margin: 0;
+  }
+
+  /* The caption under the sheet names the ticks' source; the drawn tick leads it. */
+  .mp-squad-ticked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mp-squad-ticked > .ms-tick {
+    margin-left: 0;
+  }
+
+  /* Who appeared, marked inside the squad sheet (C01, Phase V): the server marks a named
+     player who appeared (data-appeared, ", appeared" for a screen reader) and writes an
+     aria-hidden tick (.ms-tick) after his name; here it is drawn, a small check on the
+     result colour's soft disc, so the sheet answers "who played" without a second list. A
+     tick the server writes as an icon is sized; an empty one is drawn. */
+  .ms-tick {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    margin-left: var(--space-1);
+    border-radius: 50%;
+    background: var(--live-soft);
+    color: var(--live);
+    vertical-align: -3px;
+  }
+
+  .ms-tick > svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .ms-tick:empty::before {
+    content: "";
+    width: 4px;
+    height: 8px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-1px) rotate(45deg);
+  }
+
+  .mp-squad .mp-player[data-appeared="true"] .mp-player-name {
+    font-weight: var(--weight-semibold);
+  }
+
+  /* A name breaks between words only; where a scorer's ball and the tick do not fit beside
+     it (two columns on a phone), they go under it rather than cutting it ("Delant / ero"). */
+  .mp-squad .mp-player {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .mp-squad .mp-player-name {
+    flex: 1 1 0;
+    min-width: min-content;
+    overflow-wrap: break-word;
+  }
+
+  @media (forced-colors: active) {
+    .ms-tick {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
   }
 
   /* ------------------------------------------------------------ appeared for Real Madrid */
@@ -924,6 +1000,33 @@
     grid-area: result;
     font: var(--weight-bold) var(--text-md) / 1 var(--font-display);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* A phone (W03, Phase V): the opponent has a line of its own under the date and the
+     competition, so a name is never cut to "Real M…"; it wraps between words if it must. */
+  @media (max-width: 480px) {
+    .mp-form-row {
+      grid-template-columns: 26px auto minmax(0, 1fr) auto;
+      grid-template-areas: "chip when comp result" "chip opp opp result";
+      row-gap: 2px;
+      column-gap: var(--space-2);
+      padding: var(--space-2) 0;
+    }
+
+    .mp-form-row > .ui-form-chip {
+      margin-right: var(--space-1);
+    }
+
+    .mp-form-name {
+      overflow: visible;
+      white-space: normal;
+      text-overflow: clip;
+      overflow-wrap: break-word;
+    }
+
+    .mp-form-result {
+      padding-left: var(--space-2);
+    }
   }
 
   /* Both clubs' strips side by side with their names (the rail, Summary before kick-off). */

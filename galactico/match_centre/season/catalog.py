@@ -78,8 +78,9 @@ from ..openligadb import OpenLigaDB
 from ..studio import Studio
 from . import adapters, crosswalk, derive
 from . import goals as goal_rules
+from . import http as _http
 from .budget import DEFERRED_LINE, Deferred, RequestBudget
-from .competitions import BY_SLUG, COMPETITIONS, CompetitionConfig, season_year
+from .competitions import BY_SLUG, COMPETITIONS, CompetitionConfig, season_label, season_year
 from .competitions import competition as competition_object
 from .football_data import Disabled, FootballData, NotCovered, Unknown, madrid_day
 from .infobox import Infobox, Infoboxes
@@ -160,6 +161,50 @@ WIKI_STALE = "Wikipedia: the last version read is shown."
 FD_DOWN = "football-data.org can’t be read right now."
 OL_DOWN = "OpenLigaDB can’t be read right now."
 REVISIONS_DOWN = "Wikipedia’s revision history can’t be read right now."
+SCHEDULE_DOWN = "Real Madrid’s fixtures can’t be read right now."
+FD_OFF = "football-data.org can’t be read right now."
+BOXED_LINE = ("Real Madrid’s own fixtures and results are the Wikipedia season article’s where "
+              "it and the free feeds differ.")
+_MADRID_LEAGUES = frozenset({"la-liga", "champions-league"})
+"""An address keyed by football-data.org while it is off (V1-R-20): the degraded 503."""
+FD_FALLBACK = ("football-data.org can’t be reached right now; these rows are OpenFootball’s and "
+               "OpenLigaDB’s.")
+"""PLAN 3.5's chain on a football-data.org failure with nothing held (V1-A2-03): the free
+feeds' rows, said so, and the view served degraded."""
+FD_FALLBACK_MADRID = ("football-data.org can’t be reached right now; Real Madrid’s squad is "
+                      "Wikipedia’s.")
+H2H_UNREAD = "Meetings in {competition} in {seasons} aren’t read yet."
+
+
+_http.degrade_on(
+    DEFERRED_LINE, WIKI_DOWN, WIKI_STALE, REVISIONS_DOWN, SCHEDULE_DOWN, FD_FALLBACK,
+    FD_FALLBACK_MADRID,
+    # The readers' own failure lines, as a page prints them (V1-A2-05).
+    "Feed unavailable.", "No league schedules could be loaded for this season.",
+    "Season file unavailable.", "Invalid season file.",
+    "OpenLigaDB returned an unreadable season.",
+    "Wikipedia’s season article couldn’t be read.", "Wikipedia’s revision list couldn’t be read.",
+    "Wikipedia’s revisions couldn’t be read.", "The players’ articles couldn’t be read.",
+    "Wikidata couldn’t be read.", "Wikidata couldn’t be read just now.",
+    "Wikipedia’s article items couldn’t be read.",
+    "football-data.org can’t be read right now.", "football-data.org didn’t answer just now.",
+    "football-data.org asked this site to wait before reading again.",
+    "football-data.org sent an unreadable reply.")
+
+
+def _fd_down(error: FeedError) -> bool:
+    """Whether a football-data.org failure is an outage the free chain answers for: throttled,
+    down, timed out, unreadable or refused, or every request blocked after a 429; never an
+    unknown entry, nor this view's own cap or deadline (the designed partial state)."""
+    if isinstance(error, Unknown):
+        return False
+    if isinstance(error, Deferred):
+        return getattr(error, "reason", None) == "blocked"
+    return True
+
+
+def _and(items: Sequence[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 SEARCH_PARTIAL = "The search holds the clubs and players of the competitions read so far."
 NOT_LISTED = "The sources this site reads list no such entry."
 
@@ -553,7 +598,33 @@ class Catalog:
         if facts.warning:
             trace.line(WIKI_STALE)
         self._madrid_matches = facts.matches
+        self._article = (facts.title, facts.sources[0]) if facts.sources else None
         return facts
+
+    def article_ref(self) -> tuple[str, SourceRef] | None:
+        """The season article last read (its title and ``SourceRef``: link, revision and its
+        time), for a page's Wikipedia credit (CC BY-SA; PLAN 1.5 #6, V1-A2-07); no request."""
+        return getattr(self, "_article", None)
+
+    def article_credit(self) -> tuple[str, str, str | None] | None:
+        """``article_ref`` as the footer credits it: the title, the revision's permanent link
+        (else the article's), and the Madrid day of the edit ("25 Nov 2026")."""
+        read = self.article_ref()
+        if read is None:
+            return None
+        title, ref = read
+        url = (f"https://en.wikipedia.org/wiki/Special:PermanentLink/{ref.revision}"
+               if ref.revision else ref.url)
+        if not url:
+            return None
+        edited = None
+        stamp = _when(ref.revised)
+        if stamp is not None:
+            day = madrid_day(stamp)
+            months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+                      "Nov", "Dec")
+            edited = f"{day.day} {months[day.month - 1]} {day.year}"
+        return title, url, edited
 
     async def _recheck_madrid(self) -> None:
         """While a Madrid match finished in the last 24 hours (two hours of play allowed),
@@ -616,7 +687,13 @@ class Catalog:
         return self._view(trace, value, matches=value, shown=value)
 
     async def _day(self, trace: _Trace, day: date) -> list[Match]:
-        rows = await self._fd(trace, lambda fd: fd.day(day))
+        try:
+            rows = await self._fd(trace, lambda fd: fd.day(day))
+        except FeedError as error:
+            if not _fd_down(error):
+                raise
+            trace.line(FD_FALLBACK)
+            rows = None
         if rows is not None:
             self._index(rows)
             if day == trace.today:
@@ -662,6 +739,13 @@ class Catalog:
                 rows = None
                 if slug not in adapters.FREE:
                     raise
+            except FeedError as error:
+                # Throttled, down, timed out or unreadable with nothing held: the free feeds'
+                # rows where they carry the competition (PLAN 3.5, V1-A2-03).
+                if not _fd_down(error) or slug not in adapters.FREE:
+                    raise
+                trace.line(FD_FALLBACK)
+                rows = None
             if rows is not None:
                 self._index(rows)
                 if current:
@@ -672,11 +756,56 @@ class Catalog:
                 return []
         if slug in adapters.FREE:
             free = await self._free(trace, (slug,), year)
-            return sorted(free.get(slug, []), key=_schedule_order)
+            rows = free.get(slug, [])
+            if year == season_start(trace.today) and slug in _MADRID_LEAGUES:
+                rows = await self._boxed(trace, slug, rows)
+            return sorted(rows, key=_schedule_order)
         if slug in adapters.OL_SHORTCUT:
             payload, checked = await self._ol_season(trace, slug, year)
             return adapters.ol_matches(payload, slug, year, checked)
         raise NotCovered()
+
+    async def _boxed(self, trace: _Trace, slug: str, rows: list[Match]) -> list[Match]:
+        """Without football-data.org, Real Madrid's own fixtures of ``slug`` (date, kick-off,
+        result) are the season article's boxes where they and the free feeds' rows differ: a
+        declared rule, said in the freshness line (V1-R-08). A box is joined to the free row
+        against the same club at the same venue (one a season); a box no row holds is
+        added."""
+        facts = await self._facts(trace)
+        if facts is None:
+            return rows
+        # Fixtures to come only: a result changes a derived table, which must count every
+        # club's results from one source.
+        boxes = [b for b in facts.matches if b.competition == slug
+                 and goal_rules.madrid_side(b) is not None
+                 and b.status not in ("FINISHED", "AWARDED", "IN_PLAY", "PAUSED")]
+        out = list(rows)
+        used: set[int] = set()
+        changed = False
+        for box in boxes:
+            side = goal_rules.madrid_side(box)
+            other = box.away if side == "home" else box.home
+            found = [n for n, m in enumerate(out) if n not in used
+                     and goal_rules.madrid_side(m) == side
+                     and crosswalk.same_club(other, m.away if side == "home" else m.home)]
+            if len(found) > 1:
+                continue
+            if found:
+                n = found[0]
+                used.add(n)
+                row = out[n]
+                if row.status in ("FINISHED", "AWARDED") or _match_day(row) == _match_day(box):
+                    continue
+                out[n] = replace(row, kickoff_utc=box.kickoff_utc,
+                                 kickoff_confirmed=box.kickoff_confirmed, status=box.status)
+                changed = True
+            else:
+                out.append(box)
+                used.add(len(out) - 1)
+                changed = True
+        if changed:
+            trace.line(BOXED_LINE)
+        return out
 
     async def _overlay(self, trace: _Trace, rows: list[Match]) -> list[Match]:
         """The today overlay (module), from the today resource where held."""
@@ -736,6 +865,8 @@ class Catalog:
                  and crosswalk.slug_names_match(shape["away"], m.away)]
         if len(named) == 1:
             return await self._fill(trace, named[0])
+        if parsed.fd_id is not None:
+            raise FeedError(FD_OFF)      # V1-R-20: unresolved while the source is off
         raise NotListed()
 
     async def _by_fd_id(self, trace: _Trace, fd_id: int, day: date | None) -> Match | None:
@@ -896,10 +1027,21 @@ class Catalog:
             try:
                 tables = await self._fd(trace, lambda fd: fd.standings(
                     config.fd_code, version=self.standings_version(slug)))
-            except Unknown:
+            except NotCovered:
                 tables = None
                 if slug not in adapters.FREE:
                     raise
+            except Unknown:
+                # A competition the source lists whose standings it doesn't (a finished
+                # tournament, V1-R-07): no table for this view, never "not covered".
+                tables = None
+                if slug not in adapters.FREE:
+                    return []
+            except FeedError as error:
+                if not _fd_down(error) or slug not in adapters.FREE:
+                    raise
+                trace.line(FD_FALLBACK)
+                tables = None
             if tables:
                 return list(tables)
         matches = await self._season(trace, slug)
@@ -992,6 +1134,11 @@ class Catalog:
             if config.slug not in adapters.FREE:
                 raise
             return None
+        except FeedError as error:
+            if not _fd_down(error) or config.slug not in adapters.FREE:
+                raise
+            trace.line(FD_FALLBACK)
+            return None
         if found is not None:
             self._index(teams=found)
         return found
@@ -1042,7 +1189,15 @@ class Catalog:
         if parsed is None:
             raise NotListed()
         if parsed.fd_id is not None and self._fd_on():
-            found = await self._fd_team(trace, parsed.fd_id, hint)
+            try:
+                found = await self._fd_team(trace, parsed.fd_id, hint)
+            except FeedError as error:
+                # Real Madrid's page stands on Wikipedia when football-data.org fails
+                # (PLAN 3.5, V1-A2-03); another club's waits for it.
+                if not _fd_down(error) or parsed.fd_id != MADRID_FD_ID:
+                    raise
+                trace.line(FD_FALLBACK_MADRID)
+                found = None
             if found is not None:
                 return found
             if parsed.fd_id != MADRID_FD_ID:
@@ -1228,6 +1383,11 @@ class Catalog:
                         trace.lack(NOT_JOINED)
                     return player.person
         if not fd_on:
+            if parsed.fd_id is not None and not self._fd_on():
+                # A football-data.org key with the source off (no key, or a refused one): the
+                # free join can't resolve it, so it can't be read right now, never "not found"
+                # (V1-R-20).
+                raise FeedError(FD_OFF)
             raise NotListed()
         if other is not None:
             team, entry = other
@@ -1269,7 +1429,18 @@ class Catalog:
             schedule: list[Match] = []
             for slug in ("la-liga", "champions-league"):
                 if self._listed(BY_SLUG[slug]):
-                    rows = await self._season(trace, slug, cold=not self._fd_on())
+                    # The schedules only re-key the article's boxes: where one can't be read,
+                    # the boxes keep the article's own keys and the article's facts stand
+                    # (V1-A2-04); the trace says why.
+                    try:
+                        rows = await self._season(trace, slug, cold=not self._fd_on())
+                    except (Unknown, NoSeason):
+                        continue
+                    except FeedError as error:
+                        trace.line(str(error) or SCHEDULE_DOWN)
+                        if isinstance(error, Deferred):
+                            trace.partial = True
+                        continue
                     schedule += [m for m in rows if goal_rules.madrid_side(m) is not None]
             keyed = crosswalk.join_madrid_matches(schedule, list(facts.matches))
             refs = {p.wp_key: p.person.ref for p in people if p.wp_key}
@@ -1365,6 +1536,14 @@ class Catalog:
                             trace.credit("openfootball", league.checked)
                             rows += adapters.league_matches(league, today=trace.today)
             value = derive.h2h(first[0], second[0], rows, before)
+            unread = sorted(trace.unheld)
+            if unread:
+                # Which seasons aren't read yet, so a count is said as of the seasons read
+                # (V1-R-04): one line per competition.
+                for slug in dict.fromkeys(s for s, _ in unread):
+                    labels = [season_label(BY_SLUG[slug], y) for s, y in unread if s == slug]
+                    trace.lack(H2H_UNREAD.format(competition=BY_SLUG[slug].name,
+                                                 seasons=_and(labels)))
         return self._view(trace, value)
 
     async def _h2h_club(self, trace: _Trace, key: str) -> tuple[TeamRef, list[str]]:

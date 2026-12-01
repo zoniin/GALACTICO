@@ -497,7 +497,7 @@ def test_every_sentence_shape_passes_the_copy_guard():
     for line in [*view.LINES, *shapes]:
         assert scan_labels(line) == [], line
     for line in (copy.SQUAD_TITLE, copy.SQUAD_SUBTITLE, copy.NOT_NAMED, copy.SQUAD_WITHHELD,
-                 copy.SQUAD_ORDER, *copy.CHECKS.values()):
+                 copy.SQUAD_UNCONFIRMED, copy.SQUAD_ORDER, *copy.CHECKS.values()):
         assert not BANNED_WORDS.search(line), line
 
 
@@ -538,6 +538,18 @@ def squad_section(page: str) -> str:
     return page[start:page.index("</section>", start)]
 
 
+def withheld_line(page: str) -> str:
+    """C01: a withheld squad is one muted line in Summary, no card."""
+    found = re.search(r'<p class="mp-caption mp-squad-withheld">([^<]*)</p>', page)
+    assert found, "no withheld line"
+    return html.unescape(found.group(1))
+
+
+def about_text(page: str) -> str:
+    start = page.index('class="ui-disclosure page-about"')
+    return html.unescape(page[start:page.index("</details>", start)])
+
+
 def test_the_matchday_squad_shows_where_every_check_holds(split):
     """PR 6.2 section 2 and MP-7: by position, then shirt number; the subtitle; "Not named"
     closed on arrival; the count is the list's; no word about injury, suspension or a
@@ -562,9 +574,17 @@ def test_the_matchday_squad_shows_where_every_check_holds(split):
     assert '<details class="ui-disclosure mp-not-named"><summary>Not named (2)</summary>' in \
         section
     assert not BANNED_WORDS.search(visible_text(section))
-    # Summary's order: the goals, the squad, then "Appeared for Real Madrid".
-    assert page.index('id="mp-goals"') < page.index('id="mp-squad"') < \
-        page.index('id="mp-appeared"')
+    # Summary's order: the goals, then the squad; who appeared is ticked inside the sheet,
+    # so the separate "Appeared for Real Madrid" list is not repeated (C01).
+    assert page.index('id="mp-goals"') < page.index('id="mp-squad"')
+    assert 'id="mp-appeared"' not in page
+    ticked = re.findall(r'<li class="mp-player" data-appeared="true">.*?</li>', section)
+    assert ticked and all('<span class="ms-tick" aria-hidden="true"></span>' in row
+                          and '<span class="sr-only">, appeared</span>' in row
+                          for row in ticked)
+    not_named = section[section.index('class="ui-disclosure mp-not-named"'):]
+    assert 'data-appeared' not in not_named
+    assert "mp-squad-ticked" in section and "revision of" in section
     # Each Real Madrid scorer carries his goals: Kai Delantero two, Vinício Ala one.
     assert section.count('class="mp-squad-goals"') == 2
     assert "scored twice" in section and "scored once" in section
@@ -587,10 +607,14 @@ def test_the_squad_is_withheld_where_a_check_fails_on_the_sources(site):
     Bandas share a birth date and a surname, so neither joins; Rui Banda appeared, so check 4
     fails, and the page says so in one line, with no player listed."""
     hold(site)
-    section = squad_section(get(site, f"/matches/{HOME_WIN}").text)
-    text = html.unescape(section)
-    assert copy.SQUAD_WITHHELD in text and copy.check_failed(4) in text
-    assert 'class="mp-player"' not in section and "mp-not-named" not in section
+    page = get(site, f"/matches/{HOME_WIN}").text
+    # C01: no card, one muted line; the check that wasn't met is in About.
+    assert 'id="mp-squad"' not in page
+    assert withheld_line(page) == copy.SQUAD_UNCONFIRMED
+    assert copy.check_failed(4) in about_text(page)
+    summary = page[:page.index('class="ui-disclosure page-about"')]
+    assert copy.check_failed(4) not in html.unescape(summary)
+    assert "mp-not-named" not in page
 
 
 def test_the_squad_needs_every_list_held_and_spends_no_request(split):
@@ -598,8 +622,9 @@ def test_the_squad_needs_every_list_held_and_spends_no_request(split):
     and the page never asks football-data.org for a player's list."""
     get(split, f"/matches/{HOME_WIN}")
     assert not any("/persons/" in c for c in split.world.calls)
-    text = html.unescape(squad_section(get(split, f"/matches/{HOME_WIN}").text))
-    assert copy.SQUAD_WITHHELD in text and copy.check_failed(1) in text
+    page = get(split, f"/matches/{HOME_WIN}").text
+    assert withheld_line(page) == copy.SQUAD_UNCONFIRMED
+    assert copy.check_failed(1) in about_text(page)
 
 
 def test_each_check_withholds_the_squad_alone(split):

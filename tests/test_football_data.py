@@ -515,7 +515,7 @@ def test_stale_rows_keep_their_checked_when_the_source_fails(clock):
     recorder.override = (503, b"Service Unavailable", {})
     snap = run(fd.resource("/competitions/PD/standings", {}, ttl=TTL["standings"], priority=1,
                            normalise=lambda body, checked: []))
-    assert snap.warning == "Feed unavailable." and snap.checked == START.isoformat()
+    assert snap.warning == fdmod.UNAVAILABLE and snap.checked == START.isoformat()
     (stale,) = run(fd.standings("PD"))
     assert stale == table and stale.sources[0].checked == START.isoformat()
     # A cold instance has only the shared store: it serves those rows, with their time.
@@ -524,7 +524,7 @@ def test_stale_rows_keep_their_checked_when_the_source_fails(clock):
     assert stale == table
     snap = run(cold.resource("/competitions/PD/standings", {}, ttl=TTL["standings"],
                              priority=1, normalise=lambda body, checked: []))
-    assert snap.warning == "Feed unavailable." and snap.checked == START.isoformat()
+    assert snap.warning == fdmod.UNAVAILABLE and snap.checked == START.isoformat()
 
 
 def test_with_nothing_held_a_failure_is_an_error(clock):
@@ -532,7 +532,7 @@ def test_with_nothing_held_a_failure_is_an_error(clock):
     recorder.override = (502, b"", {})
     with pytest.raises(FeedError) as caught:
         run(client(recorder, clock).standings("PD"))
-    assert type(caught.value) is FeedError and str(caught.value) == "Feed unavailable."
+    assert type(caught.value) is FeedError and str(caught.value) == fdmod.UNAVAILABLE
 
 
 # ------------------------------------------------------------------ the status map
@@ -544,17 +544,19 @@ def body(message: str, code: int) -> bytes:
 
 STATUS_CASES = [
     ("400 bad token", 400, body("Your API token is invalid.", 400), KeyRejected),
-    ("400 read as restricted", 400, body("The resource is restricted.", 400), KeyRejected),
+    # V1-A2-15 (V2): only a token message refuses the key; another 400 is the resource's
+    # failure, and a 403 for a competition the site lists (here PD) a briefly held outage.
+    ("400 read as restricted", 400, body("The resource is restricted.", 400), FeedError),
     ("401", 401, body("Authentication failed.", 401), KeyRejected),
     ("403 restricted", 403, body("The resource you are looking for is restricted.", 403),
-     NotCovered),
-    ("403 read as a token", 403, body("Your API token is invalid.", 403), NotCovered),
+     fdmod.Refused),
+    ("403 read as a token", 403, body("Your API token is invalid.", 403), KeyRejected),
     ("404", 404, body("The resource you are looking for does not exist.", 404), NotFound),
     ("429", 429, body("You reached your request limit. Wait 4 seconds.", 429), Throttled),
     ("500", 500, b"<html>Internal error</html>", FeedError),
     ("503", 503, b"", FeedError),
     ("301", 301, b"", FeedError),
-    ("200 with an error code", 200, body("restricted", 403), NotCovered),
+    ("200 with an error code", 200, body("restricted", 403), fdmod.Refused),
     ("200 unreadable", 200, b"<html>not json</html>", FeedError),
     ("200 another shape", 200, json.dumps({"standings": "none"}).encode(), FeedError),
 ]
@@ -578,6 +580,7 @@ def test_the_status_map(label, status, content, error, clock):
     assert caught.value.__cause__ is None
     if error is FeedError:
         assert text == (fdmod.UNREADABLE if status == 200 else fdmod.UNAVAILABLE)
+    assert client(recorder, clock).enabled or error is KeyRejected
     assert recorder.calls == 1  # no redirect was followed
 
 
@@ -595,7 +598,7 @@ def test_a_timeout_or_a_lost_connection_is_feed_unavailable(failure, clock):
     recorder.broken = failure
     with pytest.raises(FeedError) as caught:
         run(client(recorder, clock).standings("PD"))
-    assert type(caught.value) is FeedError and str(caught.value) == "Feed unavailable."
+    assert type(caught.value) is FeedError and str(caught.value) == fdmod.UNAVAILABLE
     assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
@@ -651,7 +654,7 @@ def test_a_rejected_key_still_held_rows_are_not_served(clock):
         run(fd.standings("PD"))
 
 
-@pytest.mark.parametrize("kind,error,hold", [("restricted", NotCovered, fdmod.NOT_COVERED_FOR),
+@pytest.mark.parametrize("kind,error,hold", [("restricted", fdmod.Refused, fdmod.REFUSED_FOR),
                                              ("not_found", NotFound, fdmod.NOT_FOUND_FOR)])
 def test_a_403_or_a_404_is_remembered_for_its_hold(kind, error, hold, clock):
     recorder = Recorder(world())
@@ -860,7 +863,7 @@ def test_a_recognisable_dummy_key_appears_nowhere_but_the_request_header(caplog,
         run(client(recorder, clock).competitions())
     except FeedError as error:
         errors.append(error)
-    assert {type(e) for e in errors} == {NotFound, NotCovered, Throttled, FeedError,
+    assert {type(e) for e in errors} == {NotFound, fdmod.Refused, Throttled, FeedError,
                                          KeyRejected}
 
     # It was sent, in the one header, on every request.
@@ -1031,3 +1034,48 @@ def test_a_season_winner_and_end_day_are_read_where_the_source_reports_them():
     assert by["la-liga"].winner is None
     assert all(c.ends is None or date.fromisoformat(c.ends) for c in rows)
     assert by["la-liga"].ends == v4.COMPETITION_META["PD"]["end"]
+
+
+def test_a_403_for_a_person_is_not_covered_for_a_day_and_a_400_leaves_the_client_on(clock):
+    """V1-A2-15: a 403 for a resource that is not a listed competition is "not covered", held
+    a day; a 400 whose message is not about the token fails that resource only."""
+    recorder = Recorder(world())
+    recorder.world.fail = {"/persons/": "restricted"}
+    fd = client(recorder, clock)
+    with pytest.raises(NotCovered):
+        run(fd.person(70017))
+    clock.advance(fdmod.NOT_COVERED_FOR - 1)
+    with pytest.raises(NotCovered):
+        run(fd.person(70017))
+    assert recorder.calls == 1
+    other = Recorder(world())
+    other.override = (400, body("Bad filter value.", 400), {})
+    fd = client(other, clock)
+    with pytest.raises(FeedError) as caught:
+        run(fd.standings("PD"))
+    assert type(caught.value) is FeedError and fd.enabled
+
+
+def test_a_failure_names_its_source_never_the_bare_feed_line():
+    """N-G13 (V1-A2-14, V1-R-10): football-data.org's own failure says whose it is."""
+    assert fdmod.UNAVAILABLE != "Feed unavailable."
+    assert "football-data.org" in fdmod.UNAVAILABLE
+    assert scan_labels(fdmod.UNAVAILABLE) == []
+
+
+def test_the_scorers_list_gets_a_longer_read_than_any_other_resource(clock):
+    """N-G13: the scorers list asked at ``limit=500`` takes longer to send; its read waits
+    ``SCORERS_TIMEOUT``, every other resource ``TIMEOUT``."""
+    seen: dict[str, object] = {}
+    recorder = Recorder(world())
+
+    def timed(request):
+        seen[request.url.path] = request.extensions.get("timeout")
+        return recorder(request)
+
+    fd = client(timed, clock)  # type: ignore[arg-type]
+    run(fd.standings("PD"))
+    run(fd.scorers("PD"))
+    scorers = next(v for k, v in seen.items() if k.endswith("/scorers"))
+    standings = next(v for k, v in seen.items() if k.endswith("/standings"))
+    assert scorers["read"] == fdmod.SCORERS_TIMEOUT.read > standings["read"]

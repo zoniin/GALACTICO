@@ -806,6 +806,26 @@ def _fixed(by: Iterable[tuple[str, Any, Any]]) -> list[tuple[str, Any, Any]]:
     return sorted(by, key=lambda row: rank.get(row[0], len(rank)))
 
 
+TIE_EXTRA = 3
+"""Lines a tie across the cut may add before the rest are counted in one line."""
+
+
+def leaders_cut(values: Sequence[int]) -> tuple[int, int]:
+    """How many leader lines to show, and how many lines tied with the last shown are left
+    out (R1, V1-R-03): the cut takes every line tied with the last one shown where that adds
+    at most ``TIE_EXTRA`` lines; past that, the tied lines past the cut are counted."""
+    shown = min(LEADERS_SHOWN, len(values))
+    if shown == len(values) or shown == 0:
+        return shown, 0
+    last = values[shown - 1]
+    tied = shown
+    while tied < len(values) and values[tied] == last:
+        tied += 1
+    if tied - shown <= TIE_EXTRA:
+        return tied, 0
+    return shown, tied - shown
+
+
 def _madrid_leaders(facts: Facts, links: ui.Links, key: str) -> tuple[str, dict]:
     mine = facts.facts
     if mine is None:
@@ -817,8 +837,9 @@ def _madrid_leaders(facts: Facts, links: ui.Links, key: str) -> tuple[str, dict]
         return (f'<p class="tm-note">{e(copy.NO_GOALS_LISTED)}</p>',
                 {"lines": [], "order": copy.LEADERS_ORDER})
     positions = _shared_positions([t["goals"] for t in scorers])
+    shown, rest = leaders_cut([t["goals"] for t in scorers])
     items = []
-    for pos, entry in zip(positions[:LEADERS_SHOWN], scorers[:LEADERS_SHOWN], strict=False):
+    for pos, entry in zip(positions[:shown], scorers[:shown], strict=False):
         person: PersonRef = entry["person"]
         href = links.player(person, MADRID_REF)
         name = (f'<a class="ui-leader-name" href="{e(href)}">{e(person.name)}</a>' if href
@@ -832,6 +853,11 @@ def _madrid_leaders(facts: Facts, links: ui.Links, key: str) -> tuple[str, dict]
             f'class="ui-leader-num">{entry["goals"]}</span><span class="ui-leader-unit">{unit}'
             f'</span></span><span class="ui-leader-extra">{e(split)}</span></li>')
     every = _href(key, Ask(tab="squad", order="goals"))
+    if rest:
+        # R1 (V1-R-03): a tie across the cut is counted, never cut silently.
+        last = scorers[shown - 1]["goals"]
+        items.append(f'<li class="ui-leader ui-leader-rest"><a href="{e(every)}">'
+                     f"{e(copy.tied_rest(rest, last))}</a></li>")
     more = f'<a class="ui-btn ui-btn-ghost tm-all" href="{e(every)}">All players</a>'
     payload = {"order": copy.LEADERS_ORDER,
                "lines": [{"person": to_json(t["person"]), "goals": t["goals"],
@@ -857,7 +883,10 @@ def _other_leaders(facts: Facts, links: ui.Links) -> tuple[str, dict]:
             parts.append(f'<p class="tm-note">{e(config.name)}: {e(said)}</p>')
             payload.append({"competition": slug, "lines": []})
             continue
-        listed = ui.leader_list(lines[:LEADERS_SHOWN], links=links)
+        shown, rest = leaders_cut([line.goals for line in lines])
+        listed = ui.leader_list(lines[:shown], links=links)
+        if rest:
+            notes.insert(0, copy.tied_rest(rest, lines[shown - 1].goals))
         extra = "".join(f'<p class="tm-note">{e(n)}</p>' for n in notes)
         parts.append(f'<h3 class="tm-leaders-comp">{e(config.name)}</h3>{listed}{extra}')
         payload.append({"competition": slug, "lines": [to_json(x) for x in lines]})
@@ -1292,13 +1321,28 @@ def _record_json(record: derive.Record) -> dict:
     return data
 
 
+def _counted(facts: Facts) -> list[Match]:
+    """The matches the Season tab counts, each once: the seasons held, then (Real Madrid)
+    the season article's boxes no held row joins (``crosswalk.join_madrid_matches``), so the
+    record, the splits, the largest margins and the goals chart count the same matches on a
+    cold read (V1-A1-05)."""
+    matches = list(facts.matches)
+    if facts.madrid and facts.facts is not None:
+        boxes = list(facts.facts.article.matches)
+        joined = crosswalk.join_madrid_matches(matches, boxes)
+        keys = {m.key for m in matches}
+        matches += [b for b in boxes if b.key not in joined and b.key not in keys]
+    return matches
+
+
 def _records(facts: Facts) -> tuple[list[tuple[str, derive.Record]], derive.Record]:
+    counted = _counted(facts)
     rows = []
     for slug in facts.comps:
-        record = derive.record(facts.ref, facts.matches, competition=slug)
+        record = derive.record(facts.ref, counted, competition=slug)
         if record.played:
             rows.append((slug, record))
-    return rows, derive.record(facts.ref, facts.matches)
+    return rows, derive.record(facts.ref, counted)
 
 
 def _stat_tiles(record: derive.Record) -> str:
@@ -1330,8 +1374,9 @@ def _record_table(facts: Facts, rows: Sequence[tuple[str, derive.Record]],
 
 
 def _split_table(facts: Facts) -> tuple[str, dict]:
-    home = derive.record(facts.ref, facts.matches, split="home")
-    away = derive.record(facts.ref, facts.matches, split="away")
+    counted = _counted(facts)
+    home = derive.record(facts.ref, counted, split="home")
+    away = derive.record(facts.ref, counted, split="away")
     hv, av = _record_values(home), _record_values(away)
     rows = "".join(f'<tr><th scope="row">{e(t)}</th><td>{e(hv[c])}</td><td>{e(av[c])}</td></tr>'
                    for c, _, t in _FIGURES)
@@ -1424,10 +1469,7 @@ def _periods(facts: Facts) -> tuple[str, dict]:
     only where minutes are known for at least 80% of the goals; the coverage line always."""
     if not facts.events_read:
         return (f'<p class="tm-note">{e(DEFERRED_LINE)}</p>', {"periods": None})
-    matches = list(facts.matches)
-    if facts.madrid and facts.facts is not None:
-        matches += list(facts.facts.article.matches)
-    goals, coverage = derive.team_goals(facts.ref, matches, facts.events)
+    goals, coverage = derive.team_goals(facts.ref, _counted(facts), facts.events)
     found = derive.goal_periods(goals, coverage)
     payload = {"coverage": to_json(coverage), "reason": found.reason,
                "periods": [to_json(p) for p in found.periods] if found.periods else None,
@@ -1464,7 +1506,7 @@ def _periods(facts: Facts) -> tuple[str, dict]:
 
 
 def _largest(facts: Facts, links: ui.Links, checked: str) -> tuple[str, dict]:
-    found = derive.largest(facts.ref, facts.matches)
+    found = derive.largest(facts.ref, _counted(facts))
     parts = []
     for kind, margin in (("win", found.win), ("defeat", found.defeat)):
         line = copy.largest_line(kind, margin, facts.today)
@@ -1757,7 +1799,12 @@ async def team_json(request: Request, key: str) -> JSONResponse:
                          "degraded", private=private)
     if composed.moved is not None:
         raise http.Missing("club", api=True, private=private)
-    return http.json(composed.payload, composed.state, private=private)
+    payload = composed.payload
+    article = season(request).catalog.article_ref() if _is_madrid_key(key) else None
+    if article is not None and isinstance(payload, dict):
+        # The season article the page reuses (CC BY-SA): its title, link, revision and time.
+        payload = {**payload, "article": {"title": article[0], **to_json(article[1])}}
+    return http.json(payload, composed.state, private=private)
 
 
 @router.get("/api/season/teams/{key}/panel", response_class=HTMLResponse)

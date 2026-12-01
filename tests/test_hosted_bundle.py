@@ -61,7 +61,9 @@ from fastapi.testclient import TestClient
 pages, loaded = {}, set()
 with TestClient(api.index.app) as client:
     for path in ("/", "/about", "/lineup", "/match-centre", "/match-centre/leagues",
-                 "/match-centre/scouting", "/nope"):
+                 "/match-centre/scouting", "/nope", "/competitions", "/competitions/la-liga",
+                 "/teams/86-real-madrid", "/search?q=a", "/following", "/lineup/builder",
+                 "/api/season/lineup/builder/options", "/robots.txt"):
         reply = client.get(path, headers={"accept": "text/html"})
         text = reply.text
         pages[path] = {"status": reply.status_code,
@@ -182,9 +184,34 @@ def test_the_bundle_imports_alone_and_serves_its_pages(served, bundle):
                                       "en.wikipedia.org"}, "only the Matches page's free feeds"
 
 
+def test_the_bundle_serves_every_season_page_offline_with_its_designed_status(served):
+    """N-G14 (V1-A2-17): each season page the hosted app serves imports and renders from the
+    shipped set alone, offline, with the status its view designs for no network."""
+    seen = {path: (page["status"], page["html"]) for path, page in served["pages"].items()}
+    assert {path: seen[path] for path in EXPECTED} == EXPECTED
+    for path, (_, html) in EXPECTED.items():
+        if html:
+            page = served["pages"][path]
+            assert (page["header"], page["footer"], page["placeholders"]) == (1, 1, 0), path
+
+
 def test_every_file_the_bundled_pages_load_is_shipped(served):
     statics = served["statics"]
     assert any("?v=" in url for url in statics), "the shell's versioned addresses were read"
     assert {"/static/assets/studio-kit.webp", "/static/goal-links.js"} <= {
         url.split("?")[0] for url in statics}
     assert {url: status for url, status in statics.items() if status != 200} == {}
+
+
+EXPECTED = {
+    "/competitions": (200, True),
+    "/competitions/la-liga": (200, True),
+    "/teams/86-real-madrid": (200, True),
+    "/search?q=a": (200, True),
+    "/following": (200, True),
+    # The builder reads Wikipedia's squad list as it renders: offline, its designed 503.
+    "/lineup/builder": (503, True),
+    "/api/season/lineup/builder/options": (200, False),
+    "/robots.txt": (200, False),
+}
+"""Each season page offline in the bundle: (status, served as HTML)."""

@@ -48,6 +48,7 @@ from .... import site_nav
 from ...feed import FeedError
 from .. import canon, http
 from .. import markup as ui
+from ..adapters import FREE_SLUGS
 from ..budget import RequestBudget
 from ..catalog import CATALOG_GATES, CREDIT_ORDER, Catalog, Entry
 from ..competitions import BY_SLUG, COMPETITIONS, CompetitionConfig
@@ -183,6 +184,24 @@ async def _index(catalog: Catalog) -> Index:
             if madrid is not None:
                 for entry in madrid.value.squad:
                     found.players[entry.person.key] = (entry, MADRID_REF)
+            # The free feeds' clubs (V1-B1-24): keyed as their Team pages are linked.
+            have = {x.key for x in found.entries if x.kind == "club"}
+            for config in COMPETITIONS:
+                if config.slug not in FREE_SLUGS or not _listed(catalog, config):
+                    continue
+                try:
+                    view = await catalog.season_matches(config.slug)
+                except FeedError:
+                    found.loading += 1
+                    continue
+                for match in view.value:
+                    for club in (match.home, match.away):
+                        if club.key in have or club.key == MADRID_KEY:
+                            continue
+                        have.add(club.key)
+                        found.clubs.setdefault(club.key, (club, None))
+                        found.entries.append(Entry("club", club.key, club.name, config.name,
+                                                   False))
             return found
         # The competitions the catalogue lists (the page's "every competition"), where it
         # answered: the coverage line counts the same ones the page shows.
@@ -461,6 +480,13 @@ async def search_page(request: Request) -> Response:
     hits = search(index, q)
     counts = {k: sum(1 for h in hits if h.kind == k) for k in KINDS}
     answer = copy.answer(q, counts)
+    if q and not hits:
+        # Never an absence claim while a covered list is unread, or for a kind this mode
+        # doesn't index (V1-A2-06, V1-B1-24).
+        if index.loading:
+            answer = copy.not_read_yet(q, index.loading)
+        elif index.keyless:
+            answer = copy.keyless_none(q)
     if q:
         groups = [_group(k, [h for h in hits if h.kind == k], q, every=kind != "all",
                          links=links)

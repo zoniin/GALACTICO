@@ -108,16 +108,16 @@
     color: var(--accent-strong);
   }
 
-  /* The shown day: the page's ink, inverted (navy on a light page, mist on a dark one). */
+  /* The shown day: the accent's soft fill, its strong ink and a 2 px ring, in both themes
+     (C06, Phase V: the page's ink inverted was a white block in the dark theme). */
   .mh-day[aria-current="date"] {
-    background: var(--text);
-    color: var(--bg);
-    box-shadow: var(--shadow-2);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    box-shadow: inset 0 0 0 2px var(--accent), var(--shadow-1);
   }
 
   .mh-day[aria-current="date"] .mh-day-name {
-    color: var(--bg);
-    opacity: 0.85;
+    color: var(--accent-strong);
   }
 
   /* A day Real Madrid play: a small rounded mark under the number, like a plate's corner. */
@@ -133,7 +133,7 @@
   }
 
   .mh-day[aria-current="date"] .mh-day-dot {
-    background: var(--bg);
+    background: var(--accent-strong);
   }
 
   /* "Go to a date": a date field and its Go button without script; with it, one button that
@@ -211,10 +211,13 @@
     margin: 0;
   }
 
+  /* Each filter a 44 px target, "All" too (W04, Phase V: it was 41 px wide on a phone). */
   .mh-tab {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: var(--space-2);
+    min-width: var(--target-touch);
     white-space: nowrap;
   }
 
@@ -285,9 +288,12 @@
     font-weight: var(--weight-medium);
   }
 
+  /* "Edit" and the like: 44 by 44 px however short the word (W04, Phase V). */
   .mh-section-link {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    min-width: var(--target-touch);
     min-height: var(--target-touch);
     margin-left: auto;
     font-size: var(--text-sm);

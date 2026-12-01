@@ -124,6 +124,7 @@ from .store import MAX_TTL, SharedStore, age
 
 __all__ = [
     "FootballData", "Disabled", "KeyRejected", "Unknown", "NotCovered", "NotFound", "Throttled",
+    "Refused",
     "Deferred", "PROVIDER", "KEY_VARIABLE", "HEADER", "TTL", "DAY_TTL", "SCORERS_LIMIT",
     "TABLE_ORDER", "GROUP_OF_POSITION", "madrid_day", "day_ttl",
     "normalise_competitions", "normalise_matches", "normalise_standings", "normalise_teams",
@@ -137,6 +138,9 @@ PROVIDER = "football_data_org"
 KEY_VARIABLE = "FOOTBALL_DATA_KEY"
 HEADER = "X-Auth-Token"
 TIMEOUT = httpx.Timeout(5.0, connect=2.0)
+SCORERS_TIMEOUT = httpx.Timeout(10.0, connect=2.0)
+"""The scorers list asked at ``limit=500`` is the longest reply: its read waits longer (N-G13,
+V1-R-10), every other resource ``TIMEOUT``."""
 SCHEMA = "v3"
 """Part of every cache key: a change to a normaliser's output changes it, so rows another
 deployment stored in the old shape are never read as the new one."""
@@ -147,6 +151,8 @@ RECHECK = 60.0
 OFF_FOR = 3600.0
 """Seconds the client makes no request after the source rejected its key."""
 NOT_COVERED_FOR = 86400.0
+REFUSED_FOR = 60.0
+"""How long a 403 for a listed competition is held before it is asked again."""
 NOT_FOUND_FOR = 3600.0
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
@@ -194,7 +200,9 @@ _WINNERS = frozenset({"HOME_TEAM", "AWAY_TEAM", "DRAW"})
 
 # The lines a reader may be shown (``FeedCache`` serves an error's text as a stale result's
 # warning). None names a key, token, plan or quota (PLATFORM 2.5).
-UNAVAILABLE = "Feed unavailable."
+UNAVAILABLE = "football-data.org didn’t answer just now."
+"""A timeout, a lost connection or a failing status: whose failure it is, never the cache's
+bare "Feed unavailable." (N-G13, V1-A2-14)."""
 UNREADABLE = "football-data.org sent an unreadable reply."
 OFF_LINE = "football-data.org can’t be read right now."
 NOT_COVERED_LINE = "This isn’t in the sources this site reads."
@@ -234,6 +242,14 @@ class NotFound(Unknown):
         super().__init__(NOT_FOUND_LINE)
 
 
+class Refused(FeedError):
+    """The source answered 403 for a competition the site lists: an outage of that resource,
+    held ``REFUSED_FOR`` seconds, never "not covered" for a day (V1-A2-15)."""
+
+    def __init__(self) -> None:
+        super().__init__(OFF_LINE)
+
+
 class Throttled(FeedError):
     """The source answered 429. ``retry_after`` seconds pass before the next request, so
     ``FeedCache`` holds the resource that long without counting it as a failure."""
@@ -241,6 +257,15 @@ class Throttled(FeedError):
     def __init__(self, retry_after: float) -> None:
         super().__init__(THROTTLED_LINE)
         self.retry_after = retry_after
+
+
+def _listed_code(path: str) -> bool:
+    """Whether ``path`` is a resource of a competition the site lists (``/competitions/PD/…``)."""
+    parts = [p for p in path.split("/") if p]
+    if "competitions" not in parts:
+        return False
+    at = parts.index("competitions")
+    return len(parts) > at + 1 and parts[at + 1] in BY_FD_CODE
 
 
 # ------------------------------------------------------------------ time
@@ -831,6 +856,8 @@ class FootballData:
             if isinstance(kept, Unknown):
                 hold = NOT_COVERED_FOR if isinstance(kept, NotCovered) else NOT_FOUND_FOR
                 self._absent.put(key, (self._clock() + hold, kept))
+            elif isinstance(kept, Refused):
+                self._absent.put(key, (self._clock() + REFUSED_FOR, kept))
             raise
         self._failures.pop(key)
         self._memo.put(key, snap)
@@ -847,7 +874,7 @@ class FootballData:
             raise FeedError(UNAVAILABLE)
         status, headers, content = reply
         self.budget.observe(headers, status)
-        body = self._mapped(status, headers, content)
+        body = self._mapped(status, headers, content, path=path)
         checked = self._now().astimezone(UTC).isoformat()
         rows = _normalised(normalise, body, checked)
         if rows is None:
@@ -862,13 +889,18 @@ class FootballData:
         try:
             reply = await self._http().get(
                 path, params={name: str(value) for name, value in params.items()},
-                headers={HEADER: self._read_key() or ""})
+                headers={HEADER: self._read_key() or ""},
+                timeout=SCORERS_TIMEOUT if path.endswith("/scorers") else TIMEOUT)
             return reply.status_code, reply.headers, reply.content
         except httpx.HTTPError:
             return None
 
-    def _mapped(self, status: int, headers: httpx.Headers, content: bytes) -> Any:
-        """The body of a reply that carries data; else the status map's error."""
+    def _mapped(self, status: int, headers: httpx.Headers, content: bytes, *,
+                path: str = "") -> Any:
+        """The body of a reply that carries data; else the status map's error. The key is
+        refused (the client off for ``OFF_FOR``) only on a 401, or a 400 or 403 whose message
+        is about the token; any other 400 is that resource's failure, and a 403 for a
+        competition the site lists is an outage held briefly (V1-A2-15)."""
         body = _json(content)
         code = status
         if status < 400 and isinstance(body, Mapping):
@@ -879,10 +911,15 @@ class FootballData:
             if body is None:
                 raise FeedError(UNREADABLE)
             return body
-        if code in (400, 401):
+        message = str(body.get("message") or "") if isinstance(body, Mapping) else ""
+        if code == 401 or (code in (400, 403) and "token" in message.casefold()):
             self._reject(code)
             raise KeyRejected()
+        if code == 400:
+            raise FeedError(UNAVAILABLE)
         if code == 403:
+            if _listed_code(path):
+                raise Refused()
             raise NotCovered()
         if code == 404:
             raise NotFound()

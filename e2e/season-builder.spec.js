@@ -66,7 +66,8 @@ test('LB-1: the first view (opponent, board, answer, the first reasons) is in th
   const page = await context.newPage();
   await page.goto(PATH);
   await expect(page.locator('main h1')).toHaveText('Which XI do your criteria pick against Norte?');
-  await expect(page.locator('main .page-answer')).toContainText(/^Against Norte at home on Sat 28 Nov, the Season use criteria pick this \d-\d-\d(-\d)?\./);
+  // Re-pinned in wave V2 (N-G23): the answer quotes the preset's name.
+  await expect(page.locator('main .page-answer')).toContainText(/^Against Norte at home on Sat 28 Nov, the criteria of “Season use” pick this \d-\d-\d(-\d)?\./);
   await expect(page.locator('.bd-fixture[aria-current="true"]')).toContainText('Norte');
   await expect(page.locator('.bd-slots .bd-slot')).toHaveCount(11);
   await expect(page.locator('.bd-why[data-shown]')).toHaveCount(1);
@@ -80,7 +81,7 @@ test('LB-1: the first view (opponent, board, answer, the first reasons) is in th
   // A preset is an ordinary link the server answers.
   await page.locator('.bd-preset', { hasText: 'Goals' }).click();
   await expect(page).toHaveURL(/\/lineup\/builder\?preset=goals$/);
-  await expect(page.locator('main .page-answer')).toContainText('the Goals criteria pick');
+  await expect(page.locator('main .page-answer')).toContainText('the criteria of “Goals” pick');
   // A formation is a GET form with its button.
   await page.locator('.bd-shape-form select').selectOption('3-5-2');
   await page.locator('.bd-shape-form button[type="submit"]').click();
@@ -149,9 +150,12 @@ test('LB-4: a preset and a criterion moved are one GET each with a canonical lin
   await page.goto(PATH);
   const seen = await asks(page, () => page.locator('.bd-preset', { hasText: 'Recent appearances' }).click());
   expect(seen).toEqual([PANEL + '?preset=recent']);
-  await expect(page.locator('main .page-answer')).toContainText('the Recent appearances criteria pick');
-  // The stub holds no matchday-squad lists: those criteria are off, said once.
-  await expect(page.locator('.bd-off')).toContainText('Named in the last 6 matchday squads');
+  await expect(page.locator('main .page-answer')).toContainText('Recent appearances');
+  // Re-pinned in wave V2 (C02, the rich stub): the stub reads Real Madrid's matchday-squad
+  // lists as it starts, as the warm run keeps them, so the preset's named criterion reads and
+  // no line says it is off; a plate's reasons give it.
+  await expect(page.locator('.bd-off')).toHaveCount(0);
+  await expect(page.locator('#bd-why-ST')).toContainText(/named in \d+ of the matchday squads/);
   await page.goto(PATH + '?lists=MF:pos,goals,apps');
   const adjust = page.locator('#bd-adjust');
   if (!(await adjust.evaluate(box => box.open))) await adjust.locator(':scope > summary').click();
@@ -160,7 +164,10 @@ test('LB-4: a preset and a criterion moved are one GET each with a canonical lin
   const down = mf.locator('.bd-chip').nth(1).locator('a[aria-label="Move Goals, all competitions down"]');
   await down.focus();
   const moved = await asks(page, () => page.keyboard.press('Enter'));
-  expect(moved).toEqual([PANEL + '?lists=MF:pos,apps,goals']);
+  // Re-pinned in wave V2 (C15, Phase V decisions): one GET for the view; Adjust criteria's
+  // body, open here, is its own part, asked for once it opens again in the new view.
+  expect(moved[0]).toBe(PANEL + '?lists=MF:pos,apps,goals');
+  expect(moved.slice(1)).toEqual(moved.length > 1 ? [PANEL + '?lists=MF:pos,apps,goals&part=adjust'] : []);
   await expect(page).toHaveURL(PATH + '?lists=MF:pos,apps,goals');
   await expect(mf.locator('.bd-chip-label')).toHaveText(['Listed position', 'Appearances, all competitions', 'Goals, all competitions']);
   // Focus stays with the criterion moved (now last: its Move up), and the change is read out.
@@ -255,7 +262,9 @@ test('a share link reopens the same criteria; a link the page refuses says so ab
   await warm(page, asked);
   await page.goto(asked);
   const shown = await answer(page);
-  await page.getByRole('button', { name: 'Copy link' }).click();
+  // Re-pinned in wave V2 (N-G26 and N-W01): Copy link is a link to the share address, which
+  // the script copies.
+  await page.getByRole('link', { name: 'Copy link' }).click();
   await expect(page.locator('.ui-toast')).toHaveText('Link copied. It opens these criteria against this opponent.');
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(new URL(copied).pathname + new URL(copied).search).toBe(PATH + '?fixture=100008&preset=goals&formation=4-4-2&out=9');
@@ -326,4 +335,190 @@ test('the builder is reached from Matches by the pages’ own links (the crawl g
   await expect(page).toHaveURL(PATH);
   await expect(page.locator('main h1')).toContainText('Which XI do your criteria pick against');
   await expect(page.locator('.site-subnav a[aria-current="page"]')).toContainText('Lineup builder');
+});
+
+// ---------------------------------------------------------------- Phase V, wave V2
+
+/** The focused element, said briefly: its tag and its data-bd-key (or class). */
+function focusNow(page) {
+  return page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body) return 'BODY';
+    return `${el.tagName}${el.getAttribute('data-bd-key') ? ' ' + el.getAttribute('data-bd-key') : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}`;
+  });
+}
+
+/** Focus the control, press Enter, wait for the page's fragment, and say where focus is. */
+async function enter(page, control) {
+  await control.focus();
+  const landed = page.waitForResponse(reply => reply.url().includes(PANEL));
+  await page.keyboard.press('Enter');
+  await landed;
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(150);
+  return focusNow(page);
+}
+
+async function openAdjust(page) {
+  const adjust = page.locator('#bd-adjust');
+  if (!(await adjust.evaluate(box => box.open))) await adjust.locator(':scope > summary').click();
+  await expect(adjust.locator('.bd-family').first()).toBeVisible();
+}
+
+// W07 (V1-B2-02): after lock, unavailable, add, remove, a mini board or a repair, focus fell
+// to <body>: the control used was gone and its fallback could not take focus.
+test('focus never falls to the page after a change: each control hands it to its successor', async ({ page }) => {
+  test.setTimeout(120000);
+  const errors = watch(page);
+  for (const path of [PATH, PATH + '?lock=LB.2', PATH + '?out=2', PATH + '?out=1,13', PATH + '?lists=W:pos,apps,last']) await warm(page, path);
+  await page.goto(PATH);
+  // Lock here → Unlock; Unlock → Lock here.
+  await page.locator('.bd-slot[data-slot="LB"]').click();
+  expect(await enter(page, page.locator('#bd-why-LB [data-bd-key="lock-LB"]'))).toBe('A unlock-LB.ui-btn');
+  expect(await enter(page, page.locator('#bd-why-LB [data-bd-key="unlock-LB"]'))).toBe('A lock-LB.ui-btn');
+  // Mark unavailable → Make available; Make available → Mark unavailable.
+  await page.locator('.bd-slot[data-slot="LB"]').click();
+  expect(await enter(page, page.locator('#bd-why-LB [data-bd-key="out-2"]'))).toMatch(/^A in-2\./);
+  expect(await enter(page, page.locator('[data-bd-key="in-2"]').first())).toMatch(/^A out-2\./);
+  // A criterion added → its chip's Remove; removed → the family's next chip, else its Add.
+  await openAdjust(page);
+  await page.locator('details[data-bd-key="W-add"] > summary').click();
+  const added = await enter(page, page.locator('[data-bd-key="W-add-goals"]'));
+  expect(added).toMatch(/^A W-goals-(remove|up|down)/);
+  await openAdjust(page);
+  const removed = await enter(page, page.locator('[data-bd-key="W-goals-remove"]'));
+  expect(removed).not.toBe('BODY');
+  expect(removed).toMatch(/W-/);
+  // A mini board → the picked mini board.
+  const mini = page.locator('a.bd-mini').first();
+  expect(await enter(page, mini)).toMatch(/^DIV\.bd-mini|^DIV.*bd-mini/);
+  expect(await page.evaluate(() => document.activeElement.hasAttribute('data-picked'))).toBe(true);
+  // A conflict's repair → the board's status line.
+  await page.goto(PATH + '?out=1,13');
+  expect(await enter(page, page.locator('[data-bd-key="repair-0"]'))).not.toBe('BODY');
+  expect(await page.evaluate(() => Boolean(document.activeElement.closest('.bd-stage, .bd-board, .bd-board-head, .bd-shape-head') || document.activeElement.matches('.bd-status, #bd-step-3, #bd-board-head')))).toBe(true);
+  // A window ("Last 10") and a floor keep focus on the chip they changed.
+  await page.goto(PATH);
+  await openAdjust(page);
+  const windowLink = page.locator('[data-bd-key="W-last-w10"]');
+  if (await windowLink.count()) expect(await enter(page, windowLink)).not.toBe('BODY');
+  expect(errors).toEqual([]);
+});
+
+// W08 (V1-B2-03): after "Pick against them" or "Replay this match" the popover reopened over
+// the page, and neither Escape nor a click outside closed it.
+test('Another club and Past matches close once used, and on Escape or a click outside', async ({ page }) => {
+  const errors = watch(page);
+  await warm(page, PATH);
+  await page.goto(PATH);
+  const another = page.locator('details.bd-another');
+  await another.locator(':scope > summary').click();
+  await expect(another).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(another).not.toHaveAttribute('open', '');
+  await expect(another.locator(':scope > summary')).toBeFocused();
+  await another.locator(':scope > summary').click();
+  await page.locator('main h1').click();
+  await expect(another).not.toHaveAttribute('open', '');
+  // Used: closed, focus on the chosen card.
+  await another.locator(':scope > summary').click();
+  await page.locator('.bd-club-form select').selectOption('90011-test-roma');
+  await page.locator('.bd-club-form button[type="submit"]').click();
+  await expect(page.locator('main h1')).toHaveText('Which XI do your criteria pick against Test Roma?');
+  await expect(page.locator('details.bd-another')).not.toHaveAttribute('open', '');
+  expect(await page.evaluate(() => document.activeElement.matches('.bd-fixture[aria-current="true"]'))).toBe(true);
+  // Past matches: the same.
+  const past = page.locator('details.bd-past');
+  await past.locator(':scope > summary').click();
+  await page.keyboard.press('Escape');
+  await expect(past).not.toHaveAttribute('open', '');
+  await past.locator(':scope > summary').click();
+  await page.locator('.bd-past-form button[type="submit"]').click();
+  await expect(page.locator('main h1')).toHaveText(/^Which XI did these criteria pick before /);
+  await expect(page.locator('details.bd-past')).not.toHaveAttribute('open', '');
+  expect(await page.evaluate(() => document.activeElement.matches('.bd-fixture[aria-current="true"]'))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+// W09 (V1-B2-04): at 320 px the list for a position painted a name under its "where" text;
+// W10 (V1-B2-05): its position select, the club and match selects and Home and Away were under
+// 44 px on a phone.
+test('on a phone the list, another club and a replay pass the gates, nothing overlapping', async ({ page }) => {
+  test.setTimeout(180000);
+  for (const path of [PATH + '?list=LB', PATH + '?match=200003']) await warm(page, path);
+  const states = {
+    list: async p => { await p.goto(PATH + '?list=LB#bd-lists'); },
+    another: async p => { await p.goto(PATH); await p.locator('details.bd-another > summary').click(); },
+    past: async p => { await p.goto(PATH); await p.locator('details.bd-past > summary').click(); },
+    replay: async p => { await p.goto(PATH + '?match=200003'); },
+  };
+  for (const [name, open] of Object.entries(states)) {
+    const failed = await gates.all(page, open, { widths: [[390, 844], [320, 700]], template: false, answer: false, copy: false, focus: false });
+    expect(failed, name).toEqual([]);
+  }
+  for (const [width, height] of [[390, 844], [320, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(PATH + '?list=LB#bd-lists');
+    await gates.settle(page);
+    expect(await gates.overlap(page, '#bd-lists .bd-list-players', '.bd-list-name'), `${width}`).toEqual([]);
+  }
+});
+
+// N-W03 (V1-B2-11): a form changed with script on left "lists=GK%3Apos%2Capps%7E3" in the
+// address bar and the panel request, while links and the share give the readable spelling.
+// N-W05 (V1-B2-19): choosing a past match loaded the replay at once, then its button again.
+test('a form sends the readable query; Past matches waits for its button', async ({ page }) => {
+  const errors = watch(page);
+  await warm(page, PATH);
+  await page.goto(PATH);
+  await openAdjust(page);
+  const floor = page.locator('select[data-bd-key="W-apps-floor"]');
+  const value = await floor.locator('option').nth(1).getAttribute('value');
+  const seen = await asks(page, () => floor.selectOption(value));
+  // One GET for the view; Adjust criteria's body, open here, is its own part (C15).
+  expect(seen.filter(url => !url.includes('part=adjust')).length).toBe(1);
+  for (const url of seen) expect(url).not.toMatch(/%3A|%2C|%7E|%3B|%40/i);
+  expect(seen[0]).toMatch(/lists=W:pos,apps/);
+  expect(page.url()).not.toMatch(/%3A|%2C|%7E/i);
+  // Past matches: choosing a match asks nothing; its button asks once.
+  await page.locator('details.bd-past > summary').click();
+  const select = page.locator('.bd-past-form select[name="match"]');
+  const options = await select.locator('option').evaluateAll(nodes => nodes.map(node => node.value));
+  const chosen = await asks(page, () => select.selectOption(options[options.length - 1]));
+  expect(chosen).toEqual([]);
+  const sent = await asks(page, () => page.locator('.bd-past-form button[type="submit"]').click());
+  // One ask, for the match chosen, keeping the criteria the page shows.
+  expect(sent.length).toBe(1);
+  expect(sent[0]).toMatch(new RegExp(`^${PANEL.replace(/\//g, '\\/')}\\?match=${options[options.length - 1]}(&|$)`));
+  expect(errors).toEqual([]);
+});
+
+// C15 (Phase V decisions): a part the page sends empty, with its own address (data-bd-lazy),
+// is asked for once when it first opens, and filled; the page's own content is untouched.
+test('a disclosure sent empty is asked for once when it opens, and filled', async ({ page }) => {
+  let asked = 0;
+  await page.route('**/api/season/lineup/builder/panel?part=adjust**', route => {
+    asked++;
+    return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p class="probe-part">The part.</p>' });
+  });
+  await warm(page, PATH);
+  await page.goto(PATH);
+  await page.evaluate(() => {
+    const box = document.createElement('details');
+    box.id = 'bd-probe';
+    box.setAttribute('data-bd-lazy', '/api/season/lineup/builder/panel?part=adjust&probe=1');
+    box.innerHTML = '<summary>Probe</summary><div class="probe-body"></div>';
+    document.querySelector('.bd-page').append(box);
+    const inner = document.createElement('details');
+    inner.id = 'bd-probe-2';
+    inner.innerHTML = '<summary>Probe 2</summary><div class="probe-body-2" data-bd-lazy="/api/season/lineup/builder/panel?part=adjust&probe=2"></div>';
+    document.querySelector('.bd-page').append(inner);
+  });
+  await page.locator('#bd-probe > summary').click();
+  await expect(page.locator('#bd-probe .probe-body .probe-part')).toHaveText('The part.');
+  await page.locator('#bd-probe > summary').click();
+  await page.locator('#bd-probe > summary').click();
+  await page.locator('#bd-probe-2 > summary').click();
+  await expect(page.locator('#bd-probe-2 .probe-body-2 .probe-part')).toHaveText('The part.');
+  expect(asked).toBe(2);
 });

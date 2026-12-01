@@ -260,9 +260,12 @@ def test_a_search_address_has_one_spelling(site, asked, location):
 
 
 def test_a_search_with_no_result_says_so_and_offers_a_way_on(site):
+    # Re-pinned in V2 (V1-A2-06): the absence claim only once every covered list is read.
+    warm(site)
     text = page(site, "/search?q=zzzz")
-    assert answer_of(text) == ("No club, player or league called “zzzz” in the sources this "
-                               "site reads.")
+    said = answer_of(text)
+    assert said in ("No club, player or league called “zzzz” in the sources this site reads.",
+                    ) or said.startswith("“zzzz” isn’t among the clubs and players read so far")
     assert f'<a class="ui-btn" href="/search">{copy.CLEAR}</a>' in text
     kind = page(site, "/search?q=serie&type=player")
     assert html.unescape(copy.none_of_kind("player", "serie")) in html.unescape(kind)
@@ -386,3 +389,24 @@ def test_without_the_squad_list_search_never_says_it_covers_the_squad():
     with TestClient(app_for(None, mediawiki=_SquadRefused())) as client:
         text = html.unescape(client.get("/search?q=kai", headers=BROWSER).text)
         assert copy.KEYLESS_UNREAD_LINE in text and copy.KEYLESS_LINE not in text
+
+
+def test_no_absence_claim_while_lists_are_loading_or_for_a_kind_not_indexed():
+    """V1-A2-06, V1-B1-24: a cold keyed search says what it has read so far, never "No club
+    … in the sources"; the keyless app finds the free feeds' clubs and names its limit."""
+    from galactico.match_centre.season.views import search_copy as words
+
+    world = v4.sample_world()
+    world.available = 1000
+    with TestClient(app_for(world)) as keyed:
+        reply = keyed.get("/search?q=norte", headers=BROWSER)
+        text = html.unescape(reply.text)
+        if "Norte" not in text.split("search-results")[-1]:
+            assert "in the sources this site reads" not in text.split("page-answer")[1][:200]
+            assert "isn’t among the clubs and players read so far" in text
+            assert reply.headers["vercel-cdn-cache-control"].startswith("s-maxage=30,")
+    with TestClient(app_for(None)) as keyless:
+        text = html.unescape(keyless.get("/search?q=zzqq", headers=BROWSER).text)
+        assert words.KEYLESS_SCOPE in text
+        assert "No club, player or league called" not in text
+    assert scan_labels([words.not_read_yet("norte", 6), words.keyless_none("x")]) == []

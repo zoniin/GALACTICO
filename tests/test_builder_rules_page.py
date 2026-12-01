@@ -20,6 +20,7 @@ process.
 
 from __future__ import annotations
 
+import html
 import re
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -233,8 +234,12 @@ def test_the_rules_in_force_are_the_replys_in_written_order_with_each_verdict(si
         if expected == "applies" and not mine["picked"]:
             expected = "blocked"
         assert row["data-check"] == expected
-        assert row.select_one(".bd-mine-check").get_text(strip=True) == copy.MINE_CHECKS[
-            expected]
+        if len(rows) > 1:
+            assert row.select_one(".bd-mine-check").get_text(strip=True) == copy.MINE_CHECKS[
+                expected]
+        else:
+            # One rule: the verdict above says it; the row doesn't repeat it (C21).
+            assert row.select_one(".bd-mine-check") is None
     # Heuristic, as ADR-0001 draws it, on the card; the board's status where the rule chose.
     badge = found.select_one('.ui-badge[data-evidence="HEURISTIC"]')
     assert badge is not None and badge.get_text(strip=True) == copy.HEURISTIC
@@ -426,3 +431,33 @@ def test_the_script_never_sends_the_rule_form_on_a_change_nor_orders_or_evaluate
     # It reads the server's attributes; it never compares a value with the threshold.
     assert "data-bd-now" in body and ".bd-mine-value input" in body
     assert not re.search(r"\.value\s*[<>]=?|parseInt|Number\(", body)
+
+
+def test_several_rules_say_heuristic_in_the_plural_and_buttons_follow_their_rule(site):
+    """C20: the heuristic line is plural with several rules; C19: each rule's Move up and
+    Remove are keyed by the rule's own clause, so focus follows the rule that moved."""
+    from galactico.match_centre.builder import rules as own
+
+    rule = "mine:place.le.2.3-5-2,place.ge.3.4-2-3-1"
+    text = page(site, f"rule={rule}")
+    found = card(text)
+    assert own.HEURISTIC_LINES in found.get_text() and own.HEURISTIC_LINE not in (
+        found.get_text())
+    keys = [a.get("data-bd-key") for a in found.select(".bd-mine-tools a")]
+    assert "rule-place-ge-3-4-2-3-1-up" in keys
+    assert "rule-place-le-2-3-5-2-remove" in keys and "rule-place-ge-3-4-2-3-1-remove" in keys
+    assert not any(k and k.startswith("mine-1") for k in keys)
+    assert scan_labels([own.HEURISTIC_LINES]) == []
+
+
+def test_a_replay_leaves_the_rules_runs_against_coming_fixtures_out_and_says_so(site):
+    """C18: in a replay the rule card's runs against the coming fixtures would leave the
+    replay: left out, with one line saying why."""
+    from galactico.match_centre.builder import page_copy as words
+
+    reply = site.get("/lineup/builder?match=100001&rule=mine:place.le.3.4-2-3-1",
+                     follow_redirects=True)
+    assert reply.status_code == 200
+    found = card(reply.text)
+    assert found.select(".bd-mine-run") == []
+    assert words.MINE_RUNS_REPLAY in html.unescape(found.get_text())

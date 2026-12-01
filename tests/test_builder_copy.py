@@ -93,6 +93,7 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
     shapes.append(say.opponent_note("Norte"))
     for rule in ("first", "listed", "keep", "most.apps"):
         shapes += [say.rule_label(rule, "Appearances, all competitions"),
+                   say.rule_short(rule, "Appearances, all competitions"),
                    say.rule_sentence(rule, "Appearances, all competitions")]
         for chosen in (False, True):
             for tie in (False, True):
@@ -128,7 +129,10 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
     shapes += [say.place_sentence(level=1), say.place_sentence(level=2, shared=["Medio"]),
                say.place_sentence(level=3, ahead=[say.ahead_clause("Ala", 1, role="RW"),
                                                   say.ahead_clause("Kai", 2, out=True),
-                                                  say.ahead_clause("Uno", 1, locked="LW")])]
+                                                  say.ahead_clause("Uno", 1, locked="LW")]),
+               say.place_sentence(level=1, shared=["Central", "Muro", "Zaga", "Banda"]),
+               say.place_sentence(level=4, ahead=[say.ahead_clause(n, 1, role="CB")
+                                                  for n in ("A", "B", "C", "D", "E")])]
     shapes += [say.versus_position(other="Medio", theirs=letter) for letter in "ABCD"]
     shapes += [say.phrase(name, value=4, window=5, asked=6, out_of=5)
                for name in ("last", "named", "goals_last")]
@@ -169,6 +173,17 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
     shapes.append(say.freshness_sentence(through=None, through_day=None, today=TODAY,
                                          stamp=None, fd=False))
     shapes += [say.left_out_line(["Oleh Nuevo"]), say.off_line("Assists", say.OFF["fd"])]
+    from datetime import date as _date
+
+    from galactico.match_centre.builder.facts import LeftOut
+    shapes += say.left_out_lines([
+        LeftOut("Oleh Nuevo", "not_listed"), LeftOut("Uno Dos", "not_listed"),
+        LeftOut("Tres", "no_shirt"), LeftOut("Rui Banda", "shared_shirt", shirt=5, other="Zaga"),
+        LeftOut("Kemal Olcu", "joined", day="2026-09-01"),
+        LeftOut("Viejo Muro", "left", day="2026-09-01")], _date(2026, 11, 27))
+    shapes += [say.SQUAD_TODAY, say.E14_SCOPE, say.ROTATION_NO_FAULT, say.SQUAD_EMPTY,
+               say.SCHEDULE_DOWN, say.unused_sentence("Extremo", 5),
+               say.unused_sentence("Extremo", 1), say.unused_sentence("Extremo", 6, last=6)]
     row = StandingRow(position=3, shared=True, team=NORTE, played=3, won=1, drawn=1, lost=1,
                       goals_for=4, goals_against=3, goal_difference=1, points=4, form=())
     shapes.append(card.table_sentence("Norte", row, "La Liga"))
@@ -324,3 +339,33 @@ def test_the_formation_menu_is_studios_and_every_slot_has_its_words():
     for shape in builder.MENU:
         for slot in FORMATIONS[shape]:
             clean(say.role_words(slot["role"]))
+
+
+def test_the_answer_quotes_the_preset_it_names():
+    """N-G23 (V1-B2-15): the answer quotes the preset, so a name such as "This competition"
+    reads as a name: "the criteria of “This competition” pick…"."""
+    for adjusted, words in ((False, "the criteria of “This competition” pick"),
+                            (True, "the criteria of “This competition”, as you adjusted them, "
+                                   "pick")):
+        text = say.answer(opponent="Norte", venue="home", day=DAY, today=TODAY,
+                          competition="La Liga", preset="This competition", adjusted=adjusted,
+                          formation="4-3-3", chosen=False, first=11)
+        assert words in text, text
+        replayed = builder.replay_answer(label="Real Madrid v Norte", day=DAY, today=TODAY,
+                                         preset="This competition", adjusted=adjusted,
+                                         formation="4-3-3", first=11)
+        assert words.replace(" pick", "") in replayed, replayed
+
+
+def test_the_answer_names_the_year_of_a_fixture_in_another_calendar_year():
+    """N-G29 (V1-R-19): a fixture in another calendar year than today carries its year."""
+    later = date(TODAY.year + 1, 1, 3)
+    text = say.answer(opponent="Norte", venue="away", day=later, today=TODAY,
+                      competition="La Liga", preset="Season use", adjusted=False,
+                      formation="4-3-3", chosen=False, first=11)
+    assert f"{later.day} Jan {later.year}," in text, text
+    assert text.count(str(later.year)) == 1
+    same = say.answer(opponent="Norte", venue="away", day=DAY, today=TODAY,
+                      competition="La Liga", preset="Season use", adjusted=False,
+                      formation="4-3-3", chosen=False, first=11)
+    assert str(DAY.year) not in same

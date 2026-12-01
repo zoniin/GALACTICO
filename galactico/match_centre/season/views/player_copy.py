@@ -38,7 +38,9 @@ from .competitions_copy import listing, named
 __all__ = [
     "TAB_NAMES", "GROUP_WORDS", "GROUP_PLURALS", "NAMED_SUBTITLE", "SEASON_ORDER",
     "NAMED_ORDER", "GOALS_ORDER", "SQUAD_ORDER_MADRID", "SQUAD_ORDER_OTHER", "NOT_IN_SQUAD",
-    "NO_NAMED", "NAMED_OUTSIDE", "NO_GOALS", "NO_LIST_LINE", "MADRID_SOURCES", "OTHER_SOURCES",
+    "NO_NAMED", "NAMED_SCOPE", "NO_NAMED_SCOPED", "LEAGUE_NOT_LISTED", "BARS_SCALE",
+    "lists_unread",
+    "NAMED_OUTSIDE", "NO_GOALS", "NO_LIST_LINE", "MADRID_SOURCES", "OTHER_SOURCES",
     "CARDS_SOURCES", "SHEETS_SOURCES", "DISCIPLINE_SOURCES", "NO_CARDS",
     "LINES",
     "Row", "Listed", "madrid_answer", "other_answer", "no_squad_answer", "loading_answer",
@@ -65,6 +67,18 @@ SQUAD_ORDER_MADRID = "By shirt number (Wikipedia’s squad list)."
 SQUAD_ORDER_OTHER = "A to Z by name."
 NOT_IN_SQUAD = "Not in a squad this site reads now."
 NO_NAMED = "football-data.org names him for no match of this season yet."
+NAMED_SCOPE = "football-data.org lists these for La Liga and the Champions League only."
+"""Another club's player (V1-B1-06): the list's scope, under PP-5's subtitle."""
+NO_NAMED_SCOPED = ("football-data.org names him for no La Liga or Champions League match this "
+                   "season yet.")
+LEAGUE_NOT_LISTED = "His league’s matches aren’t in this list."
+BARS_SCALE = "Each bar is scaled to the most in its column."
+
+
+def lists_unread(competitions: Sequence[str]) -> str:
+    """The legend of assists and penalties whose list isn't read yet (V1-R-09)."""
+    return (f"— not read yet: football-data.org’s scorers list for "
+            f"{listing(list(competitions))} isn’t read yet")
 NAMED_OUTSIDE = ("football-data.org lists the matches a player was named for in La Liga and "
                  "the Champions League only, and his club plays in neither this season.")
 NO_GOALS = "Wikipedia’s match reports name him for no goal this season yet."
@@ -82,7 +96,8 @@ OTHER_SOURCES = ("Goals, assists and penalties: football-data.org’s scorers li
 LINES: tuple[str, ...] = (
     *TAB_NAMES.values(), *GROUP_WORDS.values(), *GROUP_PLURALS.values(), NAMED_SUBTITLE,
     SEASON_ORDER, NAMED_ORDER, GOALS_ORDER, SQUAD_ORDER_MADRID, SQUAD_ORDER_OTHER,
-    NOT_IN_SQUAD, NO_NAMED, NAMED_OUTSIDE, NO_GOALS, NO_LIST_LINE, MADRID_SOURCES, OTHER_SOURCES,
+    NOT_IN_SQUAD, NO_NAMED, NAMED_SCOPE, NO_NAMED_SCOPED, LEAGUE_NOT_LISTED, BARS_SCALE,
+    NAMED_OUTSIDE, NO_GOALS, NO_LIST_LINE, MADRID_SOURCES, OTHER_SOURCES,
     CARDS_SOURCES, SHEETS_SOURCES, DISCIPLINE_SOURCES, NO_CARDS,
 )
 """Every fixed string of this module, for the copy-guard test."""

@@ -34,6 +34,7 @@ Non-claim: caps are what the article's editors entered, as of the stamp beside t
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 
@@ -42,11 +43,21 @@ import httpx
 from ...providers import assert_may_host
 from ..feed import FeedCache, FeedError
 from ..studio import AGENT, API, MAXLAG, RAW, first_position
-from .wiki_season import PROVIDER, gather_limited, parse_day, plain, templates, title_key
+from .wiki_season import (
+    PROVIDER,
+    gather_limited,
+    parse_day,
+    plain,
+    templates,
+    title_key,
+    wiki_refusal,
+)
 
 __all__ = ["Spell", "Infobox", "positions", "birth_date", "parse_infobox", "articles",
            "Infoboxes"]
 
+PARSED_KEPT = 128
+"""Article texts whose parse is kept (a squad is about 26, read in batches of 50)."""
 _INFOBOX = ("Infobox football biography", "Infobox football biography 2", "Infobox footballer")
 _LISTS = ("hlist", "flatlist", "plainlist", "ubl", "unbulleted list", "flat list")
 _SPLIT = re.compile(r",|/|;|\band\b|\bor\b|<br\s*/?>|\n\s*\*", re.I)
@@ -196,6 +207,15 @@ def articles(payload: object) -> dict[str, str]:
     return found
 
 
+@functools.lru_cache(maxsize=PARSED_KEPT)
+def _parsed(title: str, wikitext: str) -> Infobox | None:
+    """``parse_infobox`` once per article text read (V1-R-01): a warm view re-reads the held
+    texts, and a 150 KB article costs about 0.1 s to parse. Keyed by the title and the text
+    itself (Python keeps a string's hash, so a held text is looked up without re-reading it);
+    a new revision is a new text, parsed once."""
+    return parse_infobox(title, wikitext)
+
+
 class Infoboxes:
     """Players' infoboxes, by article title, read in batches of 50 and kept a day."""
 
@@ -219,7 +239,7 @@ class Infoboxes:
             except FeedError:
                 continue
             for row in snap.rows:
-                if (box := parse_infobox(row["title"], row["text"])) is not None:
+                if (box := _parsed(row["title"], row["text"])) is not None:
                     found[row["title"]] = box
         return found
 
@@ -231,6 +251,17 @@ class Infoboxes:
                                      transport=self._transport) as client:
             try:
                 response = await client.get(API, params=params)
+            except httpx.HTTPError:
+                response = None
+            # Wikipedia asking this site to wait is not asked again article by article: the
+            # batch fails and is held for its Retry-After (N-G07).
+            waiting = (wiki_refusal(response, "The players’ articles couldn’t be read.")
+                       if response is not None else None)
+            if waiting is not None:
+                raise waiting
+            try:
+                if response is None:
+                    raise FeedError("The players’ articles couldn’t be read.")
                 response.raise_for_status()
                 texts = articles(response.json())
             except (httpx.HTTPError, ValueError, FeedError):

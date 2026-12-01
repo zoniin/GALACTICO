@@ -213,22 +213,84 @@ test('nothing is kept on the server: no cookie', async ({ page }) => {
   expect(reply.headers()['set-cookie']).toBeUndefined();
 });
 
-test('the matchday squad is withheld, in one line, where its checks do not hold', async ({ page }) => {
-  // The stub holds no player's list of matches (the warm run reads them), so check 1 fails;
-  // and its two invented Bandas share a birth date, so neither joins (check 4).
+// Re-pinned in wave V2 (C02, the rich stub, P3-B R2): the stub now holds Real Madrid's
+// players' lists of matches, read as the app starts (as the warm run keeps them), and its
+// invented Rúben Banda has a birth date of his own, so every check holds and the squad is
+// shown; the withheld state stays covered by tests/test_season_following.py.
+test('the matchday squad is shown where its checks hold: by position, who appeared ticked', async ({ page }) => {
   await warm(page, HOME_WIN);
   await page.goto(HOME_WIN);
   const squad = page.locator('#mp-squad');
   await expect(squad.locator('h2')).toHaveText('Real Madrid’s matchday squad');
-  await expect(squad).toContainText('The matchday squad for this match can’t be confirmed from the sources.');
-  await expect(squad.locator('.mp-player')).toHaveCount(0);
+  await expect(squad.locator('.mp-squad-groups .mp-player')).toHaveCount(20);
+  await expect(squad.locator('.mp-group-title')).toHaveText([/^Goalkeepers/, /^Defenders/, /^Midfielders/, /^Forwards/]);
+  await expect(squad.locator('details.mp-not-named > summary')).toHaveText('Not named (2)');
+  await expect(squad.locator('details.mp-not-named')).not.toHaveAttribute('open', '');
   expect(await squad.innerText()).not.toMatch(/\b(injur\w*|suspen\w*|out)\b/i);
-  // Summary's order: the goals, the squad, then "Appeared for Real Madrid".
+  // Summary's order: the goals, then the squad, which carries who appeared (C01).
   const order = await page.locator('#mp-panel-summary > section').evaluateAll(s => s.map(x => x.id));
   expect(order.indexOf('mp-goals')).toBeLessThan(order.indexOf('mp-squad'));
-  expect(order.indexOf('mp-squad')).toBeLessThan(order.indexOf('mp-appeared'));
   // A cup tie has no matchday squad: football-data.org lists none there.
   await warm(page, CUP);
   await page.goto(CUP);
   await expect(page.locator('#mp-squad')).toHaveCount(0);
+});
+
+// Phase V, wave V2 (C11, V1-B1-15): with a stored list without Real Madrid, the answer read
+// "You follow Real Madrid; …" until the board for the stored list arrived, then changed.
+test('the answer waits, marked busy, until the stored list is read: no default sentence first', async ({ page }) => {
+  const list = { teams: [90003], players: [], matches: [] };
+  await warm(page, `${PANEL}?${query(list)}`);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(`**${PANEL}?**`, async route => { await held; return route.fulfill({ response: await route.fetch() }); });
+  await store(page, list);
+  await page.goto(PAGE);
+  const answer = page.locator('.page-header .page-answer');
+  await expect(answer).toHaveAttribute('aria-busy', 'true');
+  // Neutral while it waits: the default list's sentence is not shown to the reader.
+  expect(await answer.evaluate(node => getComputedStyle(node).color)).toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
+  release();
+  await expect(answer).toHaveText(/^You follow Ribera;/);
+  await expect(answer).not.toHaveAttribute('aria-busy', 'true');
+  expect(await answer.evaluate(node => getComputedStyle(node).color)).not.toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('with the default list the answer shows at once, and with script off it is never hidden', async ({ page, browser }) => {
+  await warm(page, PAGE);
+  await page.goto(PAGE);
+  const answer = page.locator('.page-header .page-answer');
+  await expect(answer).toHaveText(/^You follow Real Madrid/);
+  await expect(answer).not.toHaveAttribute('aria-busy', 'true');
+  expect(await answer.evaluate(node => getComputedStyle(node).color)).not.toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const off = await context.newPage();
+  await off.goto(PAGE);
+  expect(await off.locator('.page-header .page-answer').evaluate(node => getComputedStyle(node).color))
+    .not.toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
+  await context.close();
+});
+
+// Phase V, wave V2 (W12, the web part of G14; V1-B1-05, V1-R-17): task 5, "follow a club, see
+// its next match on Matches", needed a workaround: Matches said only that none of the clubs
+// followed played on the day. Keyed on G14's interface: the Following group's empty state
+// links the followed club's next day (a.mh-next-followed).
+test('task 5: following Norte, Matches on a day Norte does not play links Norte’s next match', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-11-27T18:00:00Z') });
+  for (const path of ['/teams/90002-norte', '/', '/api/season/day/panel?day=2026-11-27&teams=90002']) {
+    await warm(page, path);
+  }
+  await page.goto('/teams/90002-norte');
+  await page.locator('main button.ui-follow').first().click();
+  await page.evaluate(() => Kit.follow('team', 86, false));
+  expect((await page.evaluate(() => Kit.following())).teams).toEqual([90002]);
+  await page.goto('/');
+  const section = page.locator('#mh-following');
+  const next = section.locator('a.mh-next-followed');
+  await expect(next).toHaveAttribute('href', /^\/\?day=2026-11-28/);
+  await expect(section).toContainText('Norte play next on Saturday 28 November');
+  await next.click();
+  await expect(page).toHaveURL(/\?day=2026-11-28/);
+  await expect(page.locator('#mh-following .ui-match-row[data-match^="100008-"]')).toHaveCount(1);
 });

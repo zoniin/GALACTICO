@@ -177,7 +177,7 @@ def test_no_redirect_loops_where_the_season_pages_are_not_served_yet(app, reques
     # views are served, so "/players/x/" is one slash redirect to the view's designed 404, and
     # "/search/" and "/following/" one each to their page.
     for path in ("/teams/nope", "/teams/nope/", "/competitions/xyz",
-                 "/players/x/", "/matches/1-a-v-b-2026-01-01/"):
+                 "/players/x/", "/matches/a-v-b-2026-01-01/"):
         reply = client.get(path, headers=BROWSER)
         assert reply.status_code == 404, path
         assert len(reply.history) <= 1, (path, [r.status_code for r in reply.history])
@@ -321,7 +321,9 @@ def with_entity_views(request):
      "We can’t find this club in the sources this site reads."),
     ("/players/x", "Player not found",
      "We can’t find this player in the sources this site reads."),
-    ("/matches/1-a-v-b-2026-01-01", "Match not found",
+    # A slug key: a football-data.org key on an app that doesn't read it is the degraded 503
+    # (V1-R-20, V2), never "not found".
+    ("/matches/a-v-b-2026-01-01", "Match not found",
      "We can’t find this match in the sources this site reads."),
     ("/competitions/nowhere", "Competition not found",
      "We can’t find this competition in the sources this site reads."),
@@ -353,8 +355,11 @@ def test_an_unknown_entity_gets_its_designed_404_on_both_apps(app, path, heading
     assert reply.headers.get("cache-control") == "max-age=60"
     assert reply.headers["vercel-cdn-cache-control"] == "s-maxage=300, stale-if-error=86400"
     assert scan_labels(visible_text(reply.text)) == []
-    # A client that does not ask for HTML gets the sentence as JSON.
-    assert client.get(path).json() == {"detail": sentence}
+    # Re-pinned in wave V2 (N-G06, V1-A2-09): a client that does not ask for HTML gets the
+    # same page (only ``/api/`` answers JSON), so a cache never keeps the JSON for a browser.
+    plain = client.get(path)
+    assert plain.status_code == 404 and plain.headers["content-type"].startswith("text/html")
+    assert f'<p class="page-answer">{sentence}</p>' in html.unescape(plain.text)
 
 
 def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sentence(
@@ -402,8 +407,11 @@ def test_a_view_that_cannot_find_its_entity_answers_the_variant_and_the_json_sen
         assert api.status_code == 404
         assert api.json() == {"detail": "We can’t find this club in the sources this site reads."}
         assert api.headers["x-robots-tag"] == "noindex"
+        # Re-pinned in wave V2 (N-G06, V1-A2-09): a page path answers its 404 in HTML to every
+        # client, so a cache in front never keeps the JSON for a browser.
         plain = client.get("/teams/x")
-        assert plain.json()["detail"].startswith("We can’t find this club")
+        assert plain.headers["content-type"].startswith("text/html")
+        assert "We can’t find this club" in html.unescape(plain.text)
     with pytest.raises(ValueError):
         http.Missing("referee")
     for heading, sentence in site_nav.ENTITY_MISSING.values():
@@ -698,3 +706,57 @@ def test_each_view_module_names_its_wave_and_routes_nothing_yet():
         assert isinstance(module.router, APIRouter), group
         assert (module.router.routes != []) == (group in built), group
         assert f"wave {wave}" in (module.__doc__ or ""), group
+
+
+# ------------------------------------------------------------------ N-G09 and N-G10
+
+
+@pytest.mark.parametrize("path", [
+    "/api/season/teams/86",                      # a 308 to the key's own spelling
+    "/api/season/matches?day=not-a-day",         # a refusal
+    "/api/season/no-such-reply",                 # no route
+    "/api/season/",                              # no route, under the prefix itself
+])
+@pytest.mark.parametrize("app", ["hosted", "local"])
+def test_every_season_api_reply_says_noindex_whatever_its_status(path, app, request):
+    """N-G09 (V1-A2-12): a crawler never indexes a reply under ``/api/season/``, a redirect
+    or a 404 included."""
+    client = request.getfixturevalue(app)
+    reply = get(client, path)
+    assert reply.headers.get("x-robots-tag") == "noindex", (path, reply.status_code)
+
+
+def test_a_page_is_not_marked_noindex_by_the_api_rule(hosted):
+    assert "x-robots-tag" not in get(hosted, "/no-such-page", headers=BROWSER).headers
+
+
+def test_the_hosted_app_serves_robots_and_no_schema_pages(hosted):
+    """N-G10 (V1-A2-16, V1-A2-19): ``/robots.txt`` keeps crawlers off the JSON and the
+    builder's many addresses; the framework's schema pages are not served."""
+    robots = get(hosted, "/robots.txt")
+    assert robots.status_code == 200 and robots.headers["content-type"].startswith("text/plain")
+    lines = robots.text.splitlines()
+    assert "User-agent: *" in lines and "Disallow: /api/" in lines
+    assert "Disallow: /lineup/builder?" in lines
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert get(hosted, path).status_code == 404, path
+
+
+@pytest.mark.parametrize("path", ["/teams/x", "/players/x", "/matches/x", "/competitions/x"])
+def test_a_page_path_answers_its_404_in_html_to_every_client(hosted, path, offline_feeds):
+    """N-G06 (V1-A2-09): only ``/api/`` answers JSON; a season page's 404 is the page."""
+    for headers in ({}, {"accept": "application/json"}, BROWSER):
+        reply = get(hosted, path, headers=headers)
+        assert reply.status_code == 404 and reply.headers["content-type"].startswith(
+            "text/html"), (path, headers)
+
+
+def test_a_negotiated_404_says_it_varies_by_accept(hosted):
+    """The generic address keeps its JSON for a client that does not ask for HTML; both
+    replies say ``Vary: Accept`` so a cache keeps them apart."""
+    plain = get(hosted, "/no-such-page")
+    page = get(hosted, "/no-such-page", headers=BROWSER)
+    assert plain.headers["content-type"].startswith("application/json")
+    assert page.headers["content-type"].startswith("text/html")
+    for reply in (plain, page):
+        assert "accept" in reply.headers.get("vary", "").lower()

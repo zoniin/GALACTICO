@@ -339,6 +339,9 @@ class Composed:
     announce: str = ""
     season_first: date | None = None
     season_last: date | None = None
+    following_next: tuple[tuple[str, str, str], ...] = ()
+    """Where none of the followed clubs plays on the day: each one's next match held, as
+    (line, address, action) (task 5, V1-B1-05)."""
 
 
 def _row_order(match: Match) -> tuple:
@@ -674,7 +677,49 @@ def following_body(c: Composed, *, edit: str | None = None) -> str:
     else:
         body = (f'<p class="mh-following-empty">{_STAR}'
                 f'{ui.e(c.following_empty or "")}</p>')
+        for line, href, action in c.following_next:
+            # Task 5 (V1-B1-05): each followed club's next match held, with a link to it.
+            body += (f'<div class="ui-empty mh-next"><p>{ui.e(line)}</p>'
+                     f'<a class="ui-btn mh-next-followed" href="{ui.e(href)}">'
+                     f"{ui.e(action)}</a></div>")
     return head + body
+
+
+async def followed_next(catalog: Catalog, teams: Sequence[int], day: date,
+                        today: date) -> tuple[tuple[str, str, str], ...]:
+    """Each followed club's next match after ``day`` from what is held only (no
+    football-data.org request): at most ``FOLLOWED_SHOWN``, then one line for the rest; a
+    club whose next match isn't held is sent to Following."""
+    found: list[tuple[str, str, str]] = []
+    for fd_id in list(teams)[:copy.FOLLOWED_SHOWN]:
+        club, nxt = None, None
+        with RequestBudget(0):
+            try:
+                view = await catalog.team_matches(f"{fd_id}-club")
+            except FeedError:
+                view = None
+        if view is not None:
+            club = next((side for m in view.value for side in (m.home, m.away)
+                         if side.fd_id == fd_id or (fd_id == MADRID_FD_ID and _is_madrid(side))),
+                        None)
+            nxt = next((m for m in sorted(view.value, key=_row_order)
+                        if (d := madrid_day(m)) is not None and d > day
+                        and m.status not in _GONE), None)
+        if nxt is not None and club is not None:
+            when = madrid_day(nxt)
+            line = copy.followed_next(club.short, when, nxt.home.short, nxt.away.short,
+                                      ui.madrid_clock(nxt.kickoff_utc)
+                                      if nxt.kickoff_confirmed else None)
+            pairs = ([] if when == today else [("day", when.isoformat())]) + [
+                ("filter", "following")]
+            found.append((line, _href("/", pairs), copy.next_matches(when)))
+        else:
+            found.append((copy.followed_unknown(club.short if club else None), "/following",
+                          copy.FOLLOWING_PAGE))
+    rest = len(teams) - copy.FOLLOWED_SHOWN
+    if rest > 0:
+        found.append((copy.followed_more(rest), "/following", copy.FOLLOWING_PAGE))
+    return tuple(found)
 
 
 def _following(c: Composed, *, edit: str | None) -> str:
@@ -761,7 +806,7 @@ def _rail(c: Composed) -> str:
                      f'<h2 id="mh-rail-next-title">{ui.e(title)}</h2></div>{card}</section>')
     if c.table is not None:
         full = c.links.competition("la-liga")
-        link = (f'<a href="{ui.e(full)}?tab=table">{copy.FULL_TABLE}</a>' if full else "")
+        link = (f'<a href="{ui.e(full)}">{copy.FULL_TABLE}</a>' if full else "")
         snippet = ui.standings(c.table, mode="snippet", highlight=(MADRID_KEY,),
                                links=c.links, caption=copy.RAIL_CAPTION)
         parts.append(f'<section class="season-card mh-rail-table" '
@@ -1010,6 +1055,9 @@ async def day_panel(request: Request) -> Response:
     if composed is None:
         return http.html(ui.empty(missing or ""), "missing", api=True, status=404,
                          private=context.private)
+    if not composed.following and composed.asked.teams:
+        composed = replace(composed, following_next=await followed_next(
+            context.catalog, composed.asked.teams, composed.asked.day, today))
     return http.html(following_body(composed, edit=_edit(request)), composed.state, api=True,
                      private=context.private)
 

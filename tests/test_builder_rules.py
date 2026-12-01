@@ -402,8 +402,10 @@ def test_a_rule_that_applies_picks_its_shape_and_says_so(client):
     assert clause["sentence"] == (f"Your rule applies: {by['conceded']['text'][:-1]}, at least "
                                   f"the {value} your rule names, so it picks {other}.")
     assert formation["sentence"].startswith(clause["sentence"] + " Its XI gives ")
-    assert body["answer"].startswith("Against Norte at home on Sat 28 Nov, the Season use "
-                                     f"criteria pick this XI in the {other} your rule names.")
+    # Re-pinned in wave V2 (N-G23): the answer quotes the preset.
+    assert body["answer"].startswith("Against Norte at home on Sat 28 Nov, the criteria of "
+                                     f"“Season use” pick this XI in the {other} your rule "
+                                     "names.")
     assert formation["opponent_note"] == rules.opponent_note("Norte")
     assert [c_["rule_names"] for c_ in formation["comparison"]] == [s == other for s in SHAPES]
     assert formation["mine"]["line"] == rules.HEURISTIC_LINE

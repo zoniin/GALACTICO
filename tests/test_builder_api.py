@@ -21,6 +21,7 @@ process.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -29,6 +30,7 @@ import season_v4 as v4
 import season_wiki as wiki
 from fastapi.testclient import TestClient
 
+from galactico.domain.labels import scan_labels
 from galactico.domain.thesis import BANNED_KEY_PARTS, banned_key_paths
 from galactico.match_centre.builder import criteria as c
 from galactico.match_centre.builder import opponent as card
@@ -186,8 +188,13 @@ def guarded(reply: httpx.Response) -> dict:
 def test_options_are_the_next_fixtures_clubs_formations_rules_presets_and_criteria(site):
     reply = get(site, "/options")
     assert reply.status_code == 200
-    assert "s-maxage=3600" in reply.headers["vercel-cdn-cache-control"]
     body = guarded(reply)
+    # Re-pinned in wave V2 (G11, V1-B2-12): while a scorers list the criteria menu needs is
+    # unread, the reply is degraded (half a minute, no stale-while-revalidate); else the
+    # builder's hour.
+    unread = any(x["why"] == say.OFF["scorers_unread"] for x in body["criteria"])
+    cdn = reply.headers["vercel-cdn-cache-control"]
+    assert cdn.startswith("s-maxage=30,") if unread else "s-maxage=3600" in cdn
     labels = [f["label"] for f in body["fixtures"]]
     assert labels[0] == "Sat 28 Nov · Norte (H) · La Liga"
     assert body["fixtures"][0]["selected"] is True and body["fixtures"][0]["key"] == "100008"
@@ -227,8 +234,9 @@ def test_the_default_pick_is_against_the_next_fixture_with_a_sentence_per_player
     assert reply.status_code == 200
     body = guarded(reply)
     assert body["question"] == "Which XI do your criteria pick against Norte?"
-    assert body["answer"].startswith("Against Norte at home on Sat 28 Nov, the Season use "
-                                     "criteria pick this ")
+    # Re-pinned in wave V2 (N-G23): the answer quotes the preset.
+    assert body["answer"].startswith("Against Norte at home on Sat 28 Nov, the criteria of "
+                                     "“Season use” pick this ")
     assert body["fixture"]["key"] == "100008" and body["as_of"] == "2026-11-28"
     assert len(body["xi"]) == 11
     assert len({x["player"]["id"] for x in body["xi"]}) == 11
@@ -577,7 +585,11 @@ def test_held_matchday_squads_feed_the_named_criteria_and_the_availability_line(
         for person in madrid.people:
             if person.fd_id is not None:
                 client.portal.call(catalog.named, person.ref.key)
-        body = guarded(get(client, "/pick?preset=recent"))
+        # Re-pinned at root step V3 (D01): Recent as offered leads with a floor that puts
+        # Extremo (no appearance in the last 6) behind; its registered lists, written out,
+        # keep this test's point (the named fact is never applied by default).
+        registered = ";".join(f"{f}:pos,last,named,apps" for f in c.FAMILIES)
+        body = guarded(get(client, f"/pick?preset=recent&lists={registered}"))
         assert all(r["available"] for rows in body["criteria"]["lists"].values()
                    for r in rows)
         for entry in body["xi"]:
@@ -678,3 +690,177 @@ def test_the_builder_writes_nothing_outside_the_process(site, tmp_path, monkeypa
     for path in ("/pick", "/pick?preset=recent", "/opponent", "/options"):
         assert get(site, path).status_code == 200
     assert opened == []
+
+
+def _place_count(place: str) -> int:
+    """How many players a place sentence's "level with …" counts (names and "N others")."""
+    found = re.search(r"level with (.*?)(?::|$)", place)
+    if found is None:
+        return 0
+    text = found.group(1)
+    others = re.search(r"(\d+) others?$", text)
+    names = re.split(r", | and ", re.sub(r"(,| and) \d+ others?$", "", text))
+    return len([n for n in names if n]) + (int(others.group(1)) if others else 0)
+
+
+def test_a_tie_counts_every_player_level_with_him(site):
+    """R1, V1-A1-03: a tie of five is said as five (three named, the rest counted), equal to
+    the position's list."""
+    lists = "lists=CB:apps;FB:apps;MF:apps;W:apps;ST:apps"
+    body = guarded(get(site, f"/pick?{lists}"))
+    checked = 0
+    for entry in body["xi"]:
+        listed = guarded(get(site, f"/list?{lists}&formation={body['formation']['picked']}"
+                                   f"&slot={entry['slot']}"))
+        level = next(lv for lv in listed["levels"]
+                     if any(p["id"] == entry["player"]["id"] for p in lv["players"]))
+        others = len(level["players"]) - 1
+        assert _place_count(entry["why"]["place"]) == others, (entry["slot"],
+                                                               entry["why"]["place"])
+        checked += others > 3
+    assert checked, "no tie of more than four on the board"
+
+
+def test_a_player_marked_unavailable_is_never_level_with_the_pick(site):
+    """V1-B2-01: mark the first choice unavailable; no place sentence calls him level, and
+    the out clause says where he stood."""
+    plain = get(site, "/pick?formation=4-3-3").json()
+    lb = next(x for x in plain["xi"] if x["slot"] == "LB")["player"]
+    body = guarded(get(site, f"/pick?formation=4-3-3&out={lb['number']}"))
+    for entry in body["xi"]:
+        place = entry["why"]["place"]
+        assert not re.search(rf"level with[^:]*\b{lb['short']}\b", place), place
+    taker = next(x for x in body["xi"] if x["slot"] == "LB")
+    assert f"{lb['short']}, first here, is marked unavailable" in taker["why"]["place"]
+
+
+def test_with_the_free_feeds_down_and_wikipedia_up_the_builder_never_blames_wikipedia(
+        monkeypatch):
+    """V1-A2-04: no key and the free feeds refusing; Wikipedia answers. The article's facts
+    stand, so the builder picks against the article's next fixture, or says the fixtures can't
+    be read, never "Wikipedia can't be read"."""
+    from galactico.match_centre.feed import FeedError
+
+    async def down(self, *args):
+        raise FeedError("No league schedules could be loaded for this season.")
+
+    monkeypatch.setattr(OpenFootball, "season", down)
+    monkeypatch.setattr(OpenLigaDB, "season", down)
+    with TestClient(app_for(None)) as client:
+        reply = get(client, "/pick")
+        body = reply.json()
+        assert say.SQUAD_UNAVAILABLE not in str(body)
+        assert reply.status_code == 200 or body["detail"] == say.SCHEDULE_DOWN, body
+        if reply.status_code == 200:
+            assert body["xi"] and body["fixture"]["opponent"]["short"]
+        text = client.get("/lineup/builder", follow_redirects=False).text
+        assert "Wikipedia can’t be read" not in text
+
+
+def test_an_empty_squad_list_has_its_own_sentence(monkeypatch):
+    """V1-A1-09: a squad list read with no player is not "Wikipedia can't be read", and the
+    page offers no "try again in a minute"."""
+    original = wiki.squad_html
+    monkeypatch.setattr(wiki, "squad_html", lambda players=None: original([]))
+    with TestClient(app_for(world())) as client:
+        reply = get(client, "/pick")
+        assert reply.status_code == 503
+        assert reply.json() == {"detail": say.SQUAD_EMPTY, "state": "unavailable"}
+        assert "minute" not in say.SQUAD_EMPTY
+        page = client.get("/lineup/builder", follow_redirects=False)
+        assert page.status_code == 503 and say.SQUAD_EMPTY in page.text.replace("&#x27;", "’")
+
+
+def test_the_cards_scorers_line_never_counts_a_match_on_or_after_the_fixtures_day():
+    """R9 (V1-A1-02): Ribera are in play today (the invented world's 27 November), and
+    another club's fixture is on today's facts: football-data.org's scorers list may already
+    count today's goal, so a scorer line added for it changes nothing on the card."""
+    def opponent(extra: bool) -> dict:
+        w = world()
+        if extra:
+            ribera = w.squads[v4.RIBERA.id]
+            forward = next(p for p in ribera if p.position == "Offence")
+            w.scorer_lines["PD"].append(v4.scorer(forward, v4.RIBERA, 2))
+        with TestClient(app_for(w)) as client:
+            client.portal.call(client.app.state.catalog.teams, "la-liga")
+            for _ in range(3):      # the card's reads, warm
+                reply = get(client, "/opponent?opponent=90003-ribera")
+            assert reply.status_code == 200, reply.text[:200]
+            return guarded(reply)
+
+    clean, poisoned = opponent(False), opponent(True)
+    assert poisoned["sentences"] == clean["sentences"]
+    assert poisoned["scorers"] == clean["scorers"]
+    assert clean["scorers"]["why"] == card.SCORERS_LATER
+    assert not any(line.startswith("Most Ribera goals") for line in poisoned["sentences"])
+
+
+def test_read_card_takes_no_goal_event_or_scorer_of_the_fixtures_day():
+    """R9 through ``read_card`` itself: a Champions League goal event of a match on the
+    fixture's day is never read, and a scorers list is withheld where the club plays on or
+    after the day; the card's partial flag is returned."""
+    import asyncio
+    from dataclasses import replace as changed
+    from datetime import date as day_
+
+    from test_builder_facts import ARCO, DUNA, Season
+
+    from galactico.match_centre.builder.facts import Fixture
+    from galactico.match_centre.feed import FeedError
+    from galactico.match_centre.season.model import Freshness, GoalEvent, View
+
+    season = Season()
+    before = season._match(day_(2026, 10, 1), DUNA, ARCO, "champions-league", result=(2, 1))
+    later = changed(season._match(day_(2026, 11, 28), DUNA, ARCO, "champions-league",
+                                  result=(1, 0)), status="IN_PLAY")
+    fixture = Fixture("1", None, DUNA, "home", "champions-league", day_(2026, 11, 28), None)
+
+    def view(value):
+        return View(value=value, credits=("football_data_org",),
+                    freshness=Freshness(through=None, checked="2026-11-28T10:00:00Z",
+                                        lines=(), partial=False), coverage=(), missing=())
+
+    asked: list[str] = []
+
+    class Catalog:
+        async def scorers(self, slug):
+            asked.append("scorers")
+            return view([])
+
+        async def team(self, key, competition=None):
+            raise FeedError("not held")
+
+        async def h2h(self, a, b, before):
+            raise FeedError("not held")
+
+        async def goals(self, key):
+            asked.append(key)
+            return view([GoalEvent(key, "home", 10, None, "x", None, False, False, None, ())])
+
+    reads = builder.Reads(today=day_(2026, 11, 28), fd_on=True, europe=[before, later])
+    found, partial = asyncio.run(card.read_card(Catalog(), reads, fixture))
+    assert later.key not in asked and before.key in asked
+    assert "scorers" not in asked        # Duna play on the fixture's day: withheld
+    assert found["scorers"]["why"] == card.SCORERS_LATER
+    assert partial is True               # the head-to-head and the coach weren't read
+
+
+def test_the_cards_head_to_head_names_the_seasons_not_read_and_counts_the_rest(site):
+    """V1-R-04: where a past season of the meetings is not held, the card names it and says
+    its count is of the seasons read; the view's spare cold request reads one past season."""
+    first = guarded(get(site, "/opponent"))
+    h2h = first["h2h"]
+    if h2h is None:
+        pytest.skip("no meeting card in this world")
+    assert h2h["unread"], h2h
+    assert all(line.endswith("aren’t read yet.") for line in h2h["unread"])
+    if h2h["meetings"]:
+        assert " in the seasons read: " in h2h["sentence"]
+    for line in h2h["unread"]:
+        assert line in first["sentences"] and scan_labels([line]) == []
+    # Each view spends its spare request on one more past season, until all are held.
+    for _ in range(4):
+        h2h = guarded(get(site, "/opponent"))["h2h"]
+        if not h2h["unread"]:
+            break
+    assert h2h["unread"] == [] and " in the seasons read" not in h2h["sentence"]

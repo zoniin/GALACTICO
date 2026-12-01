@@ -36,7 +36,7 @@ __all__ = [
     "TRANSFERS_ORDER", "LEADERS_ORDER", "NO_FIXTURE", "NO_SQUAD_LISTED", "LINES",
     "answer", "form_caption", "chart_point", "record_caption", "per_match",
     "transfer_credit", "grid_credit", "largest_line", "leaders_line", "squad_caption",
-    "month_label", "competitions_line", "age_words", "appeared_line",
+    "month_label", "competitions_line", "age_words", "appeared_line", "tied_rest",
 ]
 
 TAB_NAMES = {"overview": "Overview", "matches": "Matches", "squad": "Squad",
@@ -291,3 +291,10 @@ def grid_credit(first: int | None, last: int | None) -> str:
 
 def appeared_line(appeared: int, of: int) -> str:
     return f"{appeared} of {of} listed players appeared"
+
+
+def tied_rest(others: int, goals: int) -> str:
+    """The tied lines past the leaders' cut, counted (R1): "and 4 others on 4 goals"."""
+    unit = "goal" if goals == 1 else "goals"
+    who = "other" if others == 1 else "others"
+    return f"and {others} {who} on {goals} {unit}"

@@ -26,18 +26,23 @@ from ..studio import ROLE_NAMES
 from . import criteria as c
 
 __all__ = [
-    "LINES", "NO_RATING", "NOT_FORECAST", "ABOUT_PICK", "CANNOT_KNOW", "AGREEMENT", "COPIED",
-    "SQUAD_UNAVAILABLE", "STATUS_METHOD", "HYPOTHETICAL", "NO_FIXTURE", "PRESET_RULE", "listing",
+    "LINES", "NO_RATING", "NOT_FORECAST", "ABOUT_PICK", "CANNOT_KNOW", "AGREEMENT",
+    "E14_SCOPE", "ROTATION_NO_FAULT", "AGREEMENT_SHOWN", "COPIED",
+    "SQUAD_UNAVAILABLE", "SQUAD_EMPTY", "SCHEDULE_DOWN", "unavailable_line", "STATUS_METHOD",
+    "HYPOTHETICAL", "NO_FIXTURE", "PRESET_RULE", "listing",
     "nth",
     "role_words",
     "competition_words", "venue_words", "count", "question", "answer", "fixture_label",
+    "criteria_words", "answer_day",
     "opponent_note", "rule_label", "rule_sentence", "formation_sentence", "formation_unpicked",
     "lock_absent",
     "pick_sentence", "fact_text", "phrase", "versus_sentence", "versus_noun", "VERSUS_NOUNS",
     "versus_position", "CLASS_WORDS",
-    "place_sentence", "ahead_clause",
+    "place_sentence", "ahead_clause", "some_names", "PLACE_NAMED",
     "changes_sentence", "not_named_sentence", "conflict_sentence", "ties_sentence",
-    "check_sentence", "freshness_sentence", "left_out_line", "off_line",
+    "check_sentence", "freshness_sentence", "unused_sentence", "left_out_line",
+    "left_out_lines", "SQUAD_TODAY",
+    "off_line",
     "MISSING", "REFUSALS",
 ]
 
@@ -89,10 +94,31 @@ football-data.org's matchday squads, so its figures stay in the local results). 
 every line to the committed files; the product never imports the pipeline. The rows the
 committed report holds are Season use, Goals and This competition: the others read
 football-data.org's facts."""
+E14_SCOPE = ("These figures are from the registered check on the real 2026/27 season (protocol "
+             "E-14), not from the matches shown on this page.")
+"""Said before E-14's figures on every app (a Phase V decision, V1-B2-09): on the stub, and in
+any capture taken from it, the page's own matches are invented; on the hosted app the figures
+are still the check's, not this page's."""
+ROTATION_NO_FAULT = ("The look found no fault in its facts: its definition picks players who "
+                     "appeared less often. It returns only with a new registered check.")
+"""The product's own line after Rotation's registered withdrawal (V1-B2-13, V1-R-16): root step
+L4's investigation found no defect; the registered line stays as the pipeline writes it."""
+AGREEMENT_SHOWN: tuple[str, ...] = (E14_SCOPE, *AGREEMENT, ROTATION_NO_FAULT, c.AMENDED_LINE)
+"""What the page and every pick's ``lines.agreement`` print under "The registered check
+(E-14)": the scope line first, the registered lines, then the product's line on Rotation."""
 COPIED = "Link copied. It opens these criteria against this opponent."
 SQUAD_UNAVAILABLE = ("The squad list is unavailable: Wikipedia can’t be read right now, so no "
                      "XI is picked. Try again in a minute.")
-"""The designed 503 (REC 8.6, 9.4)."""
+"""The designed 503 (REC 8.6, 9.4), where the season article itself can't be read."""
+SQUAD_EMPTY = ("Wikipedia’s squad list was read, but it lists no player, so no XI is picked.")
+"""Where the article was read and its squad list holds no player (V1-A1-09)."""
+SCHEDULE_DOWN = "Real Madrid’s fixtures can’t be read right now, so no XI is picked."
+"""Where no fixture is listed because a schedule couldn't be read (V1-A2-04)."""
+
+
+def unavailable_line(madrid_read: bool) -> str:
+    """Why no XI is picked: the article unread, or read with an empty squad list."""
+    return SQUAD_EMPTY if madrid_read else SQUAD_UNAVAILABLE
 STATUS_METHOD = ("Worked out exactly, every XI the rules allow compared, in pure Python on "
                  "this server.")
 PRESET_RULE = c.PRESET_RULE
@@ -195,8 +221,9 @@ RULE_STATED: dict[str, str] = {
 }
 
 LINES: tuple[str, ...] = (
-    NO_RATING, NOT_FORECAST, ABOUT_PICK, *CANNOT_KNOW, *AGREEMENT, COPIED, SQUAD_UNAVAILABLE,
-    STATUS_METHOD, HYPOTHETICAL, NO_FIXTURE, PRESET_RULE, FAMILY_NOTE, *MISSING.values(),
+    NO_RATING, NOT_FORECAST, ABOUT_PICK, *CANNOT_KNOW, *AGREEMENT_SHOWN, COPIED, SQUAD_UNAVAILABLE,
+    STATUS_METHOD, HYPOTHETICAL, NO_FIXTURE, SQUAD_EMPTY, SCHEDULE_DOWN, PRESET_RULE,
+    FAMILY_NOTE, *MISSING.values(),
     *OFF.values(), *REFUSALS.values(), *RULES.values(), *RULE_STATED.values(),
 )
 """Every fixed sentence here, for the copy guard's test."""
@@ -265,23 +292,32 @@ def fixture_label(day: date, today: date, opponent: str, venue: str, competition
     return " · ".join([*parts, f"{opponent} ({mark})", competition])
 
 
-def _criteria_words(preset: str, adjusted: bool) -> str:
-    return (f"the {preset} criteria, as you adjusted them," if adjusted
-            else f"the {preset} criteria")
+def criteria_words(preset: str, adjusted: bool) -> str:
+    """The criteria as the answer names them, the preset quoted so its name reads as a name
+    (N-G23): "the criteria of “This competition”"."""
+    return (f"the criteria of “{preset}”, as you adjusted them," if adjusted
+            else f"the criteria of “{preset}”")
+
+
+def answer_day(day: date, today: date) -> str:
+    """The fixture's day in the answer: with its year when that isn't today's (N-G29)."""
+    text = day_label(day, today)
+    return text if day.year == today.year or text.endswith(str(day.year)) \
+        else f"{text} {day.year}"
 
 
 def answer(*, opponent: str, venue: str, day: date | None, today: date, competition: str,
            preset: str, adjusted: bool, formation: str, chosen: bool, first: int,
            slots: int = 11, conflict: str | None = None, ruled: bool = False) -> str:
-    """REC 5.4's answer: "Against Norte at home on Sat 28 Nov, the Season use criteria pick
+    """REC 5.4's answer: "Against Norte at home on Sat 28 Nov, the criteria of “Season use” pick
     this 4-3-3. 10 of the 11 positions get the first player on their list." ``day`` is
     ``None`` for another club (a hypothetical fixture); ``chosen`` where the reader chose the
     formation; ``ruled`` where a rule of the reader's own named it (PLAN L5: "pick this XI in
     the 4-3-3 your rule names"); ``conflict`` is the conflict's own sentence where no XI is
     possible."""
-    when = (f" on {day_label(day, today)}" if day is not None
+    when = (f" on {answer_day(day, today)}" if day is not None
             else f" in {competition_words(competition)}")
-    lead = f"Against {opponent} {venue_words(venue)}{when}, {_criteria_words(preset, adjusted)}"
+    lead = f"Against {opponent} {venue_words(venue)}{when}, {criteria_words(preset, adjusted)}"
     if conflict is not None:
         return f"{lead} can’t pick a {formation}. {conflict}"
     shape = (f"this XI in your {formation}" if chosen else
@@ -306,6 +342,21 @@ def rule_label(rule: str, criterion_label: str | None = None) -> str:
     if rule.startswith("most."):
         return f"Most of one criterion among the eleven: {criterion_label}"
     return RULES[rule]
+
+
+RULES_SHORT: dict[str, str] = {
+    "first": "First choices",
+    "listed": "Listed first",
+    "keep": "Keep my formation",
+}
+
+
+def rule_short(rule: str, criterion_label: str | None = None) -> str:
+    """The rule menu's closed label on a narrow phone (N-W06): the option keeps the whole
+    label; ``most.<key>`` names its criterion after "Most:"."""
+    if rule.startswith("most."):
+        return f"Most: {criterion_label}"
+    return RULES_SHORT[rule]
 
 
 def rule_sentence(rule: str, criterion_label: str | None = None) -> str:
@@ -499,10 +550,26 @@ def place_sentence(*, level: int, shared: Sequence[str] = (), ahead: Sequence[st
     right wing")."""
     head = f"{nth(level).capitalize()} on this position’s list"
     if shared:
-        head += f", level with {listing(shared)}"
+        head += f", level with {some_names(shared)}"
     if ahead:
-        head += ": " + "; ".join(ahead)
+        shown = list(ahead[:PLACE_NAMED])
+        rest = len(ahead) - len(shown)
+        if rest:
+            shown.append(f"and {count(rest, 'other')} before him")
+        head += ": " + "; ".join(shown)
     return head
+
+
+PLACE_NAMED = 3
+"""At most this many names in a place sentence; the rest are counted (R1: a tie of five reads
+as five, V1-A1-03)."""
+
+
+def some_names(names: Sequence[str], most: int = PLACE_NAMED) -> str:
+    """"Valverde", "Valverde and Medio", "A, B, C and 2 others": every name counted."""
+    if len(names) <= most:
+        return listing(names)
+    return listing([*names[:most], count(len(names) - most, "other")])
 
 
 def ahead_clause(name: str, level: int, *, role: str | None = None, out: bool = False,
@@ -610,6 +677,16 @@ def not_named_sentence(names: Sequence[str]) -> str:
             f"{listing(names)}.")
 
 
+def unused_sentence(name: str, matches: int, *, last: int | None = None) -> str:
+    """A picked player with no appearance this season (or, ``last``, none in the last N):
+    a fact, said as the availability lines say theirs (V1-R-06); the pick is unchanged."""
+    if last is not None:
+        return (f"{name} hasn’t appeared in any of Real Madrid’s last "
+                f"{count(last, 'match', 'matches')}.")
+    return (f"{name} hasn’t appeared in any of Real Madrid’s "
+            f"{count(matches, 'match', 'matches')} this season.")
+
+
 def conflict_sentence(*, empty: Sequence[str], declared: Sequence[str],
                       short: Sequence[str] = (), pool: Sequence[str] = (),
                       undo: Sequence[str] = (), other_lines: bool = False) -> str:
@@ -695,6 +772,40 @@ def left_out_line(names: Sequence[str]) -> str:
     without a shirt number: on no position's list (REC 1.4.4)."""
     return (f"On no position’s list: {listing(names)}. Every list is drawn from Wikipedia’s "
             "squad list, which doesn’t list them with a shirt number.")
+
+
+def left_out_lines(items: Sequence, today: date) -> list[str]:
+    """Each squad player no list takes, with his own true reason (V1-A1-04, V1-A1-01):
+    ``items`` are ``facts.LeftOut`` (name, reason, shirt, other, day)."""
+    found: list[str] = []
+    for reason in ("not_listed", "no_shirt"):
+        names = [item.name for item in items if item.reason == reason]
+        if not names:
+            continue
+        them = "them" if len(names) > 1 else "him"
+        if reason == "not_listed":
+            found.append(f"On no position’s list: {listing(names)}. Every list is drawn from "
+                         f"Wikipedia’s squad list, which doesn’t list {them}.")
+        else:
+            found.append(f"On no position’s list: {listing(names)}. Wikipedia’s squad list "
+                         f"gives {them} no shirt number, and every list is drawn from it.")
+    for item in items:
+        if item.reason == "shared_shirt":
+            found.append(f"On no position’s list: {item.name}. Wikipedia’s squad list gives him "
+                         f"shirt number {item.shirt}, which it also gives {item.other}.")
+        elif item.reason == "joined":
+            found.append(f"On no position’s list: {item.name}. Wikipedia’s transfers table has "
+                         f"him joining on {day_label(item.day, today)}, after this match’s day.")
+        elif item.reason == "left":
+            found.append(f"On no position’s list: {item.name}. Wikipedia’s transfers table has "
+                         f"him leaving on {day_label(item.day, today)}, after this match’s day, "
+                         "and today’s squad list no longer lists him.")
+    return found
+
+
+SQUAD_TODAY = ("The squad is today’s list: Wikipedia’s transfers tables couldn’t be read, so a "
+               "player who joined or left since isn’t told apart.")
+"""A replay's line where the article's transfers tables were not read (V1-A1-01)."""
 
 
 def off_line(label: str, why: str) -> str:

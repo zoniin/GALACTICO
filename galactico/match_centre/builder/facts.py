@@ -72,7 +72,7 @@ from . import criteria as c
 from .sentences import MISSING, OFF
 
 __all__ = [
-    "Fixture", "Player", "Fact", "Availability", "Inputs", "AsOf", "BAND_SPLIT",
+    "Fixture", "Player", "Fact", "Availability", "Inputs", "AsOf", "LeftOut", "BAND_SPLIT",
     "LOAD_DAYS", "H2H_SINCE", "age_parts", "madrid_side", "fixture_of",
 ]
 
@@ -215,6 +215,52 @@ def _sum(values: Iterable[int | None]) -> int | None:
     return total
 
 
+@dataclass(frozen=True)
+class LeftOut:
+    """A squad player no list takes, and why: ``not_listed`` (football-data.org's only),
+    ``no_shirt``, ``shared_shirt`` (``shirt`` also given to ``other``), ``joined`` (Transfers › In
+    dated ``day``, after the fixture's day) or ``left`` (Transfers › Out dated ``day``, after
+    it, and no longer on the squad list)."""
+
+    name: str
+    reason: Literal["not_listed", "no_shirt", "shared_shirt", "joined", "left"]
+    shirt: int | None = None
+    other: str | None = None
+    day: str | None = None
+
+
+@dataclass(frozen=True)
+class _Moves:
+    joined: dict[str, str]                  # folded name -> In day, after the fixture's day
+    left: dict[str, tuple[str, str]]        # folded name -> (name, Out day), after it
+    read: bool                              # Wikipedia's transfers tables were read
+
+
+def _folded(name: str) -> str:
+    return person_key(name)
+
+
+def _moves(article: MadridSeasonFacts, day: date) -> _Moves:
+    """Who joined and who left after ``day``, by the article's Transfers › In and › Out (the
+    product's own reading, as E-14's pipeline does with ``known_from``; never imported)."""
+    joined: dict[str, str] = {}
+    left: dict[str, tuple[str, str]] = {}
+    for move in article.transfers:
+        try:
+            when = date.fromisoformat(move.day)
+        except ValueError:
+            continue
+        if when <= day:
+            continue
+        if move.direction == "in":
+            joined.setdefault(_folded(move.person), move.day)
+        elif move.direction == "out":
+            left.setdefault(_folded(move.person), (move.person, move.day))
+    read = bool(article.transfers) and not any(f.table == "transfers"
+                                               for f in article.failures)
+    return _Moves(joined, left, read)
+
+
 class AsOf:
     """Real Madrid's squad and each criterion's facts on the days before ``fixture.day``."""
 
@@ -227,19 +273,35 @@ class AsOf:
         people = {p.ref.key: p for p in facts.people}
         players: list[Player] = []
         left: list[str] = []
-        numbers: set[int] = set()
+        why: list[LeftOut] = []
+        numbers: dict[int, str] = {}
         listed = {entry.person.key for entry in self.article.squad}
+        moves = _moves(self.article, self.day)
         for entry in facts.squad:
             if entry.person.key not in listed and entry.shirt is None:
                 # football-data.org's only, not on Wikipedia's list: no list takes him, and
                 # the reply says so (REC 1.4.4).
                 left.append(entry.person.name)
+                why.append(LeftOut(entry.person.name, "not_listed"))
+                continue
+            joined = moves.joined.get(_folded(entry.person.name))
+            if joined is not None:
+                # R9 (V1-A1-01): Wikipedia's Transfers › In dates him after the fixture's day,
+                # so he was not at the club before it and no list takes him.
+                left.append(entry.person.name)
+                why.append(LeftOut(entry.person.name, "joined", day=joined))
                 continue
             person = people.get(entry.person.key)
-            if entry.shirt is None or entry.shirt in numbers:
+            if entry.shirt is None:
                 left.append(entry.person.name)
+                why.append(LeftOut(entry.person.name, "no_shirt"))
                 continue
-            numbers.add(entry.shirt)
+            if entry.shirt in numbers:
+                left.append(entry.person.name)
+                why.append(LeftOut(entry.person.name, "shared_shirt", shirt=entry.shirt,
+                                   other=short_name(numbers[entry.shirt])))
+                continue
+            numbers[entry.shirt] = entry.person.name
             fd_born = person is not None and person.fd_id is not None and entry.born
             players.append(Player(
                 id=entry.person.key, name=entry.person.name, short=short_name(entry.person.name),
@@ -250,6 +312,14 @@ class AsOf:
                 wp_title=person.wp_title if person else None))
         self.players: tuple[Player, ...] = tuple(players)
         self.left_out: tuple[str, ...] = tuple(left)
+        self.left_why: tuple[LeftOut, ...] = tuple(why)
+        squad_names = {_folded(entry.person.name) for entry in facts.squad}
+        self.departed: tuple[LeftOut, ...] = tuple(
+            LeftOut(name, "left", day=day) for key, (name, day) in moves.left.items()
+            if key not in squad_names)
+        """Players Wikipedia's Transfers › Out dates after the fixture's day and today's squad
+        list no longer lists: at the club then, on no list here (no shirt number to read)."""
+        self.moves_read = moves.read
         self.by_id = {p.id: p for p in players}
         stamp = self.article.stamps.statistics
         self.stamp: date | None = date.fromisoformat(stamp) if stamp else None

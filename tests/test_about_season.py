@@ -43,6 +43,13 @@ def _keyed():
     return create_centre("Keyed", football=football)
 
 
+def _grouped(*, keyed: bool) -> list[str]:
+    """The table's row heads: the competitions with the same sources as one row (C05)."""
+    rows = methods.coverage_rows(keyed=keyed, gates=PASSED_GATES, catalog_gates=CATALOG_GATES)
+    return [names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+            for names, _ in methods.coverage_groups(rows)]
+
+
 def _about(app) -> str:
     with TestClient(app) as client:
         reply = client.get("/about")
@@ -92,8 +99,7 @@ def test_the_keyless_page_says_nothing_of_football_data_org_and_lists_wikidata()
     text = html.unescape(page)
     assert "football-data.org" not in shell.visible_text(page)
     assert site_nav.FD_ATTRIBUTION not in text
-    assert ROW.findall(text) == [name for name, _ in methods.coverage_rows(
-        keyed=False, gates=PASSED_GATES, catalog_gates=CATALOG_GATES)]
+    assert ROW.findall(text) == _grouped(keyed=False)
     # Wikidata's two facts are said, and it is in the sources table (its licence linked).
     assert "height and place of birth come from Wikidata (CC0)" in text
     assert "Wikidata" in SOURCE_ROW.findall(text)
@@ -127,8 +133,7 @@ def test_an_app_that_reads_football_data_org_says_what_it_supplies_and_leaves_ou
                  "no formations", "no match statistics", "before the 2023/24 season"):
         assert lack in section, lack
     # The coverage table is the keyed one, and the sources table names football-data.org.
-    assert ROW.findall(text) == [name for name, _ in methods.coverage_rows(
-        keyed=True, gates=PASSED_GATES, catalog_gates=CATALOG_GATES)]
+    assert ROW.findall(text) == _grouped(keyed=True)
     assert "football-data.org" in SOURCE_ROW.findall(text)
     assert "Wikidata" in SOURCE_ROW.findall(text)
     assert methods.INDEPENDENT in text
@@ -138,10 +143,9 @@ def test_an_app_that_reads_football_data_org_says_what_it_supplies_and_leaves_ou
 
 
 def test_every_season_sentence_passes_the_copy_guard():
-    sentences = [text for _, text in (*methods.POINTS, methods.WIKIDATA_POINT,
-                                      *methods.FD_POINTS)]
-    sentences += [head for head, _ in (*methods.POINTS, methods.WIKIDATA_POINT,
-                                       *methods.FD_POINTS)]
+    points = (*methods.POINTS, *methods.POINTS_KEYED, methods.WIKIDATA_POINT,
+              methods.BUILDER_POINT, *methods.FD_POINTS)
+    sentences = [text for _, text in points] + [head for head, _ in points]
     sentences += [methods.INDEPENDENT, methods.COVERAGE_ANSWERS, methods.FD_ANSWERS,
                   *methods.COVERAGE_COLUMNS]
     for keyed in (True, False):
@@ -153,3 +157,35 @@ def test_every_season_sentence_passes_the_copy_guard():
     # PR 2.2's line, word for word.
     assert methods.INDEPENDENT == ("Galáctico is an independent site, not affiliated with Real "
                                    "Madrid CF.")
+
+
+def test_the_keyed_page_names_football_data_org_first_and_the_builder():
+    """V1-B1-07: with football-data.org read, About names it first for results and tables and
+    the free feeds as the fallback, never OpenFootball as La Liga's results source; it says
+    what the lineup builder does and links it, on both apps."""
+    keyed = html.unescape(_about(_keyed()))
+    section = keyed[keyed.index('id="this-season"'):keyed.index('id="competitions"')]
+    assert "Fixtures, results and league tables come from OpenFootball" not in section
+    assert "come from OpenLigaDB alone" not in section
+    assert "Fixtures, results and league tables come from football-data.org" in section
+    assert "fall back to OpenFootball" in section
+    assert "The proposed lineup puts" not in section.replace("Lineup board’s proposed", "")
+    for page in (section, html.unescape(_about(create_centre("Keyless")))):
+        assert "Lineup builder." in page and 'href="/lineup/builder"' in page
+    keyless = html.unescape(_about(create_centre("Keyless")))
+    assert "Fixtures, results and league tables come from OpenFootball" in keyless
+
+
+def test_a_source_is_named_once_per_group_of_competitions():
+    """C05: competitions with the same sources in every column share one row."""
+    for keyed in (True, False):
+        rows = methods.coverage_rows(keyed=keyed, gates=PASSED_GATES,
+                                     catalog_gates=CATALOG_GATES)
+        groups = methods.coverage_groups(rows)
+        cells = [c for _, c in groups]
+        assert len(cells) == len(set(cells))
+        assert sorted(n for names, _ in groups for n in names) == sorted(n for n, _ in rows)
+        firsts = [names[0] for names, _ in groups]
+        order = [n for n, _ in rows]
+        assert firsts == sorted(firsts, key=order.index)
+        assert len(groups) < len(rows)

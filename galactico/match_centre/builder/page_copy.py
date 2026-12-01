@@ -41,14 +41,23 @@ __all__ = [
     "LIST_HERE", "LIST_IN_XI", "LIST_BENCH", "LIST_OUT", "LOCKED", "UNAVAILABLE",
     "level_words", "level_mark", "said_move", "said_remove", "said_add", "said_reverse",
     "said_window", "said_floor", "floor_option", "plate_words", "edited_place", "sources_line",
-    "family_slots", "mini_words", "count_line",
+    "family_slots", "mini_words", "count_line", "COPIED_EDITED", "STARTED", "REPLAY_STARTED",
+    "MINE_RUNS_REPLAY", "RULE_WHY",
 ]
 
 SCOPE = "Real Madrid · {season}"
 OPEN_BOARD = "Open on the lineup board"
 COPY_LINK = "Copy link"
 SAVE = "Save on this device"
-SAVED = "Saved on this device. This page opens these criteria again from here."
+SAVED = ("Saved on this device. This page opens these criteria again from here, against Real "
+         "Madrid’s next fixture.")
+COPIED_EDITED = "Link copied. It opens your lineup against these criteria."
+STARTED = ("The match this link named has kicked off; these are the same criteria against Real "
+           "Madrid’s next fixture.")
+REPLAY_STARTED = "Replay that match with these criteria"
+RULE_WHY = "How the formation is chosen"
+MINE_RUNS_REPLAY = ("Your rules against Real Madrid’s next fixtures aren’t shown in a replay: "
+                    "open the builder for a coming fixture to see them.")
 SAVE_FAILED = "This browser couldn’t save them."
 OPEN_SAVED = "Open your saved criteria"
 UNDO = "Undo"
@@ -204,7 +213,8 @@ SOURCE_NAMES: dict[str, str] = {
 """A source as a fact's row names it (the footer and About give the full credit)."""
 
 LINES: tuple[str, ...] = (
-    OPEN_BOARD, COPY_LINK, SAVE, SAVED, SAVE_FAILED, OPEN_SAVED, UNDO, PICKING, STEP_OPPONENT,
+    OPEN_BOARD, COPY_LINK, SAVE, SAVED, SAVE_FAILED, OPEN_SAVED, UNDO, PICKING, COPIED_EDITED,
+    STARTED, REPLAY_STARTED, MINE_RUNS_REPLAY, RULE_WHY, STEP_OPPONENT,
     STEP_CRITERIA, STEP_XI, OPPONENT, ANOTHER_CLUB, ANOTHER_CLUB_NOTE, PICK_AGAINST, HOME, AWAY,
     CLUB, CRITERIA, ADJUST, ADJUSTED, BACK_TO_PRESET, SAME_FOR_EVERY, ADD_CRITERION, ADD_FULL,
     NO_FLOOR, FLOOR, WINDOW, APPLY, FAMILY_NOTE, FORMATION, FORMATION_AUTO, RULE, BOARD,

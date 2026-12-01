@@ -37,7 +37,7 @@ from .model import Match, View
 __all__ = [
     "Missing", "State", "LIFETIMES", "STALE_IF_ERROR", "NOINDEX", "NO_STORE", "SOON",
     "FINISHED_AFTER", "MATCH_LENGTH", "lifetime", "headers", "apply", "html", "json", "day_state",
-    "match_state", "listing_state", "settled",
+    "match_state", "listing_state", "settled", "DEGRADED_LINES", "degrade_on",
 ]
 
 State = Literal[
@@ -133,16 +133,22 @@ def apply(response: Response, state: str, *, api: bool = False,
 
 def html(markup: str, state: str, *, status: int = 200, api: bool = False,
          private: bool = False) -> HTMLResponse:
-    """A page or a fragment (``api``: under ``/api/season/``) with its state's headers."""
+    """A page or a fragment (``api``: under ``/api/season/``) with its state's headers; a
+    reply that prints a source-down or still-loading line is ``degraded`` (V1-A2-05)."""
+    state = _state_of(markup, state, status)
     return HTMLResponse(markup, status_code=status,
                         headers=headers(state, api=api, status=status, private=private))
 
 
 def json(payload: object, state: str, *, status: int = 200,
          private: bool = False) -> JSONResponse:
-    """A ``/api/season/*`` JSON reply with its state's headers and ``noindex``."""
-    return JSONResponse(payload, status_code=status,
-                        headers=headers(state, api=True, status=status, private=private))
+    """A ``/api/season/*`` JSON reply with its state's headers and ``noindex``; degraded as
+    ``html`` is."""
+    response = JSONResponse(payload, status_code=status)
+    state = _state_of(bytes(response.body).decode("utf-8", "replace"), state, status)
+    for name, value in headers(state, api=True, status=status, private=private).items():
+        response.headers[name] = value
+    return response
 
 
 # ------------------------------------------------------------------ the designed 404
@@ -187,6 +193,28 @@ def _soon(match: Match, now: datetime) -> bool:
 def settled(view: View, state: str) -> str:
     """``state``, or ``degraded`` where the view was served partial under the budget."""
     return "degraded" if view.freshness.partial else state
+
+
+DEGRADED_LINES: set[str] = set()
+"""The lines that say a source is down, still loading or shown from a held copy (V1-A2-05):
+a reply that prints any of them is served ``degraded`` (half a minute at the CDN, no
+stale-while-revalidate), whatever the view chose, so "right now" and "in a minute" stay true.
+Each module that writes such a line registers it (``degrade_on``); a steady state, such as a
+list that is read only by the warm run, is not one of them."""
+_KEEP = frozenset({"missing", "degraded", "never", "live_fragment"})
+
+
+def degrade_on(*lines: str) -> None:
+    """Register lines whose presence in a reply serves it ``degraded``."""
+    # A page's freshness line drops a sentence's full stop: the line is looked for without it.
+    DEGRADED_LINES.update(line.rstrip(".") for line in lines if line)
+
+
+def _state_of(body: str, state: str, status: int) -> str:
+    """``degraded`` where a 200 reply prints a registered line (``DEGRADED_LINES``)."""
+    if status != 200 or state in _KEEP:
+        return state
+    return "degraded" if any(line in body for line in DEGRADED_LINES) else state
 
 
 def day_state(matches: Iterable[Match], now: datetime) -> str:

@@ -178,8 +178,13 @@ test('times are the reader’s own: local kick-offs, the weekday where the day d
   }
   // An evening kick-off in Madrid is the next morning in Tokyo: the weekday says so.
   expect(checked.some(({ form, text }) => form === 'time' && / [A-Z][a-z]{2}$/.test(text))).toBe(true);
-  const until = page.locator('time[data-relative]').first();
-  await expect(until).toHaveText(/^Starts in \d+ (min|h( \d+ min)?|days?)$/);
+  // Re-pinned in wave V2 (the rich stub): the gallery also draws a kick-off past the week,
+  // whose relative time stays empty; every one the kit writes reads as the reader's own.
+  const said = await page.locator('time[data-relative]').allTextContents();
+  expect(said.filter(Boolean).length).toBeGreaterThan(0);
+  for (const text of said.filter(Boolean)) {
+    expect(text).toMatch(/^Starts (in \d+ (min|h( \d+ min)?|days)|tomorrow)$/);
+  }
   await context.close();
 });
 
@@ -292,4 +297,22 @@ test('only a view the server marks live is polled, every minute while it is in v
   await expect(page.locator('#live')).not.toHaveAttribute('data-live', '');
   await page.clock.runFor(300000);
   expect(calls).toBe(3);
+});
+
+// Phase V, wave V2 (N-W01, V1-B1-16, V1-B2-08): with script off every Follow star and the
+// Team, Player, Competition and builder "Copy link" buttons were shown and did nothing.
+test('with script off no button that needs script is shown', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: process.env.GALACTICO_STUB_URL });
+  const page = await context.newPage();
+  const shown = [];
+  for (const path of ['/', '/teams/86-real-madrid', '/teams/90002-norte', '/players/70016-vinicio-ala',
+    '/competitions/la-liga', '/matches/100008-real-madrid-v-norte-2026-11-28', '/following', '/lineup/builder']) {
+    await page.goto(path);
+    const dead = await page.locator('main button.ui-follow, main button.page-copy, main button[data-bd-copy]').evaluateAll(
+      nodes => nodes.filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+        .map(node => `${node.className} "${(node.textContent || node.getAttribute('aria-label') || '').trim().slice(0, 30)}"`));
+    dead.forEach(item => shown.push(`${path}: ${item}`));
+  }
+  expect(shown).toEqual([]);
+  await context.close();
 });

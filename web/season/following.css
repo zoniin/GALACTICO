@@ -23,6 +23,18 @@
     display: none;
   }
 
+  /* The answer waits for the reader's own list (C11, Phase V): with script, the default
+     list's answer in the HTML is a quiet bar of its own size, never words, until
+     following.js has read the list on this device (data-fl-ready); with script off it is the
+     page's answer as sent. */
+  @media (scripting: enabled) {
+    .season-page[data-season-page="following"] .page-answer:not([data-fl-ready]) {
+      border-radius: var(--radius-chip);
+      background: var(--surface-2);
+      color: transparent;
+    }
+  }
+
   .fl-list {
     min-width: 0;
   }
@@ -175,6 +187,14 @@
 
   a.fl-place:hover {
     border-color: var(--on-hero-muted);
+  }
+
+  /* A place pill is a link: a 44 px target on a phone (W04, Phase V; it was 28 px tall). */
+  @media (max-width: 640px) {
+    a.fl-place {
+      align-items: center;
+      min-height: var(--target-touch);
+    }
   }
 
   .fl-place-pos {

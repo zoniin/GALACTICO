@@ -310,7 +310,9 @@ def test_every_season_api_reply_passes_the_reply_key_guard(monkeypatch):
                 address, headers = SEASON_REPLIES[path]
                 reply = client.get(address, headers=headers)
                 keyless = app is not keyed
-                assert reply.status_code == (404 if keyless and path in ENTITY_REPLIES
+                # Re-pinned in V2 (V1-R-20): a football-data.org key with the source off
+                # can't be read right now (the designed 503), never "not found".
+                assert reply.status_code == (503 if keyless and path in ENTITY_REPLIES
                                              else 503 if path in UNAVAILABLE
                                              else 200), (path, reply.status_code)
                 assert reply.headers["x-robots-tag"] == "noindex", path

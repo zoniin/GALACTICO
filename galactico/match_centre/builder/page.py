@@ -80,7 +80,6 @@ from ... import site_nav
 from ..freshness import day_label
 from ..season import canon, crosswalk, http
 from ..season import markup as ui
-from ..season.catalog import CREDIT_ORDER
 from ..season.competitions import BY_SLUG
 from ..season.model import TeamRef
 from ..season.views import season
@@ -178,6 +177,14 @@ _MARKINGS = (
 _MINI_MARKINGS = _MARKINGS.replace('class="ln-markings"', 'class="bd-mini-lines"')
 """A mini board's markings: the board's own pitch, drawn small."""
 
+
+_LAZY: ContextVar[str | None] = ContextVar("builder_adjust_lazy", default=None)
+"""The fragment's address for Adjust criteria's body (C15): set while a ``/panel`` reply is
+composed (the script swapped it in, so the script fetches the body when the reader opens it);
+``None`` for the first HTML, which keeps the body for a reader without script."""
+
+_ADJUST_BODY: ContextVar[list[str] | None] = ContextVar("builder_adjust_body", default=None)
+"""Where ``part=adjust`` collects the body it returns (the page's own, composed the same way)."""
 
 _MATCH: ContextVar[str | None] = ContextVar("builder_replay_match", default=None)
 """The played match a replay view is composed for (its link's ``match=`` token), else
@@ -357,7 +364,8 @@ def _make_available(query: api.Query, number: int) -> api.Query:
 # ------------------------------------------------------------------ the header
 
 
-def _actions(reply: Mapping[str, Any] | None, board: str | None = None) -> str:
+def _actions(reply: Mapping[str, Any] | None, board: str | None = None, *,
+             share: tuple[str, str] | None = None, save: str | None = None) -> str:
     """The page's actions; ``board`` is "Open on the lineup board"'s address where it is not
     the pick's (an edited lineup's)."""
     parts = []
@@ -366,11 +374,14 @@ def _actions(reply: Mapping[str, Any] | None, board: str | None = None) -> str:
         parts.append(f'<a class="ui-btn ui-btn-primary bd-board-link" '
                      f'href="{e(board)}">{_PITCH}{copy.OPEN_BOARD}</a>')
     if reply is not None:
-        share = reply["share"]
-        parts.append(f'<button type="button" class="ui-btn page-copy" '
-                     f'data-bd-copy="{e(share["path"])}" data-bd-copied="{e(share["copied"])}">'
-                     f"{_LINK}{copy.COPY_LINK}</button>")
-        parts.append(f'<button type="button" class="ui-btn" data-bd-save="{e(share["path"])}" '
+        # Copy link is a link to the share address (with script off it opens it; with script
+        # the kit copies it: V1-B2-08). Save keeps the criteria alone, never the fixture, so
+        # a saved set always opens against the next fixture (V1-B2-07).
+        path, copied = share or (reply["share"]["path"], reply["share"]["copied"])
+        parts.append(f'<a class="ui-btn page-copy" href="{e(path)}" '
+                     f'data-bd-copy="{e(path)}" data-bd-copied="{e(copied)}">'
+                     f"{_LINK}{copy.COPY_LINK}</a>")
+        parts.append(f'<button type="button" class="ui-btn" data-bd-save="{e(save or PATH)}" '
                      f'data-bd-saved="{e(copy.SAVED)}" data-bd-failed="{e(copy.SAVE_FAILED)}" '
                      f"hidden>{_SAVE}{copy.SAVE}</button>")
     parts.append(f'<button type="button" class="ui-btn" data-bd-undo hidden disabled>{_UNDO}'
@@ -675,12 +686,21 @@ def _adjust(reply: Mapping[str, Any], menus: Mapping[str, Any], query: api.Query
     # The presets not offered, each with its line (B14's gate, E-14's consequence (2)).
     notes = "".join(f'<p class="bd-note">{e(p["why"])}</p>' for p in menus["presets"]
                     if not p["available"] and p["why"])
+    body = (f'{rules}<div class="bd-families">{"".join(cards)}</div>'
+            f'<div class="bd-adjust-foot">{back}{notes}</div>')
+    kept = _ADJUST_BODY.get()
+    if kept is not None:
+        kept.append(body)
+    # The script's swap leaves the body out (about 80 KB of a 190 KB reply) and names where to
+    # fetch it when the reader opens it (C15); the first HTML keeps it, for a reader without
+    # script.
+    lazy = _LAZY.get()
+    fetch = f' data-bd-lazy="{e(lazy)}"' if lazy else ""
     return (f'<details class="ui-disclosure bd-adjust" id="bd-adjust" '
-            f'data-kit-persist="builder-adjust"><summary>{copy.ADJUST}'
+            f'data-kit-persist="builder-adjust"{fetch}><summary>{copy.ADJUST}'
             f'<span class="bd-adjust-count">{count} criteria in 6 lists</span></summary>'
-            f'<div class="ui-disclosure-body bd-adjust-body">{rules}'
-            f'<div class="bd-families">{"".join(cards)}</div>'
-            f'<div class="bd-adjust-foot">{back}{notes}</div></div></details>')
+            f'<div class="ui-disclosure-body bd-adjust-body">{"" if lazy else body}</div>'
+            "</details>")
 
 
 # ------------------------------------------------------------------ the board
@@ -1054,11 +1074,16 @@ def _rule_form(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, A
                     continue
                 value = f"most.{token.text}"
                 label = say.rule_label(value, c.token_label(token))
+                short = say.rule_short(value, c.token_label(token))
                 selected = " selected" if value == current else ""
-                options.append(f'<option value="{e(value)}"{selected}>{e(label)}</option>')
+                options.append(f'<option value="{e(value)}"{selected} data-bd-short="{e(short)}">'
+                               f'{e(label)}</option>')
             continue
         selected = " selected" if rule["id"] == current else ""
-        options.append(f'<option value="{e(rule["id"])}"{selected}>{e(rule["label"])}</option>')
+        short = say.RULES_SHORT.get(rule["id"])
+        data = f' data-bd-short="{e(short)}"' if short else ""
+        options.append(f'<option value="{e(rule["id"])}"{selected}{data}>'
+                       f'{e(rule["label"])}</option>')
     select = (f'<label class="bd-rule-field"><span class="bd-field-label">{copy.RULE}</span>'
               f'<select name="rule" class="ui-select" data-bd-key="rule">{"".join(options)}'
               "</select></label>")
@@ -1255,24 +1280,35 @@ def _mine_clauses(query: api.Query, mine: Mapping[str, Any], today: date) -> str
             order[n - 1], order[n] = order[n], order[n - 1]
             moved = _query_with(query, today, rule=_rule_text(order))
             if moved is not None:
-                tools.append(_go(_href(moved), _UP, "bd-tool", key=f"mine-{n}-up",
+                # Keyed by the rule's own clause, so focus follows the rule that moved (C19).
+                tools.append(_go(_href(moved), _UP, "bd-tool",
+                                 key=f"rule-{_clause_key(clause)}-up",
                                  label=copy.mine_move(n + 1), said=copy.mine_said_moved(n)))
         left = clause.get("without")
         removed = _query_with(query, today,
                               rule=None if not left or left == "first" else left)
         if removed is not None:
-            tools.append(_go(_href(removed), _CROSS, "bd-tool", key=f"mine-{n}-remove",
+            tools.append(_go(_href(removed), _CROSS, "bd-tool",
+                             key=f"rule-{_clause_key(clause)}-remove",
                              label=copy.mine_remove(n + 1, several),
                              said=copy.MINE_SAID_REMOVED))
+        # With one rule the verdict above says whether it applied: the row doesn't repeat
+        # it (C21).
+        check = (f'<span class="bd-mine-check"><span class="bd-mine-mark" aria-hidden="true">'
+                 f'{icon}</span>{e(copy.MINE_CHECKS[state])}</span>' if several else "")
         rows.append(
             f'<li class="bd-mine-clause" data-check="{state}">'
             f'<span class="bd-mine-n" aria-hidden="true">{n + 1}</span>'
             f'<span class="bd-mine-clause-body"><span class="bd-mine-clause-words">'
-            f'{_clause_words(clause)}</span>'
-            f'<span class="bd-mine-check"><span class="bd-mine-mark" aria-hidden="true">{icon}'
-            f'</span>{e(copy.MINE_CHECKS[state])}</span></span>'
+            f'{_clause_words(clause)}</span>{check}</span>'
             f'<span class="bd-mine-tools">{"".join(tools)}</span></li>')
     return f'<ol class="bd-mine-clauses" aria-label="{copy.MINE_YOURS}">{"".join(rows)}</ol>'
+
+
+def _clause_key(clause: Mapping[str, Any]) -> str:
+    """A rule's key for its buttons: its canonical clause, safe in an attribute (C19)."""
+    text = f'{clause["fact"]}.{clause["op"]}.{clause["value"]}.{clause["shape"]}'
+    return re.sub(r"[^a-z0-9-]+", "-", text.lower()).strip("-")
 
 
 def _shape_glyph(coords: Sequence[Mapping[str, Any]]) -> str:
@@ -1367,6 +1403,10 @@ def _mine(reply: Mapping[str, Any], query: api.Query, data: Mapping[str, Any] | 
         more = f'<p class="bd-mine-full">{copy.MINE_FULL}</p>'
     order = " ".join(e(t) for t in (mine.get("order"), mine.get("fallback_line")) if t)
     mark = _APPLIES if mine.get("picked") else _NOT_APPLIES
+    # In a replay the rules' runs against the coming fixtures would leave the replay: left
+    # out, with one line (C18).
+    runs = (f'<p class="bd-mine-note">{copy.MINE_RUNS_REPLAY}</p>' if _MATCH.get()
+            else _mine_runs(query, mine, data, fixture, today))
     return (f'<section class="bd-mine" data-state="{state}" aria-labelledby="bd-mine-head" '
             f'>{head}'
             f'<p class="bd-mine-verdict"><span class="bd-mine-mark" aria-hidden="true">{mark}'
@@ -1374,7 +1414,7 @@ def _mine(reply: Mapping[str, Any], query: api.Query, data: Mapping[str, Any] | 
             f"{_mine_clauses(query, mine, today)}"
             + (f'<p class="bd-mine-order">{order}</p>' if order else "")
             + f'<div class="bd-mine-actions">{more}{remove}</div>'
-            f"{_mine_runs(query, mine, data, fixture, today)}{line}</section>")
+            f"{runs}{line}</section>")
 
 
 def _formations(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
@@ -1387,20 +1427,26 @@ def _formations(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, 
     minis = "".join(f"<li>{_mini(item, query, menus)}</li>" for item in formation["comparison"])
     mine = (_mine(reply, query, data, fixture, today) if data is not None and today is not None
             else "")
+    # Dense and calm (a Phase V decision, C25): the sentence, the strip of mini boards right
+    # under it, then the reader's rule card, and the rule's definition behind a disclosure.
     if data is not None and data["mine"] is not None:
-        lines = f'<p class="bd-rule-sentence">{copy.FORMATIONS_NOTE}</p>'
+        sentence = ""
+        why = copy.FORMATIONS_NOTE
     else:
-        lines = (f'<p class="bd-formation-sentence">{_nobreak(formation["sentence"])}</p>'
-                 f'<p class="bd-rule-sentence">{e(formation["rule_sentence"])} '
-                 f"{copy.FORMATIONS_NOTE}</p>")
+        sentence = (f'<p class="bd-formation-sentence">{_nobreak(formation["sentence"])}'
+                    "</p>")
+        why = f'{e(formation["rule_sentence"])} {copy.FORMATIONS_NOTE}'
+    strip = (f'<ol class="bd-minis">{minis}</ol>'
+             f'<p class="bd-minis-key"><span><span class="bd-dot-key"></span>{copy.FILLED}'
+             f'</span><span><span class="bd-dot-key" data-hollow></span>{copy.HOLLOW}</span></p>')
+    rule_why = (f'<details class="ui-disclosure bd-rule-why"><summary>{copy.RULE_WHY}</summary>'
+                f'<div class="ui-disclosure-body"><p class="bd-rule-sentence">{why}</p>'
+                f'<p class="bd-opponent-note">{e(formation["opponent_note"])}</p></div>'
+                "</details>")
     return (f'<section class="bd-formations" aria-labelledby="bd-formations-head">'
             f'<div class="bd-section-head"><h2 id="bd-formations-head">{copy.FORMATIONS}</h2>'
             f"{_rule_form(reply, query, menus)}</div>"
-            f"{lines}{mine}"
-            f'<ol class="bd-minis">{minis}</ol>'
-            f'<p class="bd-minis-key"><span><span class="bd-dot-key"></span>{copy.FILLED}</span>'
-            f'<span><span class="bd-dot-key" data-hollow></span>{copy.HOLLOW}</span></p>'
-            f'<p class="bd-opponent-note">{e(formation["opponent_note"])}</p></section>')
+            f"{sentence}{strip}{mine}{rule_why}</section>")
 
 
 # ------------------------------------------------------------------ bench and availability
@@ -1425,14 +1471,10 @@ def _bench(reply: Mapping[str, Any], query: api.Query, kit: str, *,
                         "bd-reserve-undo", key=f"in-{player['number']}",
                         said=f"{player['short']} available again.")
         groups.setdefault(player["group"], []).append(f'<li class="bd-reserve-item">{chip}</li>')
-    blocks = []
-    for group in (*_GROUPS, None):
-        items = groups.get(group)
-        if not items:
-            continue
-        name = GROUP_NAMES.get(group or "", "Others")
-        blocks.append(f'<div class="ln-bench-group"><h3 class="ln-bench-title">{e(name)}</h3>'
-                      f'<ul class="bd-bench-row">{"".join(items)}</ul></div>')
+    # One row of plates in squad order (C25); each plate's group is its own data, not a
+    # heading per group.
+    row = "".join(item for group in (*_GROUPS, None) for item in groups.get(group, ()))
+    blocks = [f'<ul class="bd-bench-row">{row}</ul>'] if row else []
     count = copy.count_line(len(reply["bench"]), "player", "players")
     return (f'<section class="season-card bd-bench" aria-labelledby="bd-bench-head">'
             f'<div class="season-card-head"><h2 id="bd-bench-head">{copy.BENCH} '
@@ -1465,6 +1507,12 @@ def _availability(reply: Mapping[str, Any], query: api.Query) -> str:
                      + _go(_raw(named["query"]),
                            e(named["action"]), "ui-btn bd-mark-them", key="mark-them",
                            said=named["sentence"])
+                     + "</div>")
+    for item in unavailable.get("unused") or ():
+        # A picked player with no appearance (V1-R-06): the fact, and the same way out.
+        parts.append(f'<div class="bd-not-named bd-unused"><p>{e(item["sentence"])}</p>'
+                     + _go(_raw(item["query"]), copy.MARK_UNAVAILABLE, "ui-btn bd-mark-them",
+                           key=f"unused-{item['player']['number']}", said=item["sentence"])
                      + "</div>")
     if query.allow == "line":
         parts.append(f'<div class="bd-allow"><p>{e(reply["lines"]["allow"] or "")}</p>'
@@ -1542,13 +1590,16 @@ def _opponent_card(card: Mapping[str, Any] | None, fixture: Any, links: ui.Links
     h2h = card.get("h2h")
     if h2h:
         lines.append(f'<p class="bd-card-line">{e(h2h["sentence"])}</p>'
-                     f'<p class="bd-card-meta">{e(h2h["span"])}</p>')
+                     f'<p class="bd-card-meta">{e(h2h["span"])}</p>'
+                     + "".join(f'<p class="bd-card-meta">{e(line)}</p>'
+                               for line in h2h.get("unread") or ()))
     elif card.get("h2h_why"):
         lines.append(f'<p class="bd-card-meta">{e(card["h2h_why"])}</p>')
     if card.get("attribution"):
         lines.append(f'<p class="ui-attribution">{e(card["attribution"])}</p>')
+    partial = " data-partial" if card.get("partial") else ""
     return (f'<details class="ui-disclosure bd-more" id="bd-opponent" '
-            f'data-kit-persist="builder-opponent"><summary>{e(title)}</summary>'
+            f'data-kit-persist="builder-opponent"{partial}><summary>{e(title)}</summary>'
             f'<div class="ui-disclosure-body bd-card"><div class="bd-card-head">'
             f'{ui.club_plate(club, 48)}<div><p class="season-eyebrow">{e(eyebrow)}</p>'
             f'<p class="bd-card-name">{name}</p></div></div>{"".join(lines)}</div></details>')
@@ -1663,6 +1714,11 @@ def _ties(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
 
 def _cannot_know(reply: Mapping[str, Any]) -> str:
     items = "".join(f"<li>{e(line)}</li>" for line in reply["lines"]["cannot_know"])
+    # Who is on no list and what a source could not give, once, muted (V1-A1-04): the
+    # reply's own ``missing`` lines of players and sources (the criteria's are in Adjust).
+    items += "".join(f'<li class="bd-cannot-missing">{e(item["why"])}</li>'
+                     for item in reply.get("missing") or ()
+                     if item["what"] in ("Players", "Sources"))
     return (f'<details class="ui-disclosure bd-more" id="bd-cannot"><summary>'
             f'{copy.CANNOT_KNOW}</summary><div class="ui-disclosure-body"><ul class="bd-cannot">'
             f"{items}</ul></div></details>")
@@ -1824,7 +1880,7 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
                     for t in tokens)
     reads = await api.read(catalog, past=wants_h2h)
     if reads.madrid is None or not reads.madrid.squad:
-        return _unavailable_view()
+        return _unavailable_view(reads)
     if token:
         try:
             played = api.played_match(reads, token)
@@ -1835,28 +1891,40 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
             if view is not None:
                 return view
             refusal = say.REFUSALS["shirt"]
+    notice = ""
+    started = api.started_match(query, reads) if refusal is None else None
+    if started is not None:
+        # A saved or shared link whose fixture has kicked off: the same criteria against the
+        # next fixture, said in one first line, with that match's replay (V1-B2-07). The page
+        # answers at the old address (canonical without ``fixture``); ``/pick`` keeps its 422.
+        query = replace(query, fixture=None)
+        notice = _moved(started, query, reads)
     try:
         fixture = api.resolve(query, reads)
     except api.Refused as refused:
         refusal = refusal or refused.sentence
-        query = api.Query()
+        query, notice = api.Query(), ""
         fixture = api.resolve(query, reads)
     extras = _extras(params, fixture) if refusal is None else []
     if refusal is None:
-        target = _canonical(asked, query, fixture, reads, extras)
+        if started is not None:
+            spelled = [("fixture", _match_token(started)), *api.canonical_pairs(query), *extras]
+            target = spelled if list(asked) != spelled else None
+        else:
+            target = _canonical(asked, query, fixture, reads, extras)
         if target is not None:
             return _redirect(PANEL if panel else PATH, target, context.private)
     menus = api.options(reads)
     if fixture is None:
-        return _no_fixture_view(menus, query, today)
+        return _no_fixture_view(menus, query, today, reads)
     try:
         reply = api.compose(reads, query, fixture)
     except api.Refused as refused:
         refusal = refusal or refused.sentence
-        query, extras = api.Query(), []
+        query, extras, notice = api.Query(), [], ""
         fixture = api.resolve(query, reads)
         if fixture is None:
-            return _no_fixture_view(menus, query, today)
+            return _no_fixture_view(menus, query, today, reads)
         reply = api.compose(reads, query, fixture)
     edited = None
     found = dict(extras)
@@ -1871,7 +1939,11 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
         edited = None
     # The card's own reads (a scorers list, a squad, the earlier seasons) may wait for the warm
     # run; what it lacks it names, line by line, so it does not shorten the pick's lifetime.
-    card, _ = await read_card(catalog, reads, fixture)
+    card, card_partial = await read_card(catalog, reads, fixture)
+    if card is not None:
+        # The card names what it hasn't read line by line; its partial flag is kept with it
+        # (V1-R-04) and does not shorten the pick's lifetime (L3-A R3).
+        card = {**card, "partial": card_partial}
     chosen = found.get("list")
     listed = _slot_list(reads, query, fixture, chosen) if chosen else None
     membership = api.ties(reads, query, fixture) if "ties" in found else None
@@ -1880,9 +1952,9 @@ async def compose_page(request: Request, asked: Sequence[tuple[str, str]], *,
     mine = _mine_data(reply, query, menus)
     slots = _slots(request, reply, menus, query, fixture, today, edited=edited, card=card,
                    listed=listed, chosen=chosen, membership=membership, selected=selected,
-                   extras=extras, refusal=refusal, mine=mine)
+                   extras=extras, refusal=refusal, mine=mine, notice=notice)
     used = {*reply["credits"], *(card or {}).get("credits", [])}
-    credits = [p for p in CREDIT_ORDER if p in used]
+    credits = [p for p in api.CREDITS_SHOWN if p in used]
     pairs = api.canonical_pairs(query, extra=extras)
     canonical = PATH + (f"?{api.query_text(pairs)}" if pairs else "")
     if refusal is not None:
@@ -1934,7 +2006,7 @@ async def _replay_view(request: Request, asked: Sequence[tuple[str, str]], query
                        mine=_mine_data(reply, query, menus))
     finally:
         _MATCH.reset(marker)
-    credits = [p for p in CREDIT_ORDER if p in set(reply["credits"])]
+    credits = [p for p in api.CREDITS_SHOWN if p in set(reply["credits"])]
     canonical = PATH + f"?{api.query_text(pairs)}"
     state = "degraded" if reads.partial else "builder"
     return _View(slots, state=state, credits=credits, canonical=canonical,
@@ -1947,12 +2019,12 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
            chosen: str | None, membership: Mapping[str, Any] | None, selected: str | None,
            extras: Sequence[tuple[str, str]], refusal: str | None,
            replay: Mapping[str, Any] | None = None,
-           mine: Mapping[str, Any] | None = None) -> dict[str, str]:
+           mine: Mapping[str, Any] | None = None, notice: str = "") -> dict[str, str]:
     links = season(request).links
     kit = _kit_url()
     back = _href(query) if edited is not None else None
     scope = copy.SCOPE.format(season=menus["season_label"])
-    controls = ((_refusal(refusal) if refusal else "")
+    controls = (notice + (_refusal(refusal) if refusal else "")
                 + f'<div class="bd-controls">{_opponents(menus, query, fixture, today, replay)}'
                 + f"{_presets(reply, menus, query)}</div>")
     stage = (f'<div class="bd-stage" data-bd-selected="{e(selected or "")}">'
@@ -1971,13 +2043,45 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
         "scope": f'<p class="page-scope">{e(scope)}</p>',
         "title": e(reply["question"]),
         "answer": _nobreak(reply["answer"]),
-        "actions": _actions(reply, _edited_board(edited, menus)),
+        "actions": _actions(reply, _edited_board(edited, menus),
+                            share=_share(reply, edited, extras), save=_save_path(query)),
         "controls": controls,
         "primary": primary,
         "tabs": tabs,
         "freshness": _freshness(reply),
         "about": _about(reply, menus),
     }
+
+
+def _share(reply: Mapping[str, Any], edited: Mapping[str, Any] | None,
+           extras: Sequence[tuple[str, str]]) -> tuple[str, str]:
+    """Copy link's address and toast: the pick's share link, and in an edited view the same
+    link with the reader's lineup (``xi=``), said so (V1-B2-14)."""
+    path, copied = reply["share"]["path"], reply["share"]["copied"]
+    xi = dict(extras).get("xi")
+    if edited is None or not xi:
+        return path, copied
+    return path + ("&" if "?" in path else "?") + api.query_text([("xi", xi)]), copy.COPIED_EDITED
+
+
+def _save_path(query: api.Query) -> str:
+    """What Save on this device keeps: the criteria pairs alone, without the fixture, another
+    club or a replayed match, so a saved set opens against the next fixture (V1-B2-07)."""
+    pairs = api.canonical_pairs(replace(query, fixture=None, opponent=None, venue=None,
+                                        competition=None))
+    return PATH + (f"?{api.query_text(pairs)}" if pairs else "")
+
+
+def _moved(match: Any, query: api.Query, reads: api.Reads) -> str:
+    """The first line of a link that named a fixture which has started: the same criteria
+    against the next fixture, with the replay of that match where it is listed."""
+    link = ""
+    token = _match_token(match)
+    if any(m.key == match.key for m in api.past_matches(reads)):
+        href = PATH + "?" + api.query_text([("match", token), *api.canonical_pairs(query)])
+        link = f' <a href="{e(href)}">{copy.REPLAY_STARTED}</a>'
+    return (f'<div class="ui-callout bd-moved" role="status" data-tone="info">'
+            f"<p>{e(copy.STARTED)}{link}</p></div>")
 
 
 def _edited_board(edited: Mapping[str, Any] | None, menus: Mapping[str, Any]) -> str | None:
@@ -1995,23 +2099,28 @@ def _edited_board(edited: Mapping[str, Any] | None, menus: Mapping[str, Any]) ->
                                    "season": season_text})
 
 
-def _no_fixture_view(menus: Mapping[str, Any], query: api.Query, today: date) -> _View:
+def _no_fixture_view(menus: Mapping[str, Any], query: api.Query, today: date,
+                     reads: api.Reads) -> _View:
+    line = api.no_fixture_line(reads)
     body = (f'<div class="bd-controls">{_opponents(menus, query, None, today)}</div>'
-            f'<div class="ui-empty"><p>{e(say.NO_FIXTURE)}</p></div>')
+            f'<div class="ui-empty"><p>{e(line)}</p></div>')
     slots = {"scope": f'<p class="page-scope">{e(copy.SCOPE.format(season=menus["season_label"]))}'
                       "</p>",
-             "title": e(copy.NO_FIXTURE_TITLE), "answer": e(say.NO_FIXTURE),
+             "title": e(copy.NO_FIXTURE_TITLE), "answer": e(line),
              "actions": _actions(None), "controls": body, "primary": "", "tabs": "",
              "freshness": "", "about": _about(None, menus)}
-    return _View(slots, credits=menus["credits"], description=say.NO_FIXTURE)
+    state = "degraded" if reads.schedule_down or reads.partial else "builder"
+    return _View(slots, state=state, credits=menus["credits"], description=line)
 
 
-def _unavailable_view() -> _View:
-    retry = f'<a class="ui-btn ui-btn-primary" href="{PATH}">{copy.RETRY}</a>'
+def _unavailable_view(reads: api.Reads | None = None) -> _View:
+    sentence = say.unavailable_line(reads is not None and reads.madrid is not None)
+    retry = (f'<a class="ui-btn ui-btn-primary" href="{PATH}">{copy.RETRY}</a>'
+             if sentence == say.SQUAD_UNAVAILABLE else "")
     slots = {"scope": "", "title": e(copy.UNAVAILABLE_TITLE),
-             "answer": e(say.SQUAD_UNAVAILABLE), "actions": retry, "controls": "",
+             "answer": e(sentence), "actions": retry, "controls": "",
              "primary": "", "tabs": "", "freshness": "", "about": _about(None, None)}
-    return _View(slots, status=503, state="builder", description=say.SQUAD_UNAVAILABLE)
+    return _View(slots, status=503, state="builder", description=sentence)
 
 
 def _redirect(path: str, pairs: Sequence[tuple[str, str]], private: bool) -> RedirectResponse:
@@ -2071,13 +2180,31 @@ async def builder_slashed(request: Request) -> Response:
 @router.get(PANEL, response_class=HTMLResponse, include_in_schema=False)
 async def builder_panel(request: Request) -> Response:
     """The page's ``<main>`` for the same parameters (the script's swap), or, with
-    ``part=list`` or ``part=ties``, one disclosure's body."""
+    ``part=list`` or ``part=ties``, one disclosure's body; ``part=adjust`` is Adjust
+    criteria's body, which the swap leaves for the script to fetch when it opens (C15)."""
     private = season(request).private
     asked = list(request.query_params.multi_items())
     part = _params(asked).get("part")
+    rest = [(k, v) for k, v in asked if k != "part"]
     if part in PARTS:
-        return await _part(request, [(k, v) for k, v in asked if k != "part"], part)
-    view = await compose_page(request, [(k, v) for k, v in asked if k != "part"], panel=True)
+        return await _part(request, rest, part)
+    if part == "adjust":
+        kept: list[str] = []
+        token = _ADJUST_BODY.set(kept)
+        try:
+            view = await compose_page(request, rest, panel=True)
+        finally:
+            _ADJUST_BODY.reset(token)
+        if isinstance(view, Response):
+            return view
+        return http.html(kept[0] if kept else "", view.state, status=view.status, api=True,
+                         private=private)
+    pairs = request.url.query if part is None else api.query_text(rest)
+    token = _LAZY.set(PANEL + (f"?{pairs}&" if pairs else "?") + "part=adjust")
+    try:
+        view = await compose_page(request, rest, panel=True)
+    finally:
+        _LAZY.reset(token)
     if isinstance(view, Response):
         return view
     return http.html(main_markup(view.slots), view.state, status=view.status, api=True,
@@ -2096,12 +2223,12 @@ async def _part(request: Request, asked: Sequence[tuple[str, str]], part: str) -
                     for t in tokens)
     reads = await api.read(context.catalog, past=wants_h2h)
     if reads.madrid is None or not reads.madrid.squad:
-        return http.html(f"<p>{e(say.SQUAD_UNAVAILABLE)}</p>", "builder", status=503,
-                         api=True, private=context.private)
+        return http.html(f"<p>{e(say.unavailable_line(reads.madrid is not None))}</p>",
+                         "builder", status=503, api=True, private=context.private)
     try:
         fixture = api.resolve(query, reads)
         if fixture is None:
-            raise api.Refused(say.NO_FIXTURE)
+            raise api.Refused(api.no_fixture_line(reads))
         if part == "list":
             slot = (params.get("list") or "").strip().upper()
             if slot not in ROLE_NAMES:

@@ -28,6 +28,7 @@ __all__ = [
     "GO_TO_DATE", "Answer", "long_day", "short_day", "season_of", "round_label", "count_line",
     "answer", "empty_day", "next_matches", "filter_empty", "future_season", "past_season",
     "sources_line", "in_play_tab", "announce_result", "announce_goal", "result_phrase",
+    "followed_next", "followed_unknown", "followed_more", "FOLLOWED_SHOWN", "FOLLOWING_PAGE",
 ]
 
 TITLE = "Matches"
@@ -365,6 +366,29 @@ def answer(day: date, today: date, *, on_day: Match | None, events: Sequence[Goa
 
 def empty_day(day: date) -> str:
     return f"No matches in the competitions this site reads on {long_day(day)}."
+
+
+def followed_next(club: str, day: date, home: str, away: str, clock: str | None) -> str:
+    """Task 5 (V1-B1-05): where none of the followed clubs plays on the shown day, each one's
+    next match held: "Norte play next on Saturday 28 November: Real Madrid v Norte, 21:00
+    Madrid time." (no time where none is confirmed)."""
+    at = f", {clock} Madrid time" if clock else ""
+    return f"{club} play next on {long_day(day)}: {home} v {away}{at}."
+
+
+def followed_unknown(club: str | None) -> str:
+    """A followed club whose next match isn't held here: Following says it."""
+    return (f"{club}’s next match is on Following." if club
+            else "The next match of a club you follow is on Following.")
+
+
+def followed_more(n: int) -> str:
+    return f"And {n} more on Following."
+
+
+FOLLOWING_PAGE = "Open Following"
+FOLLOWED_SHOWN = 3
+"""At most this many followed clubs' next matches in Matches' Following group."""
 
 
 def next_matches(day: date) -> str:

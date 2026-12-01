@@ -1059,6 +1059,86 @@
     display: none;
   }
 
+  /* A phone (W02, Phase V): only the result (or "v", or the kick-off clock) sits between the
+     plates; every word of the centre (the status, half-time, the day, "Starts in") takes its
+     own row across the card under the names, so a long status ("Postponed, as the source
+     reports") never runs over a plate or a name. The rows carry no gap of their own (a state
+     leaves some empty); each line keeps its distance with a margin. Names wrap between words,
+     never inside one; four columns let the scorers of each side share the width in halves. */
+  @media (max-width: 640px) {
+    .ui-scoreline {
+      grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+      grid-template-areas:
+        "eyebrow eyebrow eyebrow eyebrow"
+        "home centre centre away"
+        "status status status status"
+        "ht ht ht ht"
+        "until until until until"
+        "note note note note"
+        "home-goals home-goals away-goals away-goals"
+        "when when when when"
+        "actions actions actions actions";
+      row-gap: 0;
+    }
+
+    .ui-scoreline > .season-eyebrow {
+      margin-bottom: var(--space-3);
+    }
+
+    .ui-scoreline-centre {
+      display: contents;
+    }
+
+    .ui-scoreline-centre > .ui-scoreline-result {
+      grid-area: centre;
+      align-self: start;
+      justify-self: center;
+      /* Level with the middle of the plates (48 px on a phone). */
+      min-height: 48px;
+      align-items: center;
+    }
+
+    .ui-scoreline-centre > .ui-status {
+      grid-area: status;
+      justify-self: center;
+      margin-top: var(--space-3);
+    }
+
+    .ui-scoreline-centre > .ui-scoreline-ht {
+      grid-area: ht;
+      margin-top: var(--space-2);
+    }
+
+    .ui-scoreline-centre > .ui-scoreline-until {
+      grid-area: until;
+      justify-self: center;
+      margin-top: var(--space-1);
+    }
+
+    .ui-scoreline > .ui-scoreline-note {
+      grid-area: note;
+      margin-top: var(--space-2);
+    }
+
+    .ui-scoreline-team .ui-club-name {
+      overflow-wrap: break-word;
+      word-break: normal;
+      hyphens: manual;
+    }
+
+    .ui-scoreline-goals {
+      margin-top: var(--space-3);
+    }
+
+    .ui-scoreline-when {
+      margin: var(--space-3) 0 0;
+    }
+
+    .ui-scoreline-actions {
+      margin-top: var(--space-3);
+    }
+  }
+
   @media (min-width: 641px) {
     .ui-scoreline {
       --hero-circle: 118px;
@@ -1787,6 +1867,20 @@
     max-width: 100%;
     white-space: normal;
     text-align: center;
+  }
+
+  /* ============================================================== script off */
+
+  /* A Follow star and a "Copy link" button work only with the script (the kit keeps the list
+     on this device and copies the link); without it they would be shown and do nothing (N-W01,
+     Phase V), so they are not shown. A Copy link written as a link (the builder's) stays: it
+     opens the address it copies. Important, so no page's own layout of its actions can show
+     them again. */
+  @media (scripting: none) {
+    button.ui-follow,
+    button.page-copy {
+      display: none !important;
+    }
   }
 
   /* ============================================================== moving between pages */

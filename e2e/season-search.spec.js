@@ -110,8 +110,22 @@ test('the header searches from any other page, with suggestions, and Enter shows
   expect(errors).toEqual([]);
 });
 
-test('between 961 and 1279 px and on a phone the header holds a 44 px search link', async ({ page }) => {
-  for (const [width, height] of [[1100, 800], [390, 844], [320, 700]]) {
+// Re-pinned in wave V2 (C10, Phase V decisions): the field shows from 1100 px, where it fits
+// beside the five destinations; the icon link stays from 961 to 1099 px and on a phone.
+test('from 1100 px the header holds the field beside the destinations, without overlap', async ({ page }) => {
+  for (const width of [1100, 1180, 1279, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/competitions');
+    await expect(page.locator('.site-search .site-search-input')).toBeVisible();
+    const [nav, form] = await Promise.all([page.locator('.site-nav').boundingBox(), page.locator('.site-search').boundingBox()]);
+    expect(form.x, `${width}`).toBeGreaterThan(nav.x + nav.width + 16);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.locator('.site-search-link')).toBeHidden();
+  }
+});
+
+test('between 961 and 1099 px and on a phone the header holds a 44 px search link', async ({ page }) => {
+  for (const [width, height] of [[1024, 800], [1099, 800], [390, 844], [320, 700]]) {
     await page.setViewportSize({ width, height });
     await page.goto('/competitions');
     await expect(page.locator('.site-search')).toBeHidden();

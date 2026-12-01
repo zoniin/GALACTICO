@@ -490,7 +490,23 @@ def test_another_clubs_matches_tab_reads_his_list_once_on_first_opening(site):
     assert [c for c in asked if "/persons/71012/matches" in c] and len(asked) <= (
         view.CAP + view.MATCHES_EXTRA)
     assert html.unescape(copy.NAMED_SUBTITLE) in html.unescape(reply.text)
-    assert copy.NO_NAMED in html.unescape(reply.text)  # the world names him for none
+    # The world names him for none: said for the list's own scope (V1-B1-06), never "no
+    # match of this season", and the scope is said under the subtitle.
+    assert copy.NO_NAMED_SCOPED in html.unescape(reply.text)
+    assert copy.NO_NAMED not in html.unescape(reply.text)
+    assert copy.NAMED_SCOPE in html.unescape(reply.text)
+
+
+def test_a_champions_league_club_from_another_league_says_its_league_is_not_listed(site):
+    """V1-B1-06: a Champions League club's player whose league is not La Liga: the list holds
+    his Champions League matches only, and the tab says his league's are not in it."""
+    page(site, "/players/71042-ciro-duna")
+    reply = site.get("/api/season/players/71042-ciro-duna/panel?tab=matches")
+    assert reply.status_code == 200
+    text = html.unescape(reply.text)
+    assert copy.LEAGUE_NOT_LISTED in text and copy.NO_NAMED not in text
+    assert 'data-goals="unknown"' not in text          # C08: no Goals column of dashes
+    assert scan_labels([copy.NAMED_SCOPE, copy.NO_NAMED_SCOPED, copy.LEAGUE_NOT_LISTED]) == []
 
 
 def test_a_club_outside_la_liga_and_the_champions_league_is_said_so_with_no_request(site):
@@ -684,7 +700,8 @@ def test_without_football_data_a_madrid_player_reads_from_wikipedia_alone():
         assert html.unescape(view.ABOUT_NO_FD) in html.unescape(text)
         assert scan_labels(visible_text(main_of(text))) == []
         # Another club's player isn't in the sources this app reads.
-        assert client.get(STRIKER, headers=BROWSER).status_code == 404
+        # A football-data.org key with the source off can't be read right now (V1-R-20, V2).
+    assert client.get(STRIKER, headers=BROWSER).status_code == 503
 
 
 def test_football_datas_credit_is_in_the_footer_where_its_data_shows(site):
@@ -693,3 +710,85 @@ def test_football_datas_credit_is_in_the_footer_where_its_data_shows(site):
     assert FD_ATTRIBUTION in footer and text.count(FD_ATTRIBUTION) == 1
     reply = data(site, "/api/season" + KAI)
     assert "football_data_org" in reply["credits"] and "wikipedia" in reply["credits"]
+
+
+def test_a_scorers_list_not_read_is_not_said_to_record_none():
+    """R8 (V1-R-09): the Champions League scorers list not read (it fails here), so Real
+    Madrid's keeper's assists there are "not read yet", not "none recorded"; La Liga's list is
+    read without him, which is "none recorded"."""
+    world = sample()
+    world.fail["/competitions/CL/scorers"] = "throttled"
+    with TestClient(app_for(world)) as client:
+        reply = data(client, "/api/season/players/70001-inaki-portero")
+        text = html.unescape(page(client, KEEPER))
+    found = next(v for k, v in _walk(reply) if k == "lists_unread")
+    assert "champions-league" in found and "la-liga" not in found
+    assert copy.lists_unread(["Champions League"]) in text
+    assert NONE_RECORDED in text      # La Liga's list read, he is not on it
+    assert scan_labels([copy.lists_unread(["Champions League", "La Liga"])]) == []
+
+
+def _walk(node, key=None):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield k, v
+            yield from _walk(v, k)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v, key)
+
+
+def test_each_bar_is_scaled_to_the_most_in_its_column_and_says_so():
+    """C07: appearances and goals each on their own scale, said in words."""
+    rows = [{"competition": "la-liga", "appearances": 2, "goals": 1},
+            {"competition": "copa-del-rey", "appearances": 1, "goals": 0}]
+    drawn = view._bars(rows)
+    apps = re.findall(r'class="pl-bar-apps"[^>]*width="([\d.]+)%"', drawn)
+    goals = re.findall(r'class="pl-bar-goals"[^>]*width="([\d.]+)%"', drawn)
+    assert apps == ["100.0", "50.0"] and goals == ["100.0"]
+    assert copy.BARS_SCALE in drawn and scan_labels([copy.BARS_SCALE]) == []
+
+
+@pytest.mark.parametrize("kind", ["throttled", "unavailable"])
+def test_football_data_failing_cold_falls_back_to_the_free_sources(kind):
+    """PLAN 3.5, V1-A2-03: football-data.org answers 429 (or 5xx) on every path, nothing
+    held: the front door, Real Madrid's page and a Real Madrid player's page answer 200 from
+    the free sources and Wikipedia, say so, and are served degraded."""
+    world = sample()
+    if kind == "unavailable":
+        v4.ERRORS.setdefault("unavailable", (503, "Service unavailable."))
+    world.fail["/"] = kind
+    with TestClient(app_for(world)) as client:
+        for path in ("/", "/teams/86-real-madrid", KEEPER):
+            reply = client.get(path, headers=BROWSER, follow_redirects=False)
+            if reply.status_code == 307:
+                # The key's form follows the source's state: a hop no one keeps (V1-A2-02).
+                assert reply.headers["cache-control"] == "no-store"
+                assert "vercel-cdn-cache-control" not in reply.headers
+                reply = client.get(reply.headers["location"], headers=BROWSER,
+                                   follow_redirects=False)
+            assert reply.status_code == 200, (path, reply.status_code, reply.text[:200])
+            assert reply.headers["vercel-cdn-cache-control"].startswith("s-maxage=30,"), path
+            assert "stale-while-revalidate" not in reply.headers["vercel-cdn-cache-control"]
+        text = html.unescape(client.get("/teams/86-real-madrid", headers=BROWSER).text)
+        assert "football-data.org can’t be reached right now" in text
+        keeper = html.unescape(client.get(KEEPER, headers=BROWSER, follow_redirects=True).text)
+        assert "Inaki Portero" in keeper or "Iñaki Portero" in keeper
+
+
+def test_a_hop_between_a_football_data_key_and_a_slug_is_never_kept(site):
+    """V1-A2-02: the key's form follows whether football-data.org answers, so the hop between
+    a slug and an FD key is a 307 nothing keeps (no max-age, no CDN lifetime); a spelling fix
+    of the same key stays a 308."""
+    page(site, KEEPER)
+    hop = site.get("/players/inaki-portero", headers=BROWSER, follow_redirects=False)
+    assert hop.status_code == 307 and hop.headers["location"] == KEEPER
+    assert hop.headers["cache-control"] == "no-store"
+    assert "vercel-cdn-cache-control" not in hop.headers and "max-age" not in str(hop.headers)
+    spelled = site.get("/players/70001-Inaki-Portero", headers=BROWSER, follow_redirects=False)
+    assert spelled.status_code == 308
+    with TestClient(app_for(None)) as keyless:
+        back = keyless.get(KEEPER, headers=BROWSER, follow_redirects=False)
+        assert back.status_code in (307, 503)
+        if back.status_code == 307:
+            assert back.headers["cache-control"] == "no-store"

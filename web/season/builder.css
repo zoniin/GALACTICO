@@ -302,12 +302,17 @@
     min-width: 0;
   }
 
+  /* A club's name wraps to a second line rather than being cut ("Real Socie…", N-W07,
+     Phase V); past two lines it is cut. */
   .bd-fixture-name {
+    display: -webkit-box;
     min-width: 0;
     overflow: hidden;
     font: var(--weight-bold) var(--text-lg) / 1.1 var(--font-display);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: break-word;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .bd-fixture-meta {
@@ -393,8 +398,13 @@
     cursor: pointer;
   }
 
+  /* The radio covers its label, unseen: the label is the target, and so is the radio. */
   .bd-venue input {
     position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
     opacity: 0;
     pointer-events: none;
   }
@@ -1756,6 +1766,18 @@
     font-size: var(--text-sm);
   }
 
+  /* The formation rule's definition behind a disclosure (C25, Phase V): the page's own
+     disclosure (ui-disclosure), one quiet line under the comparison that opens to the rule's
+     words, so the sentence and its mini boards sit together. */
+  .bd-rule-why {
+    max-width: 90ch;
+    margin: 0;
+  }
+
+  .bd-rule-why .bd-rule-sentence {
+    margin: 0;
+  }
+
   .bd-minis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -1937,19 +1959,29 @@
     gap: var(--space-2);
   }
 
+  /* Each swatch is drawn as the dots are, on a chip of the pitch's green (N-W04, Phase V: on
+     the light page a white disc read as hollow and a dark one as filled). */
   .bd-dot-key {
-    display: inline-block;
+    display: inline-grid;
     flex: none;
-    width: 16px;
-    height: 16px;
-    border: 3px solid var(--pitch-field-1);
+    place-items: center;
+    width: 26px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--pitch-field-1);
+  }
+
+  .bd-dot-key::before {
+    content: "";
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--pitch-text);
     border-radius: 50%;
     background: var(--pitch-text);
   }
 
-  .bd-dot-key[data-hollow] {
+  .bd-dot-key[data-hollow]::before {
     background: var(--pitch-bar);
-    box-shadow: inset 0 0 0 2px var(--pitch-text);
   }
 
   /* ------------------------------------------------------------ the reader's own rule (L5-B)
@@ -2638,14 +2670,38 @@
     font-size: var(--text-sm);
   }
 
+  /* The bench as one row of plates (C25, Phase V: dense and calm below the board): each
+     plate as wide as its number and name, the row wrapping. */
   .bd-bench-row {
-    display: grid;
-    align-items: start;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
     gap: var(--space-2);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .bd-bench-row > .bd-reserve-item {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .bd-bench-row .bd-reserve {
+    width: auto;
+    min-width: 128px;
+  }
+
+  /* A phone: two plates to a line, each half the row. */
+  @media (max-width: 480px) {
+    .bd-bench-row > .bd-reserve-item {
+      flex: 0 1 calc(50% - var(--space-1));
+    }
+
+    .bd-bench-row .bd-reserve {
+      width: 100%;
+      min-width: 0;
+    }
   }
 
   .bd-reserve-item {
@@ -3016,8 +3072,10 @@
       justify-self: start;
     }
 
+    /* The where line keeps to its own width and wraps (W09, Phase V: at 320 px a long "In
+       the XI at left centre-back" took the row and the name was painted under it). */
     .bd-list-players > li {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
       grid-template-areas: "name where" "facts facts";
     }
 
@@ -3028,10 +3086,23 @@
     .bd-list-where {
       grid-area: where;
       text-align: right;
+      overflow-wrap: break-word;
     }
 
     .bd-list-facts {
       grid-area: facts;
+    }
+  }
+
+  /* A narrow phone: the where line under the name, never beside it. */
+  @media (max-width: 479px) {
+    .bd-list-players > li {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "name" "where" "facts";
+    }
+
+    .bd-list-where {
+      text-align: left;
     }
   }
 
@@ -3190,7 +3261,9 @@
     .bd-floor-select,
     .bd-why-whole,
     .bd-reserve-undo,
-    .bd-family-link {
+    .bd-family-link,
+    .bd-field .ui-select,
+    .bd-venue {
       min-height: var(--target-touch);
     }
 
@@ -3314,6 +3387,13 @@
   @media (max-width: 360px) {
     .bd-minis {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* The rule's comparison takes its own row ("within the first" was cut to "within the fi",
+       N-W06, Phase V); the number keeps its row beside nothing. */
+    .bd-mine-op,
+    .bd-mine-value {
+      grid-column: 1 / -1;
     }
 
     .bd-slot .ln-plate small {

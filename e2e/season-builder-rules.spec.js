@@ -176,14 +176,17 @@ test('the rules against the next fixtures are links that keep them; the fixture 
   await warm(page, PATH + '?fixture=100009&rule=' + SEVERAL);
   await page.goto(PATH + '?rule=' + SEVERAL);
   const runs = page.locator('.bd-mine-run');
-  await expect(runs).toHaveCount(3);
+  // Re-pinned in wave V2 (C24, the rich stub): Real Madrid's next fixtures go past Norte, so
+  // the rules run against five of them (Norte twice, Test Porto, Ribera, A FC).
+  await expect(runs).toHaveCount(5);
   await expect(runs.nth(0)).toHaveAttribute('aria-current', 'true');
   await expect(runs.nth(0).locator('.bd-mine-run-shape')).toHaveText('4-2-3-1');
   await expect(runs.nth(0).locator('.bd-mine-run-tag')).toHaveText('Rule 2');
   await expect(runs.nth(0).locator('.bd-mine-run-here')).toHaveText('Shown above');
   await expect(runs.nth(1).locator('.bd-mine-run-here')).toHaveCount(0);
-  await expect(runs.nth(2)).toHaveAttribute('data-applies', 'no');
-  await expect(runs.nth(2).locator('.bd-mine-run-shape')).toHaveText('No rule applies');
+  await expect(runs.nth(2)).toHaveAttribute('data-applies', 'yes');
+  await expect(runs.nth(3)).toHaveAttribute('data-applies', 'no');
+  await expect(runs.nth(3).locator('.bd-mine-run-shape')).toHaveText('No rule applies');
   const seen = await asks(page, () => runs.nth(1).click());
   expect(seen).toEqual([PANEL + '?fixture=100009&rule=' + SEVERAL]);
   await expect(page).toHaveURL(PATH + '?fixture=100009&rule=' + SEVERAL);

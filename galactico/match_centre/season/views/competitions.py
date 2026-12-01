@@ -53,6 +53,7 @@ from ..budget import DEFERRED_LINE, Deferred, RequestBudget
 from ..catalog import CATALOG_GATES, CREDIT_ORDER, SCORERS_ORDER, Catalog
 from ..competitions import BY_SLUG, COMPETITIONS, CompetitionConfig, season_year
 from ..competitions import competition as competition_object
+from ..football_data import OFF_LINE as REFUSED_LINE
 from ..football_data import Unknown, madrid_day
 from ..keys import MADRID_KEY, fold
 from ..model import (
@@ -648,6 +649,7 @@ async def _league_row(catalog: Catalog, reads: Reads, config: CompetitionConfig,
                       comp: Competition, now: datetime, *, madrid: bool) -> LeagueRow | None:
     """One competition's row of Leagues, or ``None`` where the sources can't reach it."""
     row = LeagueRow(config=config, competition=comp)
+    down = len(reads.down)
     try:
         if config.madrid_only:
             season_view = await _try(reads, lambda: catalog.season_matches(config.slug))
@@ -665,6 +667,11 @@ async def _league_row(catalog: Catalog, reads: Reads, config: CompetitionConfig,
                 season_view = await _held(reads, lambda: catalog.season_matches(config.slug))
             row.matches = list(season_view.value) if season_view else []
     except (Unknown, NoSeason):
+        return None
+    if (row.table is None and not row.matches and not config.madrid_only
+            and REFUSED_LINE in reads.down[down:]):
+        # The source refuses it right now and nothing is held: no row, so Leagues never
+        # links a page that can't answer (V1-R-07); it comes back once read.
         return None
     rows = list(row.table.rows) if row.table else []
     row.clubs = len(rows)

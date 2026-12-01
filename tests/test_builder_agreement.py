@@ -1079,6 +1079,15 @@ def test_the_builder_prints_e14s_committed_about_lines_in_the_pipelines_words():
     intro, *rest = say.AGREEMENT
     assert rest == [*lines, *withdrawn]
     assert intro.startswith("A registered check compares")
+    # What the page prints: the scope line first (a Phase V decision, V1-B2-09), the
+    # registered lines, then the product's own line on Rotation (V1-B2-13).
+    # Root step V3 (D01): the product's amendment line closes the block.
+    assert (say.E14_SCOPE, *say.AGREEMENT, say.ROTATION_NO_FAULT,
+            c.AMENDED_LINE) == say.AGREEMENT_SHOWN
+    assert scan_labels([c.AMENDED_LINE]) == []
+    assert "real 2026/27 season" in say.E14_SCOPE and not any(
+        ch.isdigit() for ch in say.E14_SCOPE.replace("2026/27", "").replace("E-14", ""))
+    assert scan_labels([say.E14_SCOPE, say.ROTATION_NO_FAULT]) == []
     assert E.ABOUT_DENIAL in say.AGREEMENT and E.ABOUT_BOUND in say.AGREEMENT
     for line in say.AGREEMENT:
         assert scan_labels([line]) == [], line

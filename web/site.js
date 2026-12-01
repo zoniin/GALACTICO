@@ -39,10 +39,28 @@
    the fixture's own day; without an instant, the time as the source published it, marked as
    such. Formatting a time is not a sentence (R10): the words about the match are the server's.
 
+   Moving between pages. A cross-document view transition the browser aborts (a phone's
+   viewport changing under it) rejects its promises; this script runs in <head>, before the
+   first render, so its handlers are there when the arriving page's transition starts, before
+   a page's deferred script could listen (W05, Phase V). They only catch: what moves is the
+   season pages' kit's.
+
    Declares one global, Site. */
 (function () {
   'use strict';
   var MIN = 12;
+
+  function quiet() {}
+  function caught(event) {
+    var transition = event.viewTransition;
+    if (!transition) return;
+    ['ready', 'finished', 'updateCallbackDone'].forEach(function (name) {
+      var promise = transition[name];
+      if (promise && typeof promise.then === 'function') promise.then(quiet, quiet);
+    });
+  }
+  window.addEventListener('pagereveal', caught);
+  window.addEventListener('pageswap', caught);
   var ARCHIVE_MISSING = "The 2017/18 archive isn't installed on this server.";
   var SETUP = 'https://github.com/zoniin/GALACTICO#running-it';
   var natural = new WeakMap();

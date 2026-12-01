@@ -398,7 +398,7 @@ def test_h2h_counts_the_match_list_and_never_the_aggregates_block():
     found = derive.h2h(MADRID_KEY, "90001-a-fc", rows, BEFORE)
     assert (found.meetings, found.wins, found.draws, found.losses) == (1, 1, 0, 0)
     assert "aggregates" not in {f for m in rows for f in to_json(m)}
-    assert found.span == "Meetings in La Liga since 2026/27 (football-data.org)."
+    assert found.span == "Meetings in La Liga in 2026/27 (football-data.org)."
     assert found.empty is None and found.before == "2026-11-28"
 
 
@@ -435,8 +435,11 @@ def test_h2h_dedupes_by_day_and_clubs_keeps_football_data_and_prints_its_span():
         "real-madrid-v-a-fc-2015-10-03",
     ]
     assert (found.meetings, found.wins, found.draws, found.losses) == (5, 2, 2, 1)
-    assert found.span == ("Meetings in La Liga since 2015/16 (OpenFootball), and in La Liga "
-                          "and the Champions League since 2023/24 (football-data.org).")
+    # Each held range is named, so the seasons not held (2016/17 to 2022/23, 2024/25 and
+    # 2025/26) show as gaps (V1-R-04).
+    assert found.span == ("Meetings in La Liga in 2015/16 (OpenFootball), and in La Liga "
+                          "and the Champions League in 2023/24 and in 2026/27 "
+                          "(football-data.org).")
     assert found.providers == ("openfootball", "football_data_org")
     # From the other club's side, the counts turn round.
     other = derive.h2h(A_FC.short, MADRID_KEY, rows, BEFORE)
@@ -448,8 +451,8 @@ def test_h2h_with_no_meeting_says_so_for_its_span():
     none = derive.h2h("90002-norte", "90001-a-fc", rows, date(2026, 8, 1))
     assert none.meetings == 0 and none.matches == ()
     assert none.empty == "No meeting in the free sources since 2015/16."
-    assert none.span == ("Meetings in La Liga since 2015/16 (OpenFootball), and in La Liga "
-                         "since 2026/27 (football-data.org).")
+    assert none.span == ("Meetings in La Liga in 2015/16 (OpenFootball), and in La Liga "
+                         "in 2026/27 (football-data.org).")
     apart = derive.h2h(MADRID_KEY, "90021-test-albion", sample_fd(), BEFORE)
     assert apart.span == ("The free sources this site reads hold no competition with both "
                           "clubs in it.")
@@ -784,3 +787,25 @@ def test_the_licence_guard_passes_the_new_files():
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
     assert guard.check([SEASON / "derive.py", Path(__file__).resolve()]) == []
+
+
+def test_the_h2h_span_names_each_held_range_so_a_gap_shows():
+    """V1-R-04: OpenFootball's La Liga files from 2012/13 to 2022/23 and football-data.org's
+    current season only: the span names both ranges, never "since 2012/13" as if whole."""
+    old = []
+    for year in range(2012, 2023):
+        old += [moved(m, "openfootball") for m in fd(
+            v4.match(9000 + year, f"{year}-10-03T18:00:00Z", MADRID, A_FC, status="FINISHED",
+                     result=(1, 0)), season=year)]
+    current = fd(v4.match(9100, "2026-09-03T18:00:00Z", A_FC, MADRID, status="FINISHED",
+                          result=(0, 1)), season=2026)
+    found = derive.h2h(MADRID_KEY, "90001-a-fc", old + current, BEFORE)
+    assert found.meetings == 12
+    assert found.span == ("Meetings in La Liga from 2012/13 to 2022/23 (OpenFootball), and in "
+                          "La Liga in 2026/27 (football-data.org).")
+    # A run that reaches the latest season held reads "since".
+    more = fd(v4.match(9101, "2025-09-03T18:00:00Z", A_FC, MADRID, status="FINISHED",
+                       result=(0, 1)), season=2025)
+    assert derive.h2h(MADRID_KEY, "90001-a-fc", old + current + more, BEFORE).span == (
+        "Meetings in La Liga from 2012/13 to 2022/23 (OpenFootball), and in La Liga since "
+        "2025/26 (football-data.org).")

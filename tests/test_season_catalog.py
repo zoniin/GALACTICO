@@ -343,8 +343,11 @@ def test_a_competition_football_data_does_not_reach_and_a_gated_one_are_unknown(
     s.world.fail = {"/competitions/PD/": "restricted"}
     found = run(s.catalog.season_matches("la-liga"))
     assert {m.fd_id for m in found.value} == {None}, "403: the free feeds carry La Liga"
-    with pytest.raises(Unknown):
+    # A 403 for a competition the site lists is an outage held briefly (V1-A2-15), never
+    # "not covered" for a day; the free feeds don't carry the Eredivisie.
+    with pytest.raises(FeedError) as refused:
         run(s.catalog.season_matches("eredivisie"))
+    assert not isinstance(refused.value, Unknown)
     for slug in ("copa-libertadores", "europa-league", "no-such-league"):
         with pytest.raises(NotCovered):
             run(s.catalog.season_matches(slug))
@@ -877,3 +880,43 @@ def test_appearances_are_keyed_as_the_catalogue_keys_matches_and_players():
     assert {a.person.key for a in view.value.appearances} == {"70017-kai-delantero"}
     assert cat.NO_APPEARANCES not in view.missing
 
+
+
+def test_without_football_data_real_madrids_fixture_to_come_takes_the_articles_date():
+    """V1-R-08: OpenFootball's file dates Real Madrid's fixture later than the season
+    article's box (a match brought forward); without football-data.org the box's date wins
+    for Real Madrid's fixture, said in the freshness line; a box the file lacks is added."""
+    from dataclasses import replace as changed
+    from datetime import date as day_
+
+    from test_builder_facts import ARCO, Season
+
+    from galactico.match_centre.season import catalog as cat_mod
+    from galactico.match_centre.season.wiki_season import MADRID_REF
+
+    season = Season()
+    row = changed(season._match(day_(2026, 12, 6), ARCO, MADRID_REF, "la-liga", result=None,
+                                fd=False))
+    box = changed(season._match(day_(2026, 12, 2), ARCO, MADRID_REF, "la-liga", result=None,
+                                fd=False), key="arco-v-real-madrid-2026-12-02")
+    extra = changed(season._match(day_(2026, 12, 9), MADRID_REF, ARCO, "champions-league",
+                                  result=None, fd=False))
+
+    class Facts:
+        matches = (box,)
+
+    s = build(key=None)
+
+    async def facts(trace, required=False):
+        return Facts()
+
+    s.catalog._facts = facts
+    trace = cat_mod._Trace(today=day_(2026, 11, 30))
+    out = run(s.catalog._boxed(trace, "la-liga", [row]))
+    assert len(out) == 1 and out[0].key == row.key
+    assert cat_mod._match_day(out[0]) == "2026-12-02"
+    assert cat_mod.BOXED_LINE in trace.lines
+    Facts.matches = (extra,)
+    added = run(s.catalog._boxed(cat_mod._Trace(today=day_(2026, 11, 30)), "champions-league",
+                                 []))
+    assert [m.key for m in added] == [extra.key]

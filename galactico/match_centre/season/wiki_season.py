@@ -71,7 +71,8 @@ __all__ = [
     "Column", "StatsRow", "Stats", "ParseFailure", "Stamps", "ArticleRef", "Box",
     "MadridSeasonFacts", "efs_columns", "efs_rows", "statistics", "discipline", "ranked",
     "clean_sheets", "boxes", "transfers", "stamps", "squad_entries", "season_lines",
-    "read_article", "article_for", "MadridSeason",
+    "read_article", "article_for", "MadridSeason", "FeedError", "WIKI_WAIT", "WikiWait",
+    "wiki_refusal",
 ]
 
 PROVIDER = "wikipedia"
@@ -1036,10 +1037,22 @@ class MadridSeason:
             html = revid = None
             try:
                 response = await client.get(API, params=_parse_params(title))
+            except httpx.HTTPError:
+                response = None
+            # Wikipedia asking this site to wait (a 429, a 5xx, a maxlag error) is not asked
+            # again another way: the read fails and is held for its Retry-After (N-G07).
+            waiting = (wiki_refusal(response, "Wikipedia’s season article couldn’t be read.")
+                       if response is not None else None)
+            if waiting is not None:
+                raise waiting
+            try:
+                if response is None:
+                    raise FeedError("Wikipedia’s season article couldn’t be read.")
                 response.raise_for_status()
                 wikitext, html, revid = _parsed(response.json())
             except (httpx.HTTPError, ValueError, FeedError):
-                # api.php turned the request away: the wikitext alone, as positions() does.
+                # A reply api.php gave but that can't be used: the wikitext alone, as
+                # positions() does.
                 response = await client.get(RAW, params={"title": title, "action": "raw"})
                 response.raise_for_status()
                 wikitext = response.text
@@ -1112,6 +1125,45 @@ def _newest(payload: object) -> int | None:
             if isinstance(revid, int) and not isinstance(revid, bool):
                 return revid
     return None
+
+
+WIKI_WAIT = 60
+"""Seconds a read is held when Wikipedia asks this site to wait and says not how long."""
+
+WIKI_WAIT_MOST = 900
+"""The longest a ``Retry-After`` holds a read (a quarter of an hour)."""
+
+
+class WikiWait(FeedError):
+    """Wikipedia asked this site to wait: a 429, a 5xx or a ``maxlag`` error. It carries
+    ``retry_after``, which ``FeedCache`` holds the read for, and no second request is made
+    another way (``index.php?action=raw``) in the meantime (N-G07, V1-A2-10, V1-R-11)."""
+
+    def __init__(self, message: str, retry_after: float) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def wiki_refusal(response: httpx.Response,
+                 message: str = "Wikipedia couldn’t be read.") -> WikiWait | None:
+    """``WikiWait`` where ``response`` asks this site to wait, else ``None`` (a 200 whose body
+    can't be used, or a 404, is the reader's own to handle)."""
+    status = response.status_code
+    waiting = status == 429 or status >= 500
+    if not waiting and status == 200:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        error = payload.get("error") if isinstance(payload, dict) else None
+        waiting = isinstance(error, dict) and error.get("code") == "maxlag"
+    if not waiting:
+        return None
+    try:
+        wait = float(response.headers.get("retry-after", ""))
+    except ValueError:
+        wait = WIKI_WAIT
+    return WikiWait(message, min(max(wait, 1.0), WIKI_WAIT_MOST))
 
 
 def _parse_params(title: str) -> dict[str, str]:

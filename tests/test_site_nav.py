@@ -279,8 +279,9 @@ def test_the_header_search_is_a_get_form_with_a_magnifier_and_a_hidden_label():
         assert "site-search" not in site_nav.header_markup(spec, ALL_ROUTES - {"/search"},
                                                            today=today)
     assert scan_labels([site_nav.SEARCH_LABEL]) == []
-    # The sheet shows the field from 1280 px (and between 641 and 960), the icon link from 961
-    # to 1279 px and on a phone, the link 44 px square.
+    # The sheet shows the field from 1100 px (and between 641 and 960), the icon link from 961
+    # to 1099 px and on a phone, the link 44 px square. Re-pinned in Phase V (C10, "Phase V
+    # decisions"): the 961-1279 block keeps the icon; a later 1100-1279 block shows the field.
     sheet = (ROOT / "web" / "components.css").read_text(encoding="utf-8")
     for query in ("@media (min-width: 961px) and (max-width: 1279px) {",
                   "@media (max-width: 640px) {"):
@@ -288,6 +289,10 @@ def test_the_header_search_is_a_get_form_with_a_magnifier_and_a_hidden_label():
         rules = sheet[narrow:sheet.index("}\n  }", narrow)]
         assert ".site-search {\n      display: none;" in rules, query
         assert ".site-search-link {\n      display: inline-grid;" in sheet[narrow:], query
+    wide = sheet.index("@media (min-width: 1100px) and (max-width: 1279px) {")
+    assert wide > sheet.index("@media (min-width: 961px) and (max-width: 1279px) {")
+    rules = sheet[wide:sheet.index("}\n  }", wide)]
+    assert ".site-search {\n      display: flex;" in rules
     link = sheet[sheet.index("  .site-search-link {"):]
     assert "width: var(--target-touch);" in link[:400] and "height: var(--target-touch);" in \
         link[:400]

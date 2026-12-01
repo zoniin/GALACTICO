@@ -65,7 +65,7 @@ __all__ = [
     "ALLOW", "OTHER_LINES",
     "Criterion", "CATALOGUE", "WINDOWS", "DEFAULT_WINDOW", "MAX_TOKENS", "MAX_FLOOR",
     "Token", "token_label", "direction_words", "Preset", "PRESETS", "DEFAULT_PRESET",
-    "E14_WITHDRAWN", "preset_withdrawn",
+    "E14_WITHDRAWN", "preset_withdrawn", "PRODUCT_AMENDED", "AMENDED_LINE", "offered",
     "WITHDRAWN_EXPERIENCE", "PRESET_RULE", "ORDER_RULE", "MISSING_RULE", "TIE_KEY",
     "MENU_ORDER", "Criteria", "Refusal", "normalise", "parse_token",
 ]
@@ -529,7 +529,8 @@ class Preset:
     withdrawn: str | None = None
 
 
-PRESET_RULE = "Every preset puts listed position first in each position’s list."
+PRESET_RULE = ("Every preset puts listed position first in each position’s list; Season use "
+               "and Recent appearances put one floor before it, players who have appeared.")
 ORDER_RULE = ("Each position’s list compares players on its first criterion and, where they "
               "are level, on the next, in the order you set. No criteria are added together.")
 MISSING_RULE = ("A missing value comes after every known one, in either direction; it is never "
@@ -558,12 +559,13 @@ PRESETS: dict[str, Preset] = {preset.id: preset for preset in (
            "for every position.",
            _every(*_SEASON)),
     Preset("recent", "Recent appearances",
-           "The last 6 matches and the last 6 matchday squads come first, then appearances in "
-           "all competitions.",
+           "After listed position, the last 6 matches and the last 6 matchday squads, then "
+           "appearances in all competitions.",
            _every("pos", "last", "named", "apps")),
     Preset("goals", "Goals",
-           "Goals come before appearances for midfielders, wide players and strikers; the "
-           "goalkeeper and the defence as in Season use.",
+           "After listed position, goals before appearances for midfielders, wide players and "
+           "strikers; the goalkeeper and the defence as in Season use: appearances in all "
+           "competitions, then the last 6 matches.",
            _split(_SEASON, ("pos", "goals", "apps"), ("pos", "goals", "goals_last", "apps"))),
     Preset("experience", "Caps and league games",
            "International caps and senior league appearances come first, then appearances in "
@@ -574,12 +576,13 @@ PRESETS: dict[str, Preset] = {preset.id: preset for preset in (
            "days before kick-off, then appearances in all competitions.",
            _every("pos", "named_last", "load-", "apps")),
     Preset("competition", "This competition",
-           "Appearances in this fixture’s competition come first; further forward, goals in it "
-           "next.",
+           "After listed position, appearances in this fixture’s competition; further forward, "
+           "goals in it next.",
            _split(("pos", "apps_comp", "apps"), ("pos", "apps_comp", "goals_comp", "apps"),
                   ("pos", "apps_comp", "goals_comp", "apps"))),
     Preset("band", "Against this part of the table",
-           "Appearances and goals against clubs in the opponent’s part of the table come first.",
+           "After listed position, appearances and goals against clubs in the opponent’s part "
+           "of the table.",
            _split(("pos", "band_apps", "apps"), ("pos", "band_apps", "band_goals", "apps"),
                   ("pos", "band_goals", "band_apps", "apps"))),
 )}
@@ -597,6 +600,36 @@ the pipeline's ``ABOUT_WITHDRAWN`` (a test holds them equal). Kept apart from ``
 the registered presets, which the protocol's config freezes, stay as registered; the product
 reads a preset's withdrawal through ``preset_withdrawn``. Its criteria stay in the catalogue,
 so a reader may still order a list by them."""
+
+
+PRODUCT_AMENDED: dict[str, Preset] = {preset.id: preset for preset in (
+    Preset("season", "Season use",
+           "Players who have appeared this season first, then listed position, then "
+           "appearances in all competitions, then the last 6 matches, for every position.",
+           _every("apps~1", *_SEASON)),
+    Preset("recent", "Recent appearances",
+           "Players who appeared in the last 6 matches first, then listed position, then the "
+           "last 6 matches and the last 6 matchday squads.",
+           _every("last~1", "pos", "last", "named")),
+)}
+"""The product's amendment to two registered presets (root step V3, D01; ADR-0038's Phase V
+note, in the form of Rotation's withdrawal). On the real season Season use put a forward with no
+appearance in 19 matches at left wing, because listed position led every list; these two now
+lead with a floor ("at least 1 appearance this season", "appeared in at least 1 of the last
+6"), then listed position. The registered presets stay as E-14's frozen config holds them
+(``PRESETS``, read by the pipeline); the product offers ``offered(id)``, and About says that
+E-14 checked the presets as registered. Each list keeps at most ``MAX_TOKENS``; Recent's last
+tie-break (appearances in all competitions) gives way to the floor."""
+
+AMENDED_LINE = ("Since that check, Season use and Recent appearances first put the players who "
+                "have appeared (this season, or in the last 6 matches), then listed position; "
+                "the figures above are for the presets as registered.")
+"""Printed after E-14's lines wherever they are (About, ``lines.agreement``)."""
+
+
+def offered(preset_id: str) -> Preset:
+    """The preset as the product offers it: the registered one, or its amendment."""
+    return PRODUCT_AMENDED.get(preset_id) or PRESETS[preset_id]
 
 
 def preset_withdrawn(preset_id: str) -> str | None:
@@ -723,6 +756,7 @@ def normalise(query: str | None, preset: str | None = None) -> Criteria | Refusa
                                f"for {FAMILY_WORDS[family]}.")
             tokens.append(token)
         given[family] = tuple(tokens)
+    chosen = offered(preset_id)
     lists = {family: given.get(family, chosen.lists[family]) for family in FAMILIES}
     query_out = ";".join(f"{family}:{','.join(token.text for token in lists[family])}"
                          for family in FAMILIES if lists[family] != chosen.lists[family])

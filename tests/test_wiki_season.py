@@ -393,12 +393,49 @@ def test_a_newer_revision_is_read_after_the_check_and_a_failure_serves_the_last(
     assert third.stamps.revision == 1000021 and third.warning
 
 
-def test_a_rate_limited_parse_falls_back_to_the_raw_wikitext():
-    upstream = Upstream(parse_status=429)
-    found = asyncio.run(ws.MadridSeason(transport=httpx.MockTransport(upstream)).facts(DAY))
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_rate_limited_parse_is_not_asked_again_another_way(status):
+    """Re-pinned in wave V2 (N-G07, V1-A2-10, V1-R-11): Wikipedia asking this site to wait
+    (a 429, a 5xx) is not answered with a second request to ``index.php?action=raw``; the
+    read fails, carrying the reply's ``Retry-After``, and the cache holds it that long."""
+    upstream = Upstream(parse_status=status)
+    season = ws.MadridSeason(transport=httpx.MockTransport(upstream))
+    with pytest.raises(ws.FeedError):
+        asyncio.run(season.facts(DAY))
     paths = [(r.url.path, r.url.params.get("action")) for r in upstream.requests]
-    assert paths == [("/w/api.php", "parse"), ("/w/index.php", "raw")]
-    assert all(r.headers["user-agent"] == AGENT["User-Agent"] for r in upstream.requests)
+    assert paths == [("/w/api.php", "parse")]
+    with pytest.raises(ws.FeedError):
+        asyncio.run(season.facts(DAY))
+    assert len(upstream.requests) == 1, "held, not asked again at once"
+
+
+def test_a_maxlag_reply_waits_its_retry_after_and_is_not_read_raw():
+    asked = []
+
+    def lagged(request):
+        asked.append(request)
+        return httpx.Response(200, json=wiki.maxlag_reply(), headers={"Retry-After": "7"})
+
+    error = ws.wiki_refusal(httpx.Response(200, json=wiki.maxlag_reply(),
+                                           headers={"Retry-After": "7"}))
+    assert error is not None and error.retry_after == 7
+    assert ws.wiki_refusal(httpx.Response(429, text=wiki.RATE_LIMITED)).retry_after == \
+        ws.WIKI_WAIT
+    assert ws.wiki_refusal(httpx.Response(200, json={"parse": {}})) is None
+    assert ws.wiki_refusal(httpx.Response(404)) is None
+    with pytest.raises(ws.FeedError):
+        asyncio.run(ws.MadridSeason(transport=httpx.MockTransport(lagged)).facts(DAY))
+    assert [r.url.path for r in asked] == ["/w/api.php"]
+
+
+def test_an_unusable_parse_reply_still_falls_back_to_the_raw_wikitext():
+    """The raw fallback stays for a 200 whose body can't be used."""
+    def broken(request):
+        if request.url.path == "/w/index.php":
+            return httpx.Response(200, text=wiki.sample_article())
+        return httpx.Response(200, json={"parse": {}})
+
+    found = asyncio.run(ws.MadridSeason(transport=httpx.MockTransport(broken)).facts(DAY))
     # The wikitext's facts stand; the squad list (HTML only) is said to be missing.
     assert found.squad == () and found.lines and found.matches
     assert found.stamps.revision is None

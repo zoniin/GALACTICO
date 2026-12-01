@@ -33,12 +33,13 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
-from .keys import KEY, legacy, slugify
+from .keys import KEY, legacy, parse, slugify
 from .model import Match
 
 __all__ = [
     "FIXED", "SLASHED", "ENTITY_PREFIXES", "SEARCH_TYPES", "SEARCH_ALIASES", "Q_LIMIT",
-    "ID_LIMIT", "REDIRECT_LIFETIME", "PRIVATE_LIFETIME", "permanent", "spelling", "settle",
+    "ID_LIMIT", "REDIRECT_LIFETIME", "PRIVATE_LIFETIME", "TEMPORARY_LIFETIME", "permanent",
+    "temporary", "flips", "spelling", "settle",
     "legacy_target", "search_q", "search_type", "search_query", "id_list", "router",
 ]
 
@@ -66,6 +67,8 @@ REDIRECT_LIFETIME = {"Cache-Control": "max-age=300",
 """A redirect's lifetime: an hour on the CDN, five minutes in a browser (a 308 is permanent,
 but a key's entity can be joined later, so it is not kept for good)."""
 PRIVATE_LIFETIME = {"Cache-Control": "no-store"}
+TEMPORARY_LIFETIME = {"Cache-Control": "no-store"}
+"""A hop whose target depends on football-data.org's state: kept by no one (V1-A2-02)."""
 """A redirect where the private feed is mounted: nothing is kept, and no CDN header goes out
 (PLAN 3.6, as ``http.lifetime`` with ``private``)."""
 
@@ -104,15 +107,43 @@ def spelling(key: str) -> str | None:
     return folded if folded and KEY.fullmatch(folded) and folded != key else None
 
 
+def temporary(path: str, params: Iterable[tuple[str, str]] = ()) -> RedirectResponse:
+    """A 307 to ``path`` that nothing keeps (``no-store``, no CDN header): a hop whose target
+    depends on whether football-data.org answers, which may flip (V1-A2-02)."""
+    return RedirectResponse(path + _query(params), status_code=307, headers=TEMPORARY_LIFETIME)
+
+
+def flips(asked: str, canonical: str) -> bool:
+    """Whether a hop between two keys of one entity goes between a football-data.org key and
+    a slug key (or between two football-data.org ids): its direction depends on the source's
+    state, so it is never permanent. A spelling fix keeps its id and never flips."""
+    return _fd_of(asked) != _fd_of(canonical) or parse(asked) is None or (
+        parse(canonical) is None)
+
+
+def _fd_of(key: str) -> int | None:
+    """A key's football-data.org id: its leading digits, or the key itself when digits alone
+    (``/teams/86``, which the views read as that id)."""
+    found = parse(key)
+    if found is None:
+        return None
+    if found.fd_id is None and found.slug.isdigit():
+        return int(found.slug)
+    return found.fd_id
+
+
 def settle(request: Request, prefix: str, asked: str, canonical: str, *,
            private: bool = False) -> RedirectResponse | None:
     """The redirect to the entity's own key ``canonical`` where the address asked for another
     (``prefix`` is the page's namespace, ``/teams/``), keeping the query; ``None`` where the
-    address is the canonical one."""
+    address is the canonical one. A hop between a football-data.org key and a slug key is a
+    307 no one keeps (``temporary``); a spelling fix stays a 308."""
     if prefix not in ENTITY_PREFIXES:
         raise ValueError(f"{prefix!r} is not an entity namespace")
     if asked == canonical:
         return None
+    if flips(asked, canonical):
+        return temporary(prefix + canonical, _asked(request))
     return permanent(prefix + canonical, _asked(request), private=private)
 
 

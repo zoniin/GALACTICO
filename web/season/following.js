@@ -15,6 +15,9 @@
    - With nothing followed, "Follow Real Madrid" follows them.
    - A shared list (/following?team=…&player=…) changes nothing on this device until "Follow
      all on this device" is pressed; then each club and player it holds is followed here.
+   - The answer waits. Until the reader's own list is read, the answer the HTML holds (the
+     default list's) is shown neutral, never as words (following.css), and marked busy while
+     the board for another list is asked for; it shows once it is the list's own answer.
 
    It never sorts, never composes a sentence about football, and never computes a number: the
    lines it writes are interface feedback only. */
@@ -33,6 +36,14 @@
   var pending = 0;
 
   function board() { return document.getElementById('fl-board'); }
+
+  var answer = document.querySelector('.page-header .page-answer');
+  // The answer is the shown list's own: no longer neutral, no longer busy.
+  function ready() {
+    if (!answer) return;
+    answer.setAttribute('data-fl-ready', '');
+    answer.removeAttribute('aria-busy');
+  }
 
   function mine() { return Kit.followingQuery() || EMPTY_QUERY; }
 
@@ -63,10 +74,15 @@
   function load(force) {
     var query = mine();
     var shown = board();
-    if (!force && shown && shown.getAttribute('data-fl-query') === query) return;
+    if (!force && shown && shown.getAttribute('data-fl-query') === query) { ready(); return; }
     var focused = document.activeElement;
+    if (answer) answer.setAttribute('aria-busy', 'true');
     Kit.swap(list, list.getAttribute('data-following-panel') + '?' + query).then(function () {
-      sync();
+      // The board for this list came with its answer; where none came (the board can't be
+      // loaded), the default list's answer would be false for this one: it is left out.
+      if (board()) sync();
+      else if (answer && !answer.hasAttribute('data-fl-ready')) answer.hidden = true;
+      ready();
       // A control that left with the old board hands focus to the list, not to the page.
       if (focused && focused !== document.body && !document.contains(focused)) list.focus();
     });
@@ -124,6 +140,7 @@
     var all = document.querySelector('[data-fl-follow-all][hidden]');
     if (all) all.hidden = false;
     reveal(list);
+    ready();
     return;
   }
   reveal(list);

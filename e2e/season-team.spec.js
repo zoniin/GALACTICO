@@ -136,7 +136,7 @@ test('the Season tab passes the gates, and a tap pins a matchday’s line', asyn
   await expect(page.locator('#tm-panel-season .tm-coverage')).toContainText(/^Minutes known for \d+ of \d+ goals?\.$/);
 });
 
-test('another club passes the gates; it has no Transfers tab and its thin list is one line', async ({ page }) => {
+test('another club passes the gates; it has no Transfers tab and its squad is listed by position', async ({ page }) => {
   test.setTimeout(120000);
   const path = '/teams/90001-a-fc';
   await warm(page, path);
@@ -147,7 +147,13 @@ test('another club passes the gates; it has no Transfers tab and its thin list i
   await expect(page.locator('main h1')).toHaveText('A FC');
   await expect(page.getByRole('tab')).toHaveText(['Overview', 'Matches', 'Squad', 'Season']);
   await page.getByRole('tab', { name: 'Squad' }).click();
-  await expect(page.locator('#tm-panel-squad')).toContainText('The source lists no squad for this club.');
+  // Re-pinned in wave V2 (C02, the rich stub): another club lists twelve players, over the
+  // floor of eleven, by position then name, with no appearance or goal columns (those are
+  // Real Madrid's, from Wikipedia).
+  const squad = page.locator('#tm-panel-squad');
+  await expect(squad.locator('.ui-squad-row')).toHaveCount(12);
+  await expect(squad.locator('.ui-order').first()).toHaveText('By position, then name.');
+  await expect(squad.locator('.ui-squad-figures')).toHaveCount(0);
   const selected = page.locator('tr[data-selected]');
   for (const row of await selected.all()) await expect(row).toHaveAttribute('data-club', '90001-a-fc');
 });
@@ -190,4 +196,62 @@ test('Real Madrid’s squad shows who appeared in each match: the squad list’s
   await expect(grid.locator('td[data-state="appeared"] .sr-only').first()).toHaveText('Appeared');
   // Each column opens its match.
   await expect(grid.locator('thead a.ui-grid-match').first()).toHaveAttribute('href', /^\/matches\/100001-/);
+});
+
+// Phase V, wave V2 (W03, V1-B1-03): at 320 px the name column was 38 px wide and every name
+// was cut to a few letters ("Kai D…").
+test('at 320 px every squad name has room and is whole, in each order', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const order of ['', '&order=goals', '&order=apps', '&order=name']) {
+    const path = `${MADRID}?tab=squad${order}`;
+    await warm(page, path);
+    await page.goto(path);
+    await gates.settle(page);
+    const names = await page.locator('#tm-panel-squad .ui-squad-name').evaluateAll(nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      return { text: node.textContent, width: Math.round(box.width), cut: node.scrollWidth > node.clientWidth + 1 };
+    }));
+    expect(names.length, path).toBeGreaterThan(10);
+    expect(names.filter(name => name.width < 120 || name.cut), path).toEqual([]);
+    expect(await gates.overlap(page, '#tm-panel-squad .ui-squad-list', '.ui-squad-name'), path).toEqual([]);
+  }
+});
+
+// Phase V, wave V2 (W06, V1-B1-23, V1-B2-06): "Build Real Madrid's XI against <club>" ran out
+// of the hero at 320 and 360 px and was clipped.
+test('the builder action stays inside the club’s hero at 320 and 360 px', async ({ page }) => {
+  const failed = [];
+  for (const path of ['/teams/90002-norte', '/teams/90011-test-roma', '/teams/90001-a-fc', MADRID]) {
+    await warm(page, path);
+    for (const [width, height] of [[320, 700], [360, 760], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(path);
+      await gates.settle(page);
+      const out = await page.locator('.season-hero').first().evaluate(hero => {
+        const edge = hero.getBoundingClientRect();
+        return [...hero.querySelectorAll('*')].filter(el => el.getClientRects().length && !el.closest('.sr-only'))
+          .map(el => ({ el, box: el.getBoundingClientRect() }))
+          .filter(({ box }) => box.right > edge.right + 0.5 || box.left < edge.left - 0.5)
+          .map(({ el, box }) => `${el.className || el.tagName} "${el.textContent.trim().slice(0, 40)}" ${Math.round(box.left)}–${Math.round(box.right)} in ${Math.round(edge.left)}–${Math.round(edge.right)}`);
+      });
+      out.forEach(item => failed.push(`${path} ${width}: ${item}`));
+      const action = page.locator('.season-hero a.tm-builder');
+      if (await action.count()) {
+        const cut = await action.evaluate(node => node.scrollWidth > node.clientWidth + 1);
+        if (cut) failed.push(`${path} ${width}: the builder action's label is cut`);
+      }
+    }
+  }
+  expect(failed).toEqual([]);
+});
+
+// Phase V, wave V2 (W04, V1-B1-04): Team › Matches' "Go to the next match" was 143 × 32 px on
+// a phone (the gate's controls now include an in-page jump).
+test('the Matches tab passes the gates on a phone, its jump to the next match a 44 px target', async ({ page }) => {
+  test.setTimeout(120000);
+  for (const path of [`${MADRID}?tab=matches`, '/teams/90002-norte?tab=matches']) {
+    await warm(page, path);
+    const failed = await gates.all(page, p => p.goto(path), { widths: [[390, 844], [320, 700]], template: false, answer: false, copy: false });
+    expect(failed, path).toEqual([]);
+  }
 });

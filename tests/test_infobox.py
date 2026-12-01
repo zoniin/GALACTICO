@@ -155,16 +155,38 @@ def test_one_batched_request_followed_back_to_the_titles_asked_and_kept_a_day():
     assert len(upstream.requests) == 1
 
 
-def test_a_rate_limited_batch_is_read_article_by_article():
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_rate_limited_batch_is_not_read_article_by_article(status):
+    """Re-pinned in wave V2 (N-G07, V1-A2-10, V1-R-11): a 429 or a 5xx is Wikipedia asking
+    this site to wait, so the batch is not asked again article by article through
+    ``index.php?action=raw``: no article is read this time, and the batch is held."""
     texts = {"Test Lateral": article(), "Kai Delantero": article("[[Striker]]")}
-    upstream = Upstream(texts, status=429)
-    found = asyncio.run(ib.Infoboxes(transport=httpx.MockTransport(upstream)).read(
+    upstream = Upstream(texts, status=status)
+    boxes = ib.Infoboxes(transport=httpx.MockTransport(upstream))
+    found = asyncio.run(boxes.read(["Test Lateral", "Kai Delantero"]))
+    assert found == {}
+    assert [r.url.path for r in upstream.requests] == ["/w/api.php"]
+    assert all(r.headers["user-agent"] == AGENT["User-Agent"] for r in upstream.requests)
+    asyncio.run(boxes.read(["Test Lateral", "Kai Delantero"]))
+    assert len(upstream.requests) == 1, "held, not asked again at once"
+
+
+def test_an_unusable_batch_reply_is_read_article_by_article():
+    """The raw fallback stays for a 200 whose body can't be used."""
+    texts = {"Test Lateral": article(), "Kai Delantero": article("[[Striker]]")}
+    upstream = Upstream(texts)
+
+    def broken(request):
+        if request.url.path == "/w/index.php":
+            return upstream(request)
+        upstream.requests.append(request)
+        return httpx.Response(200, text="not json")
+
+    found = asyncio.run(ib.Infoboxes(transport=httpx.MockTransport(broken)).read(
         ["Test Lateral", "Kai Delantero"]))
     assert set(found) == {"Test Lateral", "Kai Delantero"}
     raw = [r for r in upstream.requests if r.url.path == "/w/index.php"]
     assert sorted(r.url.params["title"] for r in raw) == ["Kai Delantero", "Test Lateral"]
-    assert all(r.url.params["action"] == "raw" for r in raw)
-    assert all(r.headers["user-agent"] == AGENT["User-Agent"] for r in upstream.requests)
 
 
 def test_no_readable_article_is_an_empty_answer_and_batches_hold_fifty():
@@ -185,3 +207,28 @@ def test_the_hosted_guard_runs_before_any_request(monkeypatch):
     assert asked == ["wikipedia"]
     assert "crests.football-data.org" not in json.dumps([r.url.params.get("titles")
                                                          for r in upstream.requests])
+
+
+def test_a_warm_read_parses_no_article_again(monkeypatch):
+    """V1-R-01: 26 squad articles of about 150 KB each; the first read parses each once, a
+    warm read parses none and answers in well under a tenth of a second."""
+    import time
+
+    filler = "\n".join(f"Paragraph {n}: " + "text of the article " * 40 for n in range(190))
+    texts = {f"Player {n:02d}": article("[[Striker]]") + "\n" + filler for n in range(26)}
+    assert all(len(t) > 150_000 for t in texts.values())
+    upstream = Upstream(texts)
+    boxes = ib.Infoboxes(transport=httpx.MockTransport(upstream))
+    ib._parsed.cache_clear()
+    calls = []
+    original = ib.parse_infobox
+    monkeypatch.setattr(ib, "parse_infobox", lambda *a: (calls.append(a[0]), original(*a))[1])
+    first = asyncio.run(boxes.read(list(texts)))
+    assert len(first) == 26 and len(calls) == 26
+    calls.clear()
+    started = time.perf_counter()
+    again = asyncio.run(boxes.read(list(texts)))
+    took = time.perf_counter() - started
+    assert again == first and calls == []
+    assert took < 0.1, took
+    assert len(upstream.requests) == 1

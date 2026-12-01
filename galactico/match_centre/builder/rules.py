@@ -73,7 +73,8 @@ __all__ = [
     "read", "evaluate", "menu", "clause_words", "check_sentence", "blocked_words", "rule_label",
     "rule_sentence", "opponent_note", "formation_sentence", "unpicked_named", "ruled_tail",
     "ahead", "ahead_sentence", "reading_json", "LABEL", "LABELS",
-    "HEURISTIC_LINE", "FALLBACK_LINE", "ORDER_LINE", "REFUSALS", "LINES", "ordinal",
+    "HEURISTIC_LINE", "HEURISTIC_LINES", "heuristic_line", "FALLBACK_LINE", "ORDER_LINE",
+    "REFUSALS", "LINES", "ordinal",
 ]
 
 PREFIX = "mine:"
@@ -93,6 +94,17 @@ LABELS = "Your rules"
 HEURISTIC_LINE = ("Heuristic: you wrote this rule and set its threshold. No free source "
                   "records how any formation has done against any opponent, so nothing here "
                   "measures it.")
+HEURISTIC_LINES = ("Heuristic: you wrote these rules and set their thresholds. No free source "
+                   "records how any formation has done against any opponent, so nothing here "
+                   "measures them.")
+"""``HEURISTIC_LINE`` where several rules are in force (C20)."""
+
+
+def heuristic_line(rules: int) -> str:
+    """The heuristic line, plural with several rules (C20)."""
+    return HEURISTIC_LINES if rules > 1 else HEURISTIC_LINE
+
+
 FALLBACK_LINE = ("Where none of your rules applies, or its fact can’t be read, the formation "
                  "is the one with the most positions given the first player on their list.")
 ORDER_LINE = "Your rules are tried in the order you wrote them; the first that applies picks."
@@ -654,7 +666,7 @@ def menu(shapes: Sequence[str]) -> dict:
             "order": ORDER_LINE}
 
 
-LINES: tuple[str, ...] = (LABEL, LABELS, HEURISTIC_LINE, FALLBACK_LINE, ORDER_LINE,
+LINES: tuple[str, ...] = (LABEL, LABELS, HEURISTIC_LINE, HEURISTIC_LINES, FALLBACK_LINE, ORDER_LINE,
                           *REFUSALS.values(), *(f.label for f in FACTS.values()),
                           *(f.definition for f in FACTS.values()),
                           *(f.phrase for f in FACTS.values()), *OPS.values(),

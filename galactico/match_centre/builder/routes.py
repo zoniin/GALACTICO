@@ -103,8 +103,15 @@ __all__ = [
     "router", "PREFIX", "CAP", "MENU", "RULES", "MOST", "MAX_LOCKS", "Query", "Refused",
     "parse_query", "canonical_pairs", "query_text", "Reads", "read", "compose", "options",
     "check", "LINES", "slot_list", "ties", "tie_sets", "fact_table", "replay", "REPLAY",
-    "past_matches", "played_match", "MORE_LINES", "MORE_REFUSALS",
+    "past_matches", "played_match", "MORE_LINES", "MORE_REFUSALS", "started_match",
+    "no_fixture_line",
+    "CREDITS_SHOWN",
 ]
+
+http.degrade_on(say.OFF["scorers_unread"], say.SCHEDULE_DOWN)
+"""B2-12: a scorers list the criteria menu needs, unread, and a schedule that couldn't be
+read are served degraded (``http.DEGRADED_LINES``); the opponent card's own unread lists and
+the matchday squads read by the warm run alone keep the builder's lifetime (L3-A R3)."""
 
 PREFIX = "/api/season/lineup/builder"
 CAP = 2
@@ -128,6 +135,10 @@ ROLE_ORDER: tuple[str, ...] = tuple(ROLE_NAMES)
 KEEP = 64
 SEASONS = ("la-liga", "champions-league")
 FD = "football_data_org"
+ARCHIVE = "pappalardo"
+CREDITS_SHOWN = (*CREDIT_ORDER, ARCHIVE)
+"""The order a builder view lists its credits in: the catalogue's, then the public archive E-14's
+part B was worked out on (its figure is printed in every pick's About lines)."""
 
 LINES: tuple[str, ...] = (c.ORDER_RULE, c.MISSING_RULE, c.TIE_KEY, c.PRESET_RULE,
                           c.MENU_ORDER, c.OTHER_LINES, a.OBJECTIVE, a.SHIRT_RULE,
@@ -344,6 +355,7 @@ class Reads:
     fd_on: bool
     madrid: MadridFacts | None = None
     madrid_down: bool = False
+    schedule_down: bool = False         # a season read failed (not "no such season")
     league: list[Match] = field(default_factory=list)
     europe: list[Match] = field(default_factory=list)
     schedule: list[Match] = field(default_factory=list)
@@ -385,6 +397,7 @@ async def read(catalog: Catalog, *, squad: bool = True, past: bool = False) -> R
                 found.partial = True
                 continue
             except FeedError:
+                found.schedule_down = True
                 continue
             setattr(found, "league" if slug == "la-liga" else "europe", list(view.value))
         try:
@@ -512,6 +525,23 @@ def resolve(query: Query, reads: Reads) -> Fixture | None:
                        None, hypothetical=True)
     coming = upcoming(reads)
     return fixture_of(coming[0], key=_token(coming[0])) if coming else None
+
+
+def started_match(query: Query, reads: Reads) -> Match | None:
+    """The Real Madrid match a link names with ``fixture=`` that has started (in play, played
+    or before today), else ``None``. ``/pick`` refuses such a link (``resolve``); the page
+    opens the same criteria against the next fixture instead (V1-B2-07)."""
+    if not query.fixture:
+        return None
+    rows = list(reads.schedule) + list(reads.madrid.article.matches if reads.madrid else ())
+    for match in rows:
+        if query.fixture in (str(match.fd_id), match.key, *match.legacy_keys):
+            if madrid_side(match) is None or _day(match) is None:
+                return None
+            started = (match.status in ("FINISHED", "AWARDED")
+                       or match.status not in UPCOMING or _day(match) < reads.today)
+            return match if started else None
+    return None
 
 
 def settle_hypothetical(query: Query, reads: Reads, fixture: Fixture) -> str | None:
@@ -786,11 +816,14 @@ def _why(pick: Pick, shape: Shape, slot: a.Slot, player: str) -> dict:
     level = levels[player]
     p = pick.asof.by_id[player]
     ordered = [pid for _, group in a.by_level(levels, pick.shirts) for pid in group]
-    shared = [pick.asof.by_id[q].short for q in ordered if q != player and levels[q] == level]
+    # A player marked unavailable is off the list (``/list`` says so): never "level with"
+    # him (V1-B2-01). Where he holds this level or a better one, the out clause says so.
+    shared = [pick.asof.by_id[q].short for q in ordered
+              if q != player and q not in pick.out and levels[q] == level]
     ahead = []
     for q in ordered:
-        if levels[q] >= level:
-            break
+        if q == player or levels[q] > level or (levels[q] == level and q not in pick.out):
+            continue
         name = pick.asof.by_id[q].short
         if q in pick.out:
             ahead.append(say.ahead_clause(name, levels[q], out=True))
@@ -798,7 +831,8 @@ def _why(pick: Pick, shape: Shape, slot: a.Slot, player: str) -> dict:
             where = _where(pick, shape, q)
             locked = where if where and pick.locks.get(where) == q else None
             ahead.append(say.ahead_clause(name, levels[q], role=where, locked=locked))
-    place = say.place_sentence(level=level, shared=shared[:3], ahead=ahead[:3])
+    # Every name is counted: at most three named, the rest as "and N others" (V1-A1-03).
+    place = say.place_sentence(level=level, shared=shared, ahead=ahead)
     in_xi = set(shape.xi.placement.values())
     below = [q for q in ordered[ordered.index(player) + 1:]
              if q not in in_xi and q not in pick.out]
@@ -1040,7 +1074,8 @@ def _mine(pick: Pick, *, fallback: str, value: int | None,
         "rule_sentence": own.rule_sentence(written), "sentence": sentence,
         "opponent_note": own.opponent_note(pick.fixture.opponent.short, applied=pick.ruled),
         "evidence": own.EVIDENCE,
-        "mine": {"rule": written.text, "evidence": own.EVIDENCE, "line": own.HEURISTIC_LINE,
+        "mine": {"rule": written.text, "evidence": own.EVIDENCE,
+                 "line": own.heuristic_line(len(clauses)),
                  "fallback_line": own.FALLBACK_LINE,
                  "order": own.ORDER_LINE if several else None,
                  "applied": outcome.applied, "named": named, "picked": pick.ruled,
@@ -1165,7 +1200,42 @@ def _availability(pick: Pick) -> dict:
                          "sentence": say.not_named_sentence([p.short for p in missing]),
                          "action": "Mark them unavailable",
                          "query": query_text(canonical_pairs(mark))}
-    return {"by_reader": by_reader, "sentence": _changes(pick), "not_named_last": not_named}
+    return {"by_reader": by_reader, "sentence": _changes(pick), "not_named_last": not_named,
+            "unused": _unused(pick)}
+
+
+def _unused(pick: Pick) -> list[dict]:
+    """Picked players with no appearance this season before the fixture (or, where the lists
+    lead with the last N matches, none in them): one line each with "Mark unavailable", as the
+    named lists' line (V1-R-06, a decided code part of the root's D01). The pick is the
+    criteria's, unchanged (R1a); the line is a fact (R8)."""
+    xi = pick.shape.xi
+    if xi is None:
+        return []
+    recent = next((t for tokens in pick.lists.values() for t in tokens[:3]
+                   if t.id == "last"), None)
+    found = []
+    for slot in pick.shape.slots:
+        pid = xi.placement[slot.id]
+        if pid in pick.out:
+            continue
+        player = pick.asof.by_id[pid]
+        apps = pick.asof.fact(pid, "apps")
+        sentence = None
+        if apps.value == 0 and apps.out_of:
+            sentence = say.unused_sentence(player.short, apps.out_of)
+        elif recent is not None:
+            last = pick.asof.fact(pid, recent.key)
+            if last.value == 0 and last.out_of:
+                sentence = say.unused_sentence(player.short, last.out_of, last=last.out_of)
+        if sentence is None:
+            continue
+        numbers = sorted({*pick.query.out, player.number})
+        mark = Query(**{**pick.query.__dict__, "out": tuple(numbers)})
+        found.append({"player": _player_json(player), "slot": slot.id, "sentence": sentence,
+                      "action": "Mark unavailable",
+                      "query": query_text(canonical_pairs(mark))})
+    return found
 
 
 def _ties(pick: Pick) -> dict:
@@ -1305,14 +1375,16 @@ def _compose(pick: Pick) -> dict:
             item = {"what": token_row["label"], "why": token_row["why"]}
             if item not in missing:
                 missing.append(item)
-    if pick.asof.left_out:
-        missing.append({"what": "Players", "why": say.left_out_line(pick.asof.left_out)})
+    for line in say.left_out_lines(pick.asof.left_why, today):
+        missing.append({"what": "Players", "why": line})
     for view in reads.views:
         for line in view.missing:
             item = {"what": "Sources", "why": line}
             if item not in missing:
                 missing.append(item)
-    credits = reads.credits
+    # E-14's About lines (``lines.agreement``) print part B's figure, worked out on the public
+    # archive (CC BY 4.0): the archive is credited wherever they are (V1-A2-01).
+    credits = (*reads.credits, ARCHIVE)
     pairs = canonical_pairs(query)
     if fixture.hypothetical is False and query.fixture is None and fixture.key:
         share_pairs = [("fixture", fixture.key), *pairs]
@@ -1336,7 +1408,7 @@ def _compose(pick: Pick) -> dict:
                   "board": _board_link(pick, shape), "copied": say.COPIED},
         "lines": {"denial": say.NO_RATING, "not_forecast": say.NOT_FORECAST,
                   "about": say.ABOUT_PICK, "cannot_know": list(say.CANNOT_KNOW),
-                  "agreement": list(say.AGREEMENT),
+                  "agreement": list(say.AGREEMENT_SHOWN),
                   "allow": c.OTHER_LINES if query.allow == "line" else None},
         "credits": list(credits),
         "attribution": site_nav.FD_ATTRIBUTION if FD in credits else None,
@@ -1383,8 +1455,8 @@ def options(reads: Reads) -> dict:
             "floor": item.floor is not None, "families": list(item.families),
             "evidence": item.evidence, "menu": item.menu, "available": available,
             "why": why})
-    presets = [{"id": p.id, "label": p.label, "note": p.note,
-                "lists": {f: [t.text for t in p.lists[f]] for f in c.FAMILIES},
+    presets = [{"id": p.id, "label": p.label, "note": c.offered(p.id).note,
+                "lists": {f: [t.text for t in c.offered(p.id).lists[f]] for f in c.FAMILIES},
                 "available": c.preset_withdrawn(p.id) is None,
                 "why": c.preset_withdrawn(p.id)}
                for p in c.PRESETS.values()]
@@ -1581,9 +1653,9 @@ def replay_answer(*, label: str, day: date, today: date, preset: str, adjusted: 
                   formation: str, first: int | None, slots: int = 11,
                   conflict: str | None = None) -> str:
     """The replay's answer: the facts recorded before the match, never the match itself."""
-    criteria = (f"the {preset} criteria, as you adjusted them," if adjusted
-                else f"the {preset} criteria")
-    head = f"From the facts recorded before {label} on {day_label(day, today)}, {criteria}"
+    criteria = say.criteria_words(preset, adjusted)
+    head = (f"From the facts recorded before {label} on {say.answer_day(day, today)}, "
+            f"{criteria}")
     if conflict:
         return f"{head} pick no XI. {conflict}"
     return (f"{head} pick this {formation}. {first} of the {slots} positions get the first "
@@ -1835,7 +1907,8 @@ def fact_table(reads: Reads, fixture: Fixture) -> dict:
                    "source": "wikipedia", "note": LISTED_NOTE},
         "players": players, "order": FACTS_ORDER, "window_note": FACTS_WINDOW,
         "missing_rule": c.MISSING_RULE,
-        "left_out": (say.left_out_line(asof.left_out) if asof.left_out else None),
+        "left_out": (" ".join(say.left_out_lines(asof.left_why, reads.today))
+                     if asof.left_why else None),
         "credits": list(credits),
         "attribution": site_nav.FD_ATTRIBUTION if FD in credits else None,
         "freshness": _freshness_of(asof, reads, fixture),
@@ -1931,6 +2004,12 @@ def replay(reads: Reads, query: Query, match: Match) -> dict:
     })
     reply["share"] = {**reply["share"], "query": query_text(pairs),
                       "path": "/lineup/builder?" + query_text(pairs), "copied": REPLAY_COPIED}
+    # R9 (V1-A1-01): a player who joined after the match is on no list (``AsOf``); one who
+    # left after it is named; where the transfers tables were not read, the line says so.
+    for line in say.left_out_lines(pick.asof.departed, reads.today):
+        reply["missing"].append({"what": "Players", "why": line})
+    if not pick.asof.moves_read:
+        reply["missing"].append({"what": "Players", "why": say.SQUAD_TODAY})
     return reply
 
 
@@ -1941,9 +2020,15 @@ def _refused(sentence: str, private: bool) -> JSONResponse:
     return http.json({"detail": sentence}, "missing", status=422, private=private)
 
 
-def _unavailable() -> JSONResponse:
-    return JSONResponse({"detail": say.SQUAD_UNAVAILABLE, "state": "unavailable"},
+def _unavailable(reads: Reads | None = None) -> JSONResponse:
+    sentence = say.unavailable_line(reads is not None and reads.madrid is not None)
+    return JSONResponse({"detail": sentence, "state": "unavailable"},
                         status_code=503, headers=http.headers("builder", api=True, status=503))
+
+
+def no_fixture_line(reads: Reads) -> str:
+    """Why no fixture is shown: none listed, or a schedule that couldn't be read."""
+    return say.SCHEDULE_DOWN if reads.schedule_down else say.NO_FIXTURE
 
 
 def _redirect(path: str, pairs: Sequence[tuple[str, str]], private: bool) -> RedirectResponse:
@@ -2061,7 +2146,7 @@ def router() -> APIRouter:
         if refused is not None:
             return refused
         if reads.madrid is None or not reads.madrid.squad:
-            return _unavailable()
+            return _unavailable(reads)
         try:
             fixture = resolve(query, reads)
         except Refused as error:
@@ -2070,7 +2155,7 @@ def router() -> APIRouter:
         if target is not None:
             return _redirect(request.url.path, target, context.private)
         if fixture is None:
-            return http.json({"detail": say.NO_FIXTURE, "state": "no_fixture",
+            return http.json({"detail": no_fixture_line(reads), "state": "no_fixture",
                               "fixture": None},
                              "degraded" if reads.partial else "builder",
                              private=context.private)
@@ -2124,7 +2209,7 @@ def router() -> APIRouter:
         if target is not None:
             return _redirect(request.url.path, target, context.private)
         if fixture is None:
-            return http.json({"detail": say.NO_FIXTURE, "state": "no_fixture",
+            return http.json({"detail": no_fixture_line(reads), "state": "no_fixture",
                               "fixture": None}, "builder", private=context.private)
         found, partial = await card.read_card(catalog, reads, fixture)
         state = "degraded" if (partial or reads.partial) else "builder"
@@ -2132,6 +2217,11 @@ def router() -> APIRouter:
 
     @routes.get(PREFIX + "/list", include_in_schema=False)
     async def builder_list(request: Request) -> Response:
+        # A position no formation has is refused as it is asked, never first sent to its
+        # upper-case spelling (N-G05, V1-A2-08); the shape's own check follows in slot_list.
+        asked = _params(request).get("slot")
+        if asked is not None and asked.strip() and asked.strip().upper() not in ROLE_NAMES:
+            return _refused(say.REFUSALS["slot"], season(request).private)
         return await _pick_reply(request, extra=("slot",), what="list",
                                  normal={"slot": lambda text: text.strip().upper()})
 
@@ -2152,7 +2242,7 @@ def router() -> APIRouter:
                      competition=query.competition)
         reads = await read(catalog, past=True)
         if reads.madrid is None or not reads.madrid.squad:
-            return _unavailable()
+            return _unavailable(reads)
         try:
             fixture = resolve(only, reads)
         except Refused as error:
@@ -2161,7 +2251,7 @@ def router() -> APIRouter:
         if target is not None:
             return _redirect(request.url.path, target, context.private)
         if fixture is None:
-            return http.json({"detail": say.NO_FIXTURE, "state": "no_fixture",
+            return http.json({"detail": no_fixture_line(reads), "state": "no_fixture",
                               "fixture": None}, "builder", private=context.private)
         key = ("facts", fixture.key, fixture.opponent.key, fixture.venue,
                fixture.competition, _stamp(catalog, reads))
@@ -2191,7 +2281,7 @@ def router() -> APIRouter:
                 return _refused(refused.sentence, context.private)
             reads = await read(catalog, past=_wants_h2h(query))
             if reads.madrid is None or not reads.madrid.squad:
-                return _unavailable()
+                return _unavailable(reads)
             try:
                 match = played_match(reads, token)
             except Refused as error:

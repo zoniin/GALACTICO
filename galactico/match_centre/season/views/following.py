@@ -595,12 +595,13 @@ def compose(found: Found, *, links: ui.Links, private: bool = False) -> Composed
                          same=crosswalk.same_club,
                          next_up=_next_up(clubs, matches, found.today),
                          live=(live, asof) if live is not None else None,
-                         shared=asked.shared)
+                         shared=asked.shared,
+                         read=not (freshness.partial or found.reads.down))
     used = {credit for view in found.reads.views for credit in view.credits}
     credits = [c for c in CREDIT_ORDER if c in used and c in site_nav.SOURCES]
     shown = [m for card in clubs for m in card.matches] + matches
     state = http.listing_state("team", shown)
-    if freshness.partial:
+    if freshness.partial or found.reads.down:
         state = "degraded"
     return Composed(found=found, clubs=clubs, players=players, matches=matches, answer=answer,
                     freshness=freshness, credits=credits, state=state,

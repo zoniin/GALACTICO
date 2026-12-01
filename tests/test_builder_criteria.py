@@ -133,10 +133,43 @@ def test_the_presets_are_rec_3_5_in_menu_order():
             assert len(tokens) <= c.MAX_TOKENS
 
 
+NOTE_WORDS = {"pos": "listed position", "apps": "appearances in all competitions",
+              "last": "the last 6 matches", "named": "matchday squads",
+              "apps_comp": "appearances in this fixture", "band_apps": "appearances",
+              "goals": "goals", "caps": "caps", "named_last": "matchday squad"}
+
+
+def test_each_presets_note_says_its_order_from_listed_position():
+    """R1a, V1-R-05: each offered preset's note says its lists' order. A registered list starts
+    with listed position, so its note names listed position first and its second criterion
+    after it; an amended preset (D01, root step V3) names its floor, then listed position."""
+    for pid in c.PRESETS:
+        preset = c.offered(pid)
+        if c.preset_withdrawn(pid) or preset.withdrawn:
+            continue
+        note = preset.note.lower()
+        assert "come first" not in note and "comes first" not in note, pid
+        skip = 0
+        if pid in c.PRODUCT_AMENDED:
+            assert {tokens[0].floor for tokens in preset.lists.values()} == {1}, pid
+            assert note.startswith("players who"), pid
+            assert note.index("first") < note.index("listed position"), pid
+            skip = 1
+        else:
+            assert note.startswith(("listed position", "after listed position")), pid
+        assert {tokens[skip].id for tokens in preset.lists.values()} == {"pos"}, pid
+        second = {tokens[skip + 1].id for tokens in preset.lists.values()}
+        words = [NOTE_WORDS[s] for s in second if s in NOTE_WORDS]
+        assert words and all(w in note for w in words), (pid, words)
+        first = note.index("listed position")
+        assert all(note.index(w, first) > first for w in words if w != "listed position"), pid
+
+
 def test_a_preset_lists_are_the_canonical_form_of_themselves():
-    for pid, preset in c.PRESETS.items():
+    for pid in c.PRESETS:
         if c.preset_withdrawn(pid):
             continue
+        preset = c.offered(pid)
         query = ";".join(f"{f}:{','.join(t.text for t in preset.lists[f])}" for f in c.FAMILIES)
         found = canonical(query, pid)
         assert found.query == "" and found.lists == dict(preset.lists), pid
@@ -255,11 +288,14 @@ def test_token_labels_write_the_window_and_the_floor():
 
 
 def test_the_canonical_form_orders_families_drops_defaults_and_the_preset():
-    found = canonical(" st : Goals , APPS ; GK:apps ; mf:pos,apps,last@6 ; W:last@3,apps~2 ")
+    # Re-pinned at root step V3 (D01): Season use as offered leads with its floor, apps~1.
+    found = canonical(" st : Goals , APPS ; GK:apps ; mf:apps~1,pos,apps,last@6 ; "
+                      "W:last@3,apps~2 ")
     assert found.query == "GK:apps;W:last@3,apps~2;ST:goals,apps"   # MF is the preset's
     assert found.preset == "season" and tuple(found.lists) == c.FAMILIES
-    assert found.lists["CB"] == c.PRESETS["season"].lists["CB"]
-    assert found.lists["MF"] == c.PRESETS["season"].lists["MF"]
+    assert found.lists["CB"] == c.offered("season").lists["CB"]
+    assert found.lists["MF"] == c.offered("season").lists["MF"]
+    assert canonical("MF:pos,apps,last").query == "MF:pos,apps,last"   # the registered list
     assert canonical(found.query).query == found.query
     assert canonical("", "goals").query == "" and canonical(None).query == ""
     assert canonical("W:pos,goals,goals_last,apps", "goals").query == ""

@@ -467,16 +467,22 @@ def test_leagues_makes_at_most_two_requests_cold_and_says_what_is_still_loading(
 
 def test_a_competition_the_key_cannot_reach_is_not_listed_and_its_address_is_not_covered():
     # football-data.org lists the Eredivisie, but this world refuses its resources (403): once
-    # its table is asked for, it leaves Leagues, and its address is the "not covered" 404.
+    # its table is asked for, it leaves Leagues. A 403 for a competition the site lists is an
+    # outage held briefly (V1-A2-15, V2): its address says football-data.org can't be read
+    # right now, served degraded, never "not covered" for a day. A competition behind a gate
+    # not passed (the Europa League) stays "not covered".
     world = rich_world()
     with TestClient(app_for(world)) as client:
         for _ in range(12):
             text = page(client, "/competitions")
         assert ">Eredivisie<" not in text and ">Serie A<" in text
-        for slug in ("eredivisie", "europa-league"):
-            missing = client.get(f"/competitions/{slug}", headers=BROWSER)
-            assert missing.status_code == 404, slug
-            assert "<h1>Competition not covered</h1>" in html.unescape(missing.text)
+        refused = client.get("/competitions/eredivisie", headers=BROWSER)
+        assert "Competition not covered" not in html.unescape(refused.text)
+        assert "football-data.org can’t be read right now" in html.unescape(refused.text)
+        assert refused.headers["vercel-cdn-cache-control"].startswith("s-maxage=30,")
+        missing = client.get("/competitions/europa-league", headers=BROWSER)
+        assert missing.status_code == 404
+        assert "<h1>Competition not covered</h1>" in html.unescape(missing.text)
         unknown = client.get("/competitions/nowhere-league", headers=BROWSER)
         assert unknown.status_code == 404
         assert "<h1>Competition not found</h1>" in html.unescape(unknown.text)
@@ -997,3 +1003,28 @@ def test_a_match_left_unplayed_in_a_lagging_file_is_never_the_next_one():
         v4.day(raw, "2026-11-01", "2026-11-28"), NOW.isoformat())]
     assert view._upcoming(matches, TODAY).fd_id == 2
     assert view._upcoming(matches).fd_id == 1  # without a day, the first by kick-off
+
+
+def test_a_finished_tournament_whose_standings_are_gone_answers_its_finished_state():
+    """V1-R-07: a tournament shaped like the Copa Libertadores after its final: its matches
+    answer, its standings 404. The page answers 200 in its finished state (winner, final),
+    never "not covered", and Leagues links it only to a page that answers."""
+    world = rich_world()
+    world.matches["CLI"] = _tournament(
+        "CLI", LIBERTADORES,
+        [(LIBERTADORES["A"][0], LIBERTADORES["B"][1], "2026-10-21T23:30:00Z", (2, 1)),
+         (LIBERTADORES["B"][0], LIBERTADORES["A"][2], "2026-10-22T23:30:00Z", (0, 1))],
+        (LIBERTADORES["A"][0], LIBERTADORES["A"][2], "2026-11-21T20:00:00Z", (1, 0)),
+        date(2026, 4, 1))
+    world.winners = {**world.winners, "CLI": LIBERTADORES["A"][0]}
+    world.fail["/competitions/CLI/standings"] = "not_found"
+    with TestClient(app_for(world)) as client:
+        for _ in range(12):
+            leagues = page(client, "/competitions")
+        reply = client.get("/competitions/copa-libertadores", headers=BROWSER)
+        assert reply.status_code == 200, reply.text[:300]
+        text = html.unescape(reply.text)
+        assert "Finished" in text and LIBERTADORES["A"][0].short in text
+        assert "Competition not covered" not in text
+        if ">Copa Libertadores<" in leagues:
+            assert client.get("/api/season/competitions/copa-libertadores").status_code == 200

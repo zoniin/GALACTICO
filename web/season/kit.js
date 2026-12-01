@@ -20,13 +20,16 @@
    the arrow keys, Home and End move between tabs.
 
    Polling. Kit.poll(el, url, ms) asks again for a live fragment every ms while the page is
-   visible and the server marks el live (data-live). The fragment replaces el; one the server
-   no longer marks live ends the polling. A goal the server announces (data-announce) is read
+   visible and the server marks el live (data-live). A fragment whose results, statuses and
+   announcement are the same as el's changes only el's times, in place; another replaces el,
+   and the reader's keyboard focus goes back to the same control in it. One the server no
+   longer marks live ends the polling. A goal the server announces (data-announce) is read
    out once, politely; a result that changed fades in.
 
    Times. A <time datetime> the server wrote in Madrid's wall clock (markup.time_tag) is
    rewritten in the reader's zone (data-local: "time", "day" or "day-time"), the weekday added
    where the reader's day is not Madrid's; an empty data-relative one says "Starts in 3 h 20 min"
+   within a day and "Starts tomorrow", "Starts in 3 days" by the reader's calendar beyond it,
    while a kick-off is to come within a week, and moves on once a minute while in view.
 
    Following. Kit.follow(type, id) follows or unfollows a club ("team"), a player or a match on
@@ -147,21 +150,31 @@
     return when ? pad(when.getHours()) + ':' + pad(when.getMinutes()) : null;
   }
 
-  // "Starts in 25 min", "Starts in 3 h 20 min", "Starts in 2 days": a kick-off still to come,
-  // within a week. Anything else is left to the server's own words (null).
+  // The reader's calendar days from one instant to another: 1 for any time tomorrow, however
+  // few or many hours away (noon of each local day, so a change of clocks is no day).
+  function calendarDays(from, to) {
+    var a = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 12);
+    var b = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 12);
+    return Math.round((b.getTime() - a.getTime()) / (24 * 60 * MINUTE));
+  }
+
+  // "Starts in 25 min", "Starts in 3 h 20 min" within a day; beyond that the reader's calendar
+  // days, "Starts tomorrow", "Starts in 2 days", within a week. Anything else is left to the
+  // server's own words (null).
   function relative(iso, now) {
     var when = instant(iso);
     if (!when) return null;
-    var minutes = Math.round((when.getTime() - (now || Date.now())) / MINUTE);
+    var from = new Date(now || Date.now());
+    var minutes = Math.round((when.getTime() - from.getTime()) / MINUTE);
     if (minutes < 1) return null;
     if (minutes < 60) return 'Starts in ' + minutes + ' min';
     if (minutes < 24 * 60) {
       var hours = Math.floor(minutes / 60), rest = minutes % 60;
       return 'Starts in ' + hours + ' h' + (rest ? ' ' + rest + ' min' : '');
     }
-    var days = Math.round(minutes / (24 * 60));
+    var days = calendarDays(from, when);
     if (days > 7) return null;
-    return 'Starts in ' + days + (days === 1 ? ' day' : ' days');
+    return days <= 1 ? 'Starts tomorrow' : 'Starts in ' + days + ' days';
   }
 
   // The calendar day of an instant in Madrid, the day a listing is filed under (D2).
@@ -182,8 +195,10 @@
   //                          Madrid's (the day the match is listed under), as Site.kickoff;
   //   data-local="day"       "Sat 28 Nov";
   //   data-local="day-time"  "Sat 28 Nov · 21:00";
-  //   data-relative          "Starts in 3 h 20 min" while the kick-off is to come within a
-  //                          week, else left empty, as the server sends it.
+  //   data-relative          "Starts in 3 h 20 min" within a day, "Starts tomorrow" or
+  //                          "Starts in 3 days" by the reader's calendar beyond it, while the
+  //                          kick-off is to come within a week; else left empty, as the
+  //                          server sends it.
   function times(root) {
     var now = Date.now();
     all(root, 'time[datetime][data-local]').forEach(function (node) {
@@ -341,6 +356,85 @@
 
   // ---------------------------------------------------------------- polling
 
+  // What a reader follows in a live view: whether it is still live, each result the server
+  // keys (data-kit-key), each status and the line it announces. Two copies alike in these
+  // differ only in the times the server stamped on them ("as of").
+  function liveState(node) {
+    var parts = [node.hasAttribute('data-live') ? 'live' : 'ended'];
+    all(node, '[data-kit-key]').forEach(function (part) {
+      parts.push(part.getAttribute('data-kit-key') + '=' + part.textContent.trim());
+    });
+    all(node, '[data-status]').forEach(function (part) { parts.push(part.getAttribute('data-status')); });
+    var said = node.querySelector('[data-announce]');
+    parts.push(said ? said.textContent.trim() : '');
+    return parts.join('\n');
+  }
+
+  // A copy alike in what a reader follows: only its times move on, in place, so the reader's
+  // focus and place stay where they are. False where the times do not line up one for one.
+  function retime(target, next) {
+    var here = all(target, 'time[datetime]'), there = all(next, 'time[datetime]');
+    if (here.length !== there.length) return false;
+    here.forEach(function (node, at) {
+      var iso = there[at].getAttribute('datetime');
+      if (node.getAttribute('datetime') !== iso) {
+        node.setAttribute('datetime', iso);
+        node.textContent = there[at].textContent;
+      }
+    });
+    times(target);
+    return true;
+  }
+
+  // Where the reader's keyboard focus is inside a live view, said so that the same control can
+  // be found in the server's next copy: its data-kit-key, else its address and which of the
+  // links to that address it is, else its id, else its place among its parents' children.
+  function focusMark(root) {
+    var active = document.activeElement;
+    if (!active || active === document.body || !root.contains(active)) return null;
+    if (active === root) return { self: true };
+    if (active.hasAttribute('data-kit-key')) return { key: active.getAttribute('data-kit-key') };
+    var href = active.getAttribute('href');
+    if (href !== null) {
+      return { href: href, at: all(root, 'a[href]').filter(function (a) {
+        return a.getAttribute('href') === href;
+      }).indexOf(active) };
+    }
+    if (active.id) return { id: active.id };
+    var path = [];
+    for (var node = active; node && node !== root; node = node.parentElement) {
+      path.unshift(Array.prototype.indexOf.call(node.parentElement.children, node));
+    }
+    return { path: path };
+  }
+
+  function refocus(root, mark) {
+    if (!mark) return;
+    var found = null;
+    if (mark.self) {
+      found = root;
+    } else if (mark.key) {
+      found = all(root, '[data-kit-key]').filter(function (node) {
+        return node.getAttribute('data-kit-key') === mark.key;
+      })[0];
+    } else if (mark.href !== undefined) {
+      var same = all(root, 'a[href]').filter(function (a) { return a.getAttribute('href') === mark.href; });
+      found = same[Math.max(0, Math.min(mark.at, same.length - 1))];
+    } else if (mark.id) {
+      found = all(root, '[id]').filter(function (node) { return node.id === mark.id; })[0];
+    } else if (mark.path) {
+      found = root;
+      for (var i = 0; found && i < mark.path.length; i++) found = found.children[mark.path[i]];
+    }
+    // The control is gone from the new copy (its match left the list): focus stays in the view
+    // the reader was in, never thrown back to the top of the page.
+    if (!found || typeof found.focus !== 'function') {
+      root.setAttribute('tabindex', '-1');
+      found = root;
+    }
+    try { found.focus({ preventScroll: true }); } catch (error) { found.focus(); }
+  }
+
   function poll(target, url, ms) {
     var every = Math.max(Number(ms) || MINUTE, 15000);
     var address = fragment(url, LIVE);
@@ -373,13 +467,18 @@
         .then(function (html) {
           var next = parse(html).firstElementChild;
           if (!next) return due();
+          // Nothing the reader follows changed: the view stays as it is (and with it the
+          // reader's focus and a screen reader's place); only its times move on.
+          if (liveState(next) === liveState(target) && retime(target, next)) return due();
           var before = {};
           all(target, '[data-kit-key]').forEach(function (node) {
             before[node.getAttribute('data-kit-key')] = node.textContent;
           });
+          var mark = focusMark(target);
           next.setAttribute('data-kit-ready', '');
           target.replaceWith(next);
           target = next;
+          refocus(target, mark);
           all(target, '[data-kit-key]').forEach(function (node) {
             var key = node.getAttribute('data-kit-key');
             if (key in before && before[key] !== node.textContent) node.classList.add('is-changed');
@@ -611,18 +710,34 @@
   function unname(nodes) {
     nodes.forEach(function (node) { node.style.removeProperty('view-transition-name'); });
   }
+  // A transition the browser aborts (a phone's viewport changing under it, a name it cannot
+  // use) rejects its promises: each is caught, and the names come off whichever way it ends.
+  function settled(transition, done) {
+    function quiet() {}
+    ['ready', 'updateCallbackDone'].forEach(function (name) {
+      var promise = transition[name];
+      if (promise && typeof promise.then === 'function') promise.then(quiet, quiet);
+    });
+    var finished = transition.finished;
+    if (finished && typeof finished.then === 'function') finished.then(done, done);
+    else done();
+  }
 
   // Leaving: the plates of the row or link that was opened take the names the next page's
   // header gives its own plates, so the browser carries one into the other.
   window.addEventListener('pageswap', function (event) {
-    if (!event.viewTransition || reduced() || !event.activation || !event.activation.entry) return;
-    var target;
-    try { target = new URL(event.activation.entry.url); } catch (error) { return; }
-    if (target.origin !== window.location.origin) return;
-    var opened = all(document, 'a[href]').filter(function (a) {
-      return a.pathname === target.pathname && a.getClientRects().length;
-    })[0];
-    if (!opened) return;
+    if (!event.viewTransition) return;
+    var target = null;
+    if (!reduced() && event.activation && event.activation.entry) {
+      try { target = new URL(event.activation.entry.url); } catch (error) { target = null; }
+    }
+    var opened = null;
+    if (target && target.origin === window.location.origin) {
+      opened = all(document, 'a[href]').filter(function (a) {
+        return a.pathname === target.pathname && a.getClientRects().length;
+      })[0] || null;
+    }
+    if (!opened) { settled(event.viewTransition, function () {}); return; }
     // A match opened carries both plates (and its row becomes the header); a club opened, its own.
     var match = /^\/matches\//.test(target.pathname);
     var holder = opened.closest('.ui-match-row, .ui-match-card, .ui-next-match, tr, li') || opened;
@@ -633,14 +748,15 @@
       holder.style.viewTransitionName = 'match-head';
       plates.push(holder);
     }
-    event.viewTransition.finished.then(function () { unname(plates); });
+    settled(event.viewTransition, function () { unname(plates); });
   });
 
   // Arriving: the header's plates (a match's, a club's hero) are named for the plates that left.
   window.addEventListener('pagereveal', function (event) {
-    if (!event.viewTransition || reduced()) return;
+    if (!event.viewTransition) return;
+    if (reduced()) { settled(event.viewTransition, function () {}); return; }
     var plates = named(all(document, '.season-hero .ui-club'));
-    event.viewTransition.finished.then(function () { unname(plates); });
+    settled(event.viewTransition, function () { unname(plates); });
   });
 
   // ---------------------------------------------------------------- start

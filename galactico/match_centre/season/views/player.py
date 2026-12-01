@@ -753,13 +753,15 @@ def _pct(n: int, top: int) -> str:
 
 
 def _bars(rows: Sequence[dict[str, Any]]) -> str:
-    """Appearances and goals by competition (Real Madrid), one pair of bars a competition on
-    one scale, drawn from the table's own rows: hidden from assistive technology, since the
-    table says every number. Drawn as SVG (no inline style)."""
+    """Appearances and goals by competition (Real Madrid), one pair of bars a competition,
+    each measure on its own scale (the most in its column is the full bar; a Phase V decision,
+    C07, said in words under the bars), drawn from the table's own rows: hidden from assistive
+    technology, since the table says every number. Drawn as SVG (no inline style)."""
     known = [r for r in rows if r.get("appearances") is not None]
     if not known or not any(r["appearances"] for r in known):
         return ""
-    top = max(max(r["appearances"], r["goals"] or 0) for r in known) or 1
+    top = max(r["appearances"] for r in known) or 1
+    top_goals = max((r["goals"] or 0) for r in known) or 1
     items = []
     for row in known:
         apps, goals = row["appearances"], row["goals"]
@@ -770,7 +772,7 @@ def _bars(rows: Sequence[dict[str, Any]]) -> str:
                           'height="10" rx="5"/>')
         if goals:
             shapes.append(f'<rect class="pl-bar-goals" x="0" y="15" width="'
-                          f'{_pct(goals, top)}" height="6" rx="3"/>')
+                          f'{_pct(goals, top_goals)}" height="6" rx="3"/>')
         items.append(
             f'<li class="pl-bar"><span class="pl-bar-name">{e(_comp_name(row["competition"]))}'
             f'</span><svg class="pl-bar-svg" width="100%" height="22" focusable="false">'
@@ -779,15 +781,19 @@ def _bars(rows: Sequence[dict[str, Any]]) -> str:
     legend = ('<ul class="pl-bar-legend"><li data-kind="apps">Appearances</li>'
               '<li data-kind="goals">Goals</li></ul>')
     return (f'<figure class="pl-bars" aria-hidden="true">{legend}'
-            f'<ol class="pl-bar-list">{"".join(items)}</ol></figure>')
+            f'<ol class="pl-bar-list">{"".join(items)}</ol></figure>'
+            f'<p class="pl-note pl-bar-scale">{e(copy.BARS_SCALE)}</p>')
 
 
 def _season_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
     rows = season_rows(facts)
+    unread = _unread_lists(facts)
     payload: dict[str, Any] = {"rows": rows, "all": _all(rows) if rows else None,
                                "order": copy.SEASON_ORDER,
                                "sources": copy.MADRID_SOURCES if facts.madrid
-                               else copy.OTHER_SOURCES}
+                               else copy.OTHER_SOURCES,
+                               "lists_read": list(facts.lists_read),
+                               "lists_unread": unread}
     if facts.club is None:
         return ui.empty(DEFERRED_LINE if facts.squads_unheld else copy.NOT_IN_SQUAD), payload
     if not rows:
@@ -809,8 +815,16 @@ def _season_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
                       ("red", "R", "Red cards")]
         keeper = facts.person.group == "GK"
         carded = any(r[f] is not None for r in rows for f in ("yellow", "second_yellow", "red"))
-        legend = (f'<p class="ui-leader-legend">{e(ui.NONE_RECORDED)}</p>'
-                  if dash_main else "")
+        # "Not read yet" is told apart from "none recorded" (R8, V1-R-09): a scorers list
+        # not read yet explains its competition's assists and penalties (and All's).
+        legend = ""
+        if unread:
+            shown = [r["competition"] for r in rows if r["competition"] in unread]
+            if shown:
+                legend += (f'<p class="ui-leader-legend">'
+                           f'{e(copy.lists_unread([_comp_name(c) for c in shown]))}</p>')
+        if _dash_recorded(rows, unread):
+            legend += f'<p class="ui-leader-legend">{e(ui.NONE_RECORDED)}</p>'
         foot = ""
         if not carded:
             # No row of Wikipedia's disciplinary table names him (or the table couldn't be
@@ -842,6 +856,32 @@ def _season_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
     html = (f'<div class="pl-season">{"".join(parts)}</div>'
             + (ui.order_line(copy.SEASON_ORDER) if len(rows) > 1 else ""))
     return html, payload
+
+
+def _unread_lists(facts: Facts) -> list[str]:
+    """Real Madrid's scorers lists football-data.org keeps that weren't read for this view
+    (its assists and penalties are "not read yet", not "none recorded")."""
+    if not facts.madrid or not facts.fd:
+        return []
+    return [slug for slug in facts.lists_wanted if slug not in facts.lists_read]
+
+
+_LISTED = ("assists", "penalties")
+
+
+def _dash_recorded(rows: Sequence[dict[str, Any]], unread: Sequence[str]) -> bool:
+    """Whether a "—" of the main table is a count the source records none of: one that a
+    list not read yet doesn't explain."""
+    fields = ("appearances", "goals", *_LISTED)
+    for row in rows:
+        for f in fields:
+            if row[f] is None and not (f in _LISTED and row["competition"] in unread):
+                return True
+    if len(rows) > 1:
+        every = _all(rows)
+        explained = any(r["competition"] in unread for r in rows)
+        return any(every[f] is None and not (f in _LISTED and explained) for f in fields)
+    return False
 
 
 def _cards_line(facts: Facts) -> str:
@@ -900,15 +940,26 @@ def _scored(match: Match, goals: dict[str, int]) -> str:
 
 
 def _matches_panel(facts: Facts, links: ui.Links, checked: str) -> tuple[str, dict]:
+    # Another club's player: the list's scope is said (V1-B1-06), and where his league is in
+    # neither competition, so is that.
+    # A club in the Champions League and not La Liga plays its league elsewhere.
+    league_out = (not facts.madrid and facts.club is not None
+                  and "la-liga" not in facts.club.competitions
+                  and "champions-league" in facts.club.competitions)
     subtitle = f'<p class="pl-subtitle">{e(copy.NAMED_SUBTITLE)}</p>'
-    payload: dict[str, Any] = {"subtitle": copy.NAMED_SUBTITLE, "order": copy.NAMED_ORDER,
-                               "matches": []}
+    scope = None
+    if not facts.madrid:
+        scope = copy.NAMED_SCOPE + (f" {copy.LEAGUE_NOT_LISTED}" if league_out else "")
+        subtitle += f'<p class="pl-note">{e(scope)}</p>'
+    payload: dict[str, Any] = {"subtitle": copy.NAMED_SUBTITLE, "scope": scope,
+                               "order": copy.NAMED_ORDER, "matches": []}
     if facts.named_outside:
         return subtitle + ui.empty(copy.NAMED_OUTSIDE), payload
     if facts.named is None:
         return subtitle + ui.empty(DEFERRED_LINE if facts.fd else NO_NAMED), payload
     if not facts.named:
-        return subtitle + ui.empty(copy.NO_NAMED), payload
+        empty = copy.NO_NAMED if facts.madrid else copy.NO_NAMED_SCOPED
+        return subtitle + ui.empty(empty), payload
     goals = _goals_by_match(facts)
     club = facts.club.ref if facts.club is not None else None
     shown = sorted((facts.schedule[n.match] for n in facts.named if n.match in facts.schedule),
@@ -916,7 +967,9 @@ def _matches_panel(facts: Facts, links: ui.Links, checked: str) -> tuple[str, di
     comps = [c.slug for c in COMPETITIONS if any(m.competition == c.slug for m in shown)]
     items, legend = [], False
     for match in shown:
-        scored = _scored(match, goals)
+        # Goals by match are named for Real Madrid's matches only (Wikipedia's reports):
+        # another club's player's rows carry no Goals column (C08), never "Goals —" a row.
+        scored = _scored(match, goals) if facts.madrid else ""
         legend = legend or 'data-goals="unknown"' in scored
         row = ui.match_row(match, checked=checked, links=links, outcome_for=club)
         items.append(f'<li class="pl-fixture"><p class="pl-fixture-meta">{_meta(match)}'
@@ -1223,7 +1276,8 @@ def _loading_page(request: Request, key: str, error: Loading) -> Response:
              "about": ""}
     page = site_nav.page(request, "season_player", slots=slots, sources=[],
                          canonical=f"/players/{key}")
-    return http.html(page, "degraded", private=private)
+    # A source down is the designed 503, which no one keeps (V1-R-20); a deferral is 200.
+    return http.html(page, "degraded", status=503 if error.down else 200, private=private)
 
 
 # ------------------------------------------------------------------ routes
@@ -1276,7 +1330,7 @@ async def player_json(request: Request, key: str) -> JSONResponse:
         composed = await compose(request, key, ask, api=True)
     except Loading as error:
         return http.json({"detail": str(error.args[0] if error.args else DEFERRED_LINE)},
-                         "degraded", private=private)
+                         "degraded", status=503 if error.down else 200, private=private)
     if composed.moved is not None or composed.tab_moved:
         raise http.Missing("player", api=True, private=private)
     return http.json(composed.payload, composed.state, private=private)
@@ -1295,7 +1349,8 @@ async def player_panel(request: Request, key: str) -> Response:
             facts = await _read(request, key, ask, reads, api=True)
     except Loading as error:
         line = error.args[0] if error.args else DEFERRED_LINE
-        return http.html(ui.empty(line), "degraded", api=True, private=private)
+        return http.html(ui.empty(line), "degraded", status=503 if error.down else 200,
+                         api=True, private=private)
     if facts.ref.key != key or ask.tab not in _tabs_of(facts):
         raise http.Missing("player", api=True, private=private)
     freshness = _merged(reads, facts.today, facts.now)

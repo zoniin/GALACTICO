@@ -208,6 +208,10 @@ class Page:
     pattern: str | None = None
     """An entity page's route ("/teams/{key}"), where one page file serves many addresses;
     ``path`` stays its landing or index path. ``None`` for a page at one address."""
+    article: tuple[str, str, str | None] | None = None
+    """Where the page credits Wikipedia and the season article was read: its title, its link
+    (the revision's permanent link where known) and the Madrid day of its last edit, which the
+    footer's credit names (CC BY-SA; PLAN 1.5 #6, V1-A2-07)."""
 
 
 PAGES: dict[str, Page] = {item.key: item for item in (
@@ -508,9 +512,22 @@ def header_markup(spec: Page, routes: Collection[str], *, today: date | None = N
     )
 
 
-def _credit(source: Source) -> str:
-    return (f'<a href="{_e(source.url)}">{_e(source.name)}</a> '
-            f'(<a href="{_e(source.licence_url)}">{_e(source.licence)}</a>)')
+def _credit(source: Source, article: tuple[str, str, str | None] | None = None) -> str:
+    licence = f'(<a href="{_e(source.licence_url)}">{_e(source.licence)}</a>)'
+    if source.key == "wikipedia" and article is not None:
+        title, url, edited = article
+        when = f", last edited {_e(edited)}" if edited else ""
+        return (f'<a href="{_e(source.url)}">{_e(source.name)}</a>: <a href="{_e(url)}">'
+                f"{_e(title)}</a> (tables sourced from FBref){when} {licence}")
+    return f'<a href="{_e(source.url)}">{_e(source.name)}</a> {licence}'
+
+
+def article_credit(request: Any) -> tuple[str, str, str | None] | None:
+    """The season article the app's catalogue last read, as the footer credits it (title,
+    link, the Madrid day of its edit): the catalogue's ``article_credit``, where it has one."""
+    catalog = getattr(getattr(getattr(request, "app", None), "state", None), "catalog", None)
+    found = getattr(catalog, "article_credit", None)
+    return found() if callable(found) else None
 
 
 def footer_markup(spec: Page, routes: Collection[str]) -> str:
@@ -521,8 +538,8 @@ def footer_markup(spec: Page, routes: Collection[str]) -> str:
              if about in routes and spec.key != "about" else "")
     credits = ""
     if spec.sources:
-        credits = ("<p>Data: " + " · ".join(_credit(SOURCES[key]) for key in spec.sources)
-                   + ".</p>")
+        credits = ("<p>Data: " + " · ".join(_credit(SOURCES[key], spec.article)
+                                             for key in spec.sources) + ".</p>")
         if "football_data_org" in spec.sources:
             credits += f'<p class="site-footer-attribution">{FD_ATTRIBUTION}</p>'
     fonts = " and ".join(f'{_e(name)} (<a href="{_e(url)}">SIL Open Font License</a>)'
@@ -700,6 +717,8 @@ def page(request: Any, key: str, *, slots: dict[str, str] | None = None,
         if unknown:
             raise ValueError(f"{key}: unknown sources {unknown}")
         spec = replace(spec, sources=tuple(dict.fromkeys(sources)))
+        if "wikipedia" in spec.sources:
+            spec = replace(spec, article=article_credit(request))
     markup = _template(WEB / spec.file)
     return render(markup, spec, served_paths(request.app), slots=slots,
                   description=description, url=_address(request),

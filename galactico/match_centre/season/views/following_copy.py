@@ -48,7 +48,8 @@ __all__ = [
     "EMPTY", "EMPTY_HINT", "SEARCH_LABEL", "SEARCH_BUTTON", "NOTHING", "ORDER_LINE",
     "PRIVACY_LINE", "SHARED_LINE", "NEXT", "IN_PLAY", "LAST", "FORM", "NO_NEXT", "NO_LAST",
     "NO_CLUBS", "NO_PLAYERS", "SOURCES_LINE", "LACKS", "ABOUT", "SQUAD_TITLE", "SQUAD_SUBTITLE",
-    "SQUAD_ORDER", "NOT_NAMED", "SQUAD_WITHHELD", "SQUAD_NOT_COVERED", "SQUAD_ABOUT",
+    "SQUAD_ORDER", "NOT_NAMED", "SQUAD_WITHHELD", "SQUAD_UNCONFIRMED", "SQUAD_NOT_COVERED",
+    "SQUAD_ABOUT",
     "CHECKS", "LINES", "answer", "counts", "places_line", "places_words", "club_said",
     "madrid_season", "scorer_season", "unread_clubs", "unknown_clubs", "unread_players",
     "unread_matches",
@@ -85,6 +86,7 @@ IN_PLAY = "In play"
 LAST = "Last"
 FORM = "Form"
 NO_NEXT = "No match to come is in the sources yet."
+SCHEDULES_LOADING = "their matches are still loading."
 NO_LAST = "No result is in the sources yet."
 NO_CLUBS = "Follow a club with the star on its page."
 NO_PLAYERS = "Follow a player with the star on his page."
@@ -108,6 +110,8 @@ SQUAD_SUBTITLE = "Named for this match: started or on the bench. The source does
 SQUAD_ORDER = "By position, then shirt number; a player with no number follows, by name."
 NOT_NAMED = "Not named"
 SQUAD_WITHHELD = "The matchday squad for this match can’t be confirmed from the sources."
+SQUAD_UNCONFIRMED = "Real Madrid’s matchday squad isn’t confirmed for this match."
+"""The one muted line where the squad is withheld (C01); the check not met is in About."""
 SQUAD_NOT_COVERED = ("Matchday squads come from football-data.org, which lists them for La "
                      "Liga and the Champions League only.")
 CHECKS: dict[int, str] = {
@@ -139,7 +143,8 @@ LINES: tuple[str, ...] = (
     COPY_LIST, CLEAR_LIST, FOLLOW_ALL, OPEN_MINE, FOLLOW_MADRID, EMPTY, EMPTY_HINT,
     SEARCH_LABEL, SEARCH_BUTTON, NOTHING, ORDER_LINE, PRIVACY_LINE, SHARED_LINE, NEXT, LAST,
     FORM, IN_PLAY, NO_NEXT, NO_LAST, NO_CLUBS, NO_PLAYERS, LACKS, *ABOUT, SQUAD_TITLE,
-    SQUAD_SUBTITLE, SQUAD_ORDER, NOT_NAMED, SQUAD_WITHHELD, SQUAD_NOT_COVERED, *CHECKS.values(),
+    SQUAD_SUBTITLE, SQUAD_ORDER, NOT_NAMED, SQUAD_WITHHELD, SQUAD_UNCONFIRMED, SQUAD_NOT_COVERED,
+    *CHECKS.values(),
     *SQUAD_ABOUT,
 )
 """Every fixed string this module serves, for the copy-guard test."""
@@ -219,7 +224,8 @@ def _saved_said(match: Match, today: date) -> str:
 
 def answer(clubs: Sequence[TeamRef], *, club_count: int, players: int, matches: int,
            today: date, same, next_up: tuple[TeamRef | None, Match] | None,
-           live: tuple[Match, str | None] | None, shared: bool = False) -> str:
+           live: tuple[Match, str | None] | None, shared: bool = False,
+           read: bool = True) -> str:
     """The page's answer for the list the view read (PR 6.8). ``clubs`` are the clubs read,
     in the board's order, of ``club_count`` followed; ``next_up`` is the soonest match to come
     (with the followed club it is about, or ``None`` for a saved match), ``live`` a match in
@@ -234,6 +240,9 @@ def answer(clubs: Sequence[TeamRef], *, club_count: int, players: int, matches: 
     if live is not None:
         return f"{head}; {_in_play(*live)}."
     if next_up is None:
+        if only_club and not read:
+            # The schedules weren't read: never "no match … in the sources" (V1-A2-06).
+            return f"{head}; {SCHEDULES_LOADING}"
         if only_club:
             return f"{head}; no match of theirs to come is in the sources yet."
         return f"{head}."

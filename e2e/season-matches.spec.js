@@ -166,10 +166,17 @@ test('a reply that lands after the tab comes back does not put off the catch-up'
   await page.clock.install({ time: NOW });
   let calls = 0, release;
   const held = new Promise(resolve => { release = resolve; });
+  // Re-pinned in wave V2 (W01): a reply that changes nothing of the list leaves the board in
+  // place, so the held reply carries a goal, and the board's replacement says it has landed.
   await page.route('**/api/season/day/live?**', async route => {
     calls++;
-    if (calls === 1) await held;
-    return route.fulfill({ response: await route.fetch() });
+    if (calls !== 1) return route.fulfill({ response: await route.fetch() });
+    await held;
+    const reply = await route.fetch();
+    const body = (await reply.text()).replaceAll(
+      'data-kit-key="100007-ribera-v-a-fc-2026-11-27:home">1<',
+      'data-kit-key="100007-ribera-v-a-fc-2026-11-27:home">2<');
+    return route.fulfill({ response: reply, body });
   });
   await page.goto('/');
   const board = await page.locator('#mh-board').elementHandle();
@@ -188,6 +195,7 @@ test('a reply that lands after the tab comes back does not put off the catch-up'
   await expect.poll(() => board.evaluate(node => !node.isConnected)).toBe(true);
   await page.clock.runFor(2000);
   await expect.poll(() => calls).toBe(2);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('a past day is not live and polls nothing', async ({ page }) => {

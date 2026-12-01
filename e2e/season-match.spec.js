@@ -152,27 +152,75 @@ test('only a match in play polls, every minute while the page is in view', async
   await expect(page.locator('#mp-head')).toContainText('Paused');
 });
 
-// "Appeared for Real Madrid" (PLAN P2-A): the stub reads its invented revision history (P2
-// root step), so the list shows on Real Madrid's matches, in squad-list order, under its label.
-test('Real Madrid’s match lists who appeared, in squad-list order, under its label and revision', async ({ page }) => {
+// Who appeared for Real Madrid (PLAN P2-A): the stub reads its invented revision history (P2
+// root step). Re-pinned in wave V2 (C01, Phase V decisions): who appeared is marked inside the matchday
+// squad sheet (a tick, and ", appeared" for a screen reader) under the appearance table's label
+// and revision; "Appeared for Real Madrid" no longer repeats the names below it.
+test('Real Madrid’s match marks who appeared inside the squad sheet, under its label and revision', async ({ page }) => {
   await page.clock.install({ time: NOW });
   await page.goto(HOME_WIN);
-  const section = page.locator('#mp-appeared');
-  await expect(section.getByRole('heading', { name: 'Appeared for Real Madrid' })).toBeVisible();
-  const caption = section.locator('.mp-caption');
-  await expect(caption).toContainText('Appeared, starting or as a substitute (Wikipedia’s appearance table, revision of');
-  await expect(caption.locator('a')).toHaveAttribute('href', /Special:PermanentLink\/\d+$/);
-  await expect(section.locator('.mp-group-title')).toHaveText(['Goalkeepers', 'Defenders', 'Midfielders', 'Forwards']);
-  await expect(section.locator('.mp-player')).toHaveCount(13);
+  const squad = page.locator('#mp-squad');
+  await expect(page.locator('#mp-appeared')).toHaveCount(0);
+  const appeared = squad.locator('.mp-squad-groups .mp-player[data-appeared="true"]');
+  await expect(appeared).toHaveCount(13);
+  await expect(appeared.locator('.ms-tick')).toHaveCount(13);
+  await expect(appeared.first().locator('.sr-only').last()).toHaveText(', appeared');
+  expect(await appeared.locator('.ms-tick').evaluateAll(ticks => ticks.every(t => t.getAttribute('aria-hidden') === 'true'
+    && t.getBoundingClientRect().width >= 16))).toBe(true);
+  await expect(squad.locator('.mp-squad-groups .mp-player:not([data-appeared]) .ms-tick')).toHaveCount(0);
+  await expect(squad).toContainText('Appeared, starting or as a substitute (Wikipedia’s appearance table, revision of');
+  await expect(squad.locator('a[href*="Special:PermanentLink/"]')).toHaveCount(1);
   // Position, then shirt number: each group's numbers rise.
-  for (const group of await section.locator('.mp-appeared-group').all()) {
+  for (const group of await squad.locator('.mp-squad-group').all()) {
     const shirts = (await group.locator('.mp-shirt').allTextContents()).map(Number);
     expect(shirts).toEqual([...shirts].sort((a, b) => a - b));
   }
-  const label = await caption.innerText();
-  const rest = (await section.innerText()).replace(label, '');
-  expect(rest).not.toMatch(/started|minutes|bench/i);
   // Only on Real Madrid's matches.
   await page.goto(PAUSED);
-  await expect(page.locator('#mp-appeared')).toHaveCount(0);
+  await expect(page.locator('#mp-squad .ms-tick')).toHaveCount(0);
+});
+
+test('on a phone the header holds every state: the status under the names, names whole (W02)', async ({ page }) => {
+  // Re-pinned in wave V2 (V1-B1-02): a long status ("Postponed, as the source reports") ran
+  // over both plates and names at 390 and 320 px, and a name broke inside a word.
+  const states = {
+    postponed: '/matches/100006-a-fc-v-real-madrid-2026-11-01',
+    cancelled: '/matches/300001-test-city-v-test-albion-2026-11-25',
+    suspended: '/matches/300003-test-city-v-test-albion-2026-11-27',
+    awarded: '/matches/100005-norte-v-a-fc-2026-10-04',
+    scheduled: '/matches/100009-norte-v-real-madrid-2026-12-06',
+    finished: HOME_WIN,
+    away: AWAY_WIN,
+  };
+  await page.clock.install({ time: NOW });
+  const failed = [];
+  for (const [width, height] of [[390, 844], [320, 700]]) {
+    await page.setViewportSize({ width, height });
+    for (const [state, address] of Object.entries(states)) {
+      await page.goto(address);
+      await gates.settle(page);
+      (await gates.overlap(page, '.season-hero')).forEach(item => failed.push(`${state} ${width}: ${item}`));
+    }
+  }
+  expect(failed).toEqual([]);
+});
+
+// Phase V, wave V2 (W03, V1-B1-03): the Form tab cut "Real Madrid", "Atlético Prueba" and "Test
+// Roma" to "Real M…" at 390 px.
+test('on a phone the Form tab names each opponent whole', async ({ page }) => {
+  const failed = [];
+  for (const [width, height] of [[390, 844], [320, 700]]) {
+    await page.setViewportSize({ width, height });
+    for (const address of [`${AWAY_WIN}?tab=form`, `${HOME_WIN}?tab=form`, `${TIMED}?tab=form`]) {
+      await page.goto(address);
+      await gates.settle(page);
+      const cut = await page.locator('#mp-panel-form').evaluate(panel => [...panel.querySelectorAll('*')]
+        .filter(el => el.getClientRects().length && !el.closest('.sr-only')
+          && [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())
+          && (el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth))
+        .map(el => `"${el.textContent.trim().slice(0, 30)}" ${el.clientWidth}/${el.scrollWidth}`));
+      cut.forEach(item => failed.push(`${address} ${width}: ${item}`));
+    }
+  }
+  expect(failed).toEqual([]);
 });

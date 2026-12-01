@@ -233,7 +233,7 @@
   }
 
   /* The header's search (PRODUCT 3.2): a field with a visible magnifier and a hidden label,
-     a GET form to /search. Where the header has no room for it (960 to 1279 px, beside the
+     a GET form to /search. Where the header has no room for it (961 to 1099 px, beside the
      five destinations, and a phone) the 44 px magnifier button opens /search instead. */
   .site-search {
     display: flex;
@@ -486,7 +486,7 @@
     background: var(--surface-2);
   }
 
-  /* The icon link in place of the field: 961 to 1279 px, beside the five destinations,
+  /* The icon link in place of the field: 961 to 1099 px, beside the five destinations,
      and a phone. (Two queries: the naming guard reads a selector list by its commas.) */
   @media (min-width: 961px) and (max-width: 1279px) {
     .site-search {
@@ -495,6 +495,22 @@
 
     .site-search-link {
       display: inline-grid;
+    }
+  }
+
+  /* From 1100 px the field fits beside the five destinations, a little narrower than at
+     1280 (C10, Phase V: at 1100 px 227 px were free for it). */
+  @media (min-width: 1100px) and (max-width: 1279px) {
+    .site-search {
+      display: flex;
+    }
+
+    .site-search-link {
+      display: none;
+    }
+
+    .site-search-input {
+      width: clamp(160px, 18vw, 232px);
     }
   }
 

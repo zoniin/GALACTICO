@@ -14,7 +14,11 @@ invented data, so a browser test sees the server-rendered season pages without t
 - the catalogue's and the client's wall clock stands at Friday 27 November 2026, 18:00 UTC
   (19:00 in Madrid), the sample world's today: a La Liga match in play, a Champions League
   match paused, Real Madrid at home to Norte the next evening;
-- any other request that would leave the process is refused (``httpx.ConnectError``).
+- any other request that would leave the process is refused (``httpx.ConnectError``);
+- the sample world is made fuller here (Phase V, the rich stub: "the rich world" below): every
+  competition Leagues lists has matches, every club a squad of twelve, Real Madrid's next
+  fixtures go past Norte, and Real Madrid's players' matchday-squad lists are read as the app
+  starts (``hold``), as the warm run keeps them in production.
 
 ``GALACTICO_STUB_MODE=keyless`` builds it with no football-data.org client: the free feeds
 only, as the hosted app runs with no key (B10's screenshots come from this mode or the
@@ -39,6 +43,7 @@ Run it with ``python e2e/season_stub_app.py`` (port ``GALACTICO_STUB_PORT``, def
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from dataclasses import replace
@@ -100,10 +105,175 @@ httpx.HTTPTransport.handle_request = lambda self, request: (_ for _ in ()).throw
     httpx.ConnectError(f"the stub app makes no request: {request.url.host}"))
 
 
+# ------------------------------------------------------------------ the rich world (Phase V)
+
+# Phase V decisions (C02, C24; P3-B R2): the stub's world is the sample world made fuller in
+# this process only, so tests and captures show what a reader meets with real data, and
+# ``tests/season_v4`` stays as the unit tests use it:
+#
+# - Rúben Banda (70014) has a birth date of his own here, so the invented Banda pair joins and
+#   Real Madrid's matchday squad can be shown (P-D7's checks); in ``season_v4`` the pair stays
+#   a crosswalk test case (two players with one birth date and one folded surname);
+# - every other club lists a squad of twelve, over the floor of eleven (D5: a squad under 11 is
+#   "no squad listed");
+# - every competition the Leagues page lists answers with a few invented matches: three clubs
+#   a league, a cup's last rounds, the World Cup's final (no table where the source gives a
+#   tournament none);
+# - Real Madrid's next fixtures go past Norte: Test Porto in the Champions League, then
+#   Ribera and A FC in La Liga;
+# - Real Madrid's players' matchday-squad lists are read when the app starts, as the warm run
+#   keeps them in production (``hold`` below).
+
+RUBEN_BANDA = 70014
+BANDA_BORN = "2000-06-16"
+v4.SQUAD = tuple(replace(p, born=BANDA_BORN) if p.fd_id == RUBEN_BANDA else p
+                 for p in v4.SQUAD)
+
+FIRST_NAMES = ("Elias", "Fabian", "Gonzalo", "Ismael", "Julian", "Lorenzo", "Mateus", "Nuno",
+               "Quentin", "Adrian", "Benito", "Cesar")
+"""First names no Real Madrid player of the invented squad has, for the clubs' fuller squads
+(the last three only for a club the sample world gives no players)."""
+SQUAD_PLAN = ("Goalkeeper", "Defence", "Defence", "Defence", "Midfield", "Midfield",
+              "Midfield", "Offence", "Offence", "Goalkeeper", "Defence", "Offence")
+
+
+def _fuller(club: v4.Club, family: str, n: int, have: tuple[v4.Player, ...]) -> tuple:
+    """``have`` and more invented players of ``club``, twelve in all, over the floor of 11.
+    Their ids (72000 + 20n + k) and birth dates (in the 1980s) are no other player's."""
+    wanted = 12 - len(have)
+    more = tuple(
+        v4.Player(fd_id=72000 + 20 * n + k, name=f"{first} {family}",
+                  born=f"{1980 + n % 10}-{1 + k:02d}-{10 + n % 18:02d}",
+                  nationality=club.area, position=position, shirt=None, group=None,
+                  wp_title=None, wp_name=None)
+        for k, (first, position) in enumerate(list(zip(FIRST_NAMES, SQUAD_PLAN,
+                                                       strict=True))[:wanted]))
+    return tuple(have) + more
+
+
+LEAGUE_CLUBS = {
+    "BL1": (v4.Club(90101, "SV Westfalen Test", "Westfalen", "WFT", "Germany", "DEU"),
+            v4.Club(90102, "FC Süd Probe", "Süd Probe", "SPB", "Germany", "DEU"),
+            v4.Club(90103, "Ostsee Versuch 09", "Ostsee", "OVE", "Germany", "DEU")),
+    "SA": (v4.Club(90111, "Prova Calcio", "Prova", "PRV", "Italy", "ITA"),
+           v4.Club(90112, "Test Milano", "Test Milano", "TMI", "Italy", "ITA"),
+           v4.Club(90113, "Saggio Torino", "Saggio", "SAG", "Italy", "ITA")),
+    "FL1": (v4.Club(90121, "Essai FC", "Essai", "ESS", "France", "FRA"),
+            v4.Club(90122, "Olympique Test", "Olympique Test", "OLT", "France", "FRA"),
+            v4.Club(90123, "Stade Brouillon", "Brouillon", "BRO", "France", "FRA")),
+    "DED": (v4.Club(90131, "Proef FC", "Proef", "PRF", "Netherlands", "NLD"),
+            v4.Club(90132, "Test Rotterdam", "Test Rotterdam", "TRD", "Netherlands", "NLD"),
+            v4.Club(90133, "Oefen Utrecht", "Oefen", "OEF", "Netherlands", "NLD")),
+    "PPL": (v4.Club(90141, "Teste Lisboa", "Teste Lisboa", "TLI", "Portugal", "POR"),
+            v4.Club(90142, "Sporting Ensaio", "Ensaio", "SEN", "Portugal", "POR"),
+            v4.Club(90143, "Rascunho FC", "Rascunho", "RAS", "Portugal", "POR")),
+    "ELC": (v4.Club(90151, "Test Rovers FC", "Test Rovers", "TRV", "England", "ENG"),
+            v4.Club(90152, "Test United", "Test United", "TUN", "England", "ENG"),
+            v4.Club(90153, "Draft Town FC", "Draft Town", "DRT", "England", "ENG")),
+    "BSA": (v4.Club(90161, "Teste Rio", "Teste Rio", "TRI", "Brazil", "BRA"),
+            v4.Club(90162, "Ensaio Paulista", "Paulista", "EPA", "Brazil", "BRA"),
+            v4.Club(90163, "Prova Recife", "Recife", "PRE", "Brazil", "BRA")),
+}
+"""Three invented clubs a league for the competitions the sample world leaves empty."""
+FAMILIES = {"BL1": ("Bergmann", "Krause", "Lindner"), "SA": ("Ferri", "Galli", "Lombardi"),
+            "FL1": ("Arnaud", "Bastien", "Caron"), "DED": ("Dekker", "Evers", "Franken"),
+            "PPL": ("Gaspar", "Henriques", "Inacio"), "ELC": ("Jarvis", "Kemp", "Lowe"),
+            "BSA": ("Moraes", "Nunes", "Otero")}
+"""A family name for each new club's invented players, one a club."""
+LEAGUE_DAYS = ("2026-09-19T15:00:00Z", "2026-10-17T15:00:00Z", "2026-11-14T15:00:00Z",
+               "2026-12-12T15:00:00Z")
+"""Three played matchdays away from the stub's date strip, and one to come in December."""
+SUR = v4.Club(90171, "Prueba Sur", "Prueba Sur", "PSU", "Argentina", "ARG")
+PROBELAND = v4.Club(90181, "Probeland", "Probeland", "PRB", "Probeland", "PRB", venue=None)
+
+
+def _league(code: str, first_id: int) -> list[dict]:
+    a, b, c = LEAGUE_CLUBS[code]
+    played = ((a, b, (2, 1), (1, 0)), (b, c, (0, 0), (0, 0)), (c, a, (1, 3), (0, 1)))
+    rows = [v4.match(first_id + i, LEAGUE_DAYS[i], home, away, code=code, status="FINISHED",
+                     result=result, half_time=half, matchday=i + 1, current_matchday=3)
+            for i, (home, away, result, half) in enumerate(played)]
+    rows.append(v4.match(first_id + 3, LEAGUE_DAYS[3], b, a, code=code, status="TIMED",
+                         matchday=4, current_matchday=3))
+    return rows
+
+
+def enrich(world: v4.World) -> None:
+    """The sample world made fuller for the stub (the list above), in place."""
+    for n, (club_id, players) in enumerate(sorted(world.squads.items()), start=1):
+        if club_id == v4.MADRID.id or len(players) >= 11:
+            continue
+        club = next(c for listed in world.clubs.values() for c in listed if c.id == club_id)
+        family = players[0].last if players else club.short
+        world.squads[club_id] = _fuller(club, family, n, players)
+    for i, (code, clubs) in enumerate(LEAGUE_CLUBS.items()):
+        world.matches[code] = _league(code, 400001 + 10 * i)
+        world.clubs[code] = list(clubs)
+        for k, club in enumerate(clubs):
+            world.squads[club.id] = _fuller(club, FAMILIES[code][k], 20 + 3 * i + k, ())
+    # The Copa Libertadores (finished on 21 November) and the World Cup (finished in July):
+    # their last rounds, a winner each, and no table (a tournament's standings are none here).
+    teste_rio = LEAGUE_CLUBS["BSA"][0]
+    world.matches["CLI"] = [
+        v4.match(500001, "2026-10-28T23:30:00Z", SUR, teste_rio, code="CLI", status="FINISHED",
+                 result=(1, 1), half_time=(0, 1), matchday=None, stage="SEMI_FINALS"),
+        v4.match(500002, "2026-11-21T20:00:00Z", teste_rio, SUR, code="CLI", status="FINISHED",
+                 result=(2, 0), half_time=(1, 0), matchday=None, stage="FINAL"),
+    ]
+    world.clubs["CLI"] = [SUR, teste_rio]
+    world.squads[SUR.id] = _fuller(SUR, "Pampa", 45, ())
+    world.matches["WC"] = [
+        v4.match(500101, "2026-07-14T19:00:00Z", v4.TESTLAND, PROBELAND, code="WC",
+                 status="FINISHED", result=(2, 1), half_time=(1, 1), matchday=None,
+                 stage="SEMI_FINALS"),
+        v4.match(500102, "2026-07-19T19:00:00Z", v4.TESTLAND, PROBELAND, code="WC",
+                 status="FINISHED", result=(1, 0), half_time=(0, 0), matchday=None,
+                 stage="FINAL"),
+    ]
+    world.clubs["WC"] = [v4.TESTLAND, PROBELAND]
+    world.winners["CLI"] = teste_rio
+    # Real Madrid's next fixtures past Norte (C24): the Champions League's third matchday at
+    # home to Test Porto, then Ribera at home and A FC away in La Liga.
+    world.matches["CL"].append(
+        v4.match(200006, "2026-12-09T20:00:00Z", v4.MADRID, v4.TEST_PORTO, code="CL",
+                 status="TIMED", matchday=3, stage="LEAGUE_STAGE"))
+    world.matches["PD"].extend([
+        v4.match(100010, "2026-12-13T20:00:00Z", v4.MADRID, v4.RIBERA, status="TIMED",
+                 matchday=6),
+        v4.match(100011, "2026-12-20T17:30:00Z", v4.A_FC, v4.MADRID, status="TIMED",
+                 matchday=7),
+    ])
+
+
+TOURNAMENTS = ("CLI", "WC")
+"""Competitions whose standings the stub answers 404, as the source does for a tournament."""
+MATCHDAYS = {**{code: 3 for code in LEAGUE_CLUBS}, "CLI": None, "WC": None}
+
+
+def _answer(world: v4.World):
+    """The world's own handler, with the stub's two departures: a tournament has no standings
+    (404), and each league's current matchday is its own (the competitions list)."""
+    plain = world.body
+
+    def body(path: str, query: dict[str, str]):
+        parts = [p for p in path.split("/") if p]
+        if len(parts) == 3 and parts[0] == "competitions" and parts[1] in TOURNAMENTS \
+                and parts[2] == "standings":
+            return v4.error("not_found")
+        if parts == ["competitions"]:
+            return 200, v4.competitions(winners=world.winners, matchdays={
+                code: day for code, day in MATCHDAYS.items() if day is not None})
+        return plain(path, query)
+
+    return body
+
+
 # ------------------------------------------------------------------ the free feeds, invented
 
 WORLD = v4.sample_world()
 WORLD.available = 1000
+enrich(WORLD)
+WORLD.body = _answer(WORLD)  # type: ignore[method-assign]
 
 OF_NAMES = {86: "Real Madrid CF", 90001: "A FC", 90002: "Norte CF",
             90003: "Ribera Unión Deportiva"}
@@ -545,7 +715,24 @@ async def _gallery(request: Request) -> str:
                            versioned=True)
 
 
+async def hold(catalog: Catalog) -> None:
+    """What the warm run keeps in production, read once as the app starts: La Liga's and the
+    Champions League's seasons, La Liga's clubs, Real Madrid's facts and each of his players'
+    matchday-squad lists (``Catalog.named``), so the Match page's squad sheet, the builder's
+    named criteria and Following read on the stub as they do with real data (C02)."""
+    if catalog.football is None:
+        return
+    for slug in ("la-liga", "champions-league"):
+        await catalog.season_matches(slug)
+    await catalog.teams("la-liga")
+    facts = (await catalog.madrid()).value
+    for person in facts.people:
+        if person.fd_id is not None:
+            await catalog.named(person.ref.key)
+
+
 app = build()
+asyncio.run(hold(app.state.catalog))
 
 
 if __name__ == "__main__":

@@ -29,34 +29,58 @@ from ..site_nav import FD_ATTRIBUTION, Section
 from .season.competitions import COMPETITIONS, CompetitionConfig
 from .season.football_data import DAY_TTL, TTL
 
-__all__ = ["CURRENT_ANSWERS", "POINTS", "COVERAGE_ANSWERS", "FD_ANSWERS", "INDEPENDENT",
-           "FD_POINTS", "current_season", "coverage", "football_data", "season_sections",
-           "season_sources"]
+__all__ = ["CURRENT_ANSWERS", "POINTS", "POINTS_KEYED", "BUILDER_POINT", "COVERAGE_ANSWERS",
+           "FD_ANSWERS", "INDEPENDENT", "FD_POINTS", "current_season", "coverage",
+           "coverage_groups", "football_data", "season_sections", "season_sources"]
 
 CURRENT_ANSWERS = "how this season’s results, tables and goals are gathered"
 """The clause of the page's opening sentence that this section answers."""
 
-POINTS: tuple[tuple[str, str], ...] = (
-    ("Results and tables",
-     "Fixtures, results and league tables come from OpenFootball’s free files, which "
-     "volunteers update after play, so results can arrive days or weeks late. Each page says "
-     "how far a competition’s results reach (\"Results through Sun 20 Sep\"): the latest date "
-     "with a reported result. A later fixture without a result is counted as missing, never "
-     "guessed, and a table whose results stop early says which matchday it is after."),
-    ("Filled-in results",
-     "Bundesliga and Premier League results missing from OpenFootball are filled in from "
-     "OpenLigaDB, a community feed, once both clubs and the matchday match. A result "
-     "OpenFootball already has is never replaced, and a filled-in result takes the date "
-     "OpenLigaDB gives the match."),
-    ("Champions League",
-     "Champions League fixtures, results and scorers come from OpenLigaDB alone. Its table is "
-     "the league phase, ordered by points, goal difference and goals scored. Clubs take the "
-     "name OpenFootball gives them, or the English form."),
-    ("Scorers",
-     "Scorers and minutes are OpenLigaDB’s, for the Champions League, the Premier League and "
-     "the Bundesliga. The free La Liga, Serie A and Ligue 1 feeds don’t name scorers. Where "
-     "the feed lists one player under two forms of his name (\"N. Jackson\" and \"Nicolas "
-     "Jackson\"), his goals are counted once; different initials are never joined."),
+_RESULTS_FREE = (
+    "Results and tables",
+    "Fixtures, results and league tables come from OpenFootball’s free files, which "
+    "volunteers update after play, so results can arrive days or weeks late. Each page says "
+    "how far a competition’s results reach (\"Results through Sun 20 Sep\"): the latest date "
+    "with a reported result. A later fixture without a result is counted as missing, never "
+    "guessed, and a table whose results stop early says which matchday it is after.")
+_FILLED = (
+    "Filled-in results",
+    "Bundesliga and Premier League results missing from OpenFootball are filled in from "
+    "OpenLigaDB, a community feed, once both clubs and the matchday match. A result "
+    "OpenFootball already has is never replaced, and a filled-in result takes the date "
+    "OpenLigaDB gives the match.")
+_EUROPE_FREE = (
+    "Champions League",
+    "Champions League fixtures, results and scorers come from OpenLigaDB alone. Its table is "
+    "the league phase, ordered by points, goal difference and goals scored. Clubs take the "
+    "name OpenFootball gives them, or the English form.")
+_SCORERS_FREE = (
+    "Scorers",
+    "Scorers and minutes are OpenLigaDB’s, for the Champions League, the Premier League and "
+    "the Bundesliga. The free La Liga, Serie A and Ligue 1 feeds don’t name scorers. Where "
+    "the feed lists one player under two forms of his name (\"N. Jackson\" and \"Nicolas "
+    "Jackson\"), his goals are counted once; different initials are never joined.")
+_RESULTS_KEYED = (
+    "Results and tables",
+    "Fixtures, results and league tables come from football-data.org for the competitions "
+    "the table below names it for. Where it can’t be read, the pages fall back to "
+    "OpenFootball’s free files and OpenLigaDB for the six competitions they carry, and say "
+    "so in their freshness line. Each page says how far a competition’s results reach "
+    "(\"Results through Sun 20 Sep\"): the latest date with a reported result. A later "
+    "fixture without a result is counted as missing, never guessed.")
+_EUROPE_KEYED = (
+    "Champions League",
+    "Champions League fixtures, results and the league-phase table come from "
+    "football-data.org. OpenLigaDB’s goal reports name the scorers and the minutes of their "
+    "goals on its match pages.")
+_SCORERS_KEYED = (
+    "Scorers",
+    "Lists of scorers are football-data.org’s: goals, assists among scorers, and penalties. "
+    "Scorers with the minutes of their goals come from OpenLigaDB (the Champions League and "
+    "the Bundesliga) and, for Real Madrid’s matches, from Wikipedia. Where a feed lists one "
+    "player under two forms of his name (\"N. Jackson\" and \"Nicolas Jackson\"), his goals "
+    "are counted once; different initials are never joined.")
+_COMMON = (
     ("Goals by opponent",
      "Each match goes in a group by the opponent’s place before kick-off, from a table of "
      "that competition’s results dated before the match: places 1–6, places 7 and below, or "
@@ -65,7 +89,9 @@ POINTS: tuple[tuple[str, str], ...] = (
     ("Squad, appearances and goals",
      "The squad, each player’s appearances and his goals come from the Wikipedia article on "
      "Real Madrid’s season, in all competitions, as of the article’s last edit; each page gives "
-     "that date. The proposed lineup puts each player where the first position in his own "
+     "that date."),
+    ("Lineup board",
+     "The Lineup board’s proposed lineup puts each player where the first position in his own "
      "Wikipedia article places him, else by shirt number."),
     ("One name per player",
      "Where OpenLigaDB writes a Real Madrid scorer differently from the Wikipedia squad list "
@@ -79,13 +105,35 @@ POINTS: tuple[tuple[str, str], ...] = (
      "zone. Dates in sentences are Madrid’s. A time whose zone is not known is shown as "
      "published, and says so."),
 )
-"""Each rule as the section states it: a short heading and one paragraph."""
+POINTS: tuple[tuple[str, str], ...] = (_RESULTS_FREE, _FILLED, _EUROPE_FREE, _SCORERS_FREE,
+                                       *_COMMON)
+"""Each rule as the section states it, for an app that reads the free feeds alone: a short
+heading and one paragraph."""
+POINTS_KEYED: tuple[tuple[str, str], ...] = (_RESULTS_KEYED, _EUROPE_KEYED, _SCORERS_KEYED,
+                                             *_COMMON)
+"""The same, for an app that reads football-data.org (V1-B1-07): football-data.org first, the
+free feeds as the fallback (PLAN 3.5)."""
+BUILDER_POINT = (
+    "Lineup builder",
+    "The lineup builder lists the squad for each position by the criteria you put in order, "
+    "compares players one criterion at a time, and picks the XI that gives the most positions "
+    "the first player on their list, worked out exactly; nothing is added up into one number "
+    "per player. A formation rule you write is yours and is labelled a heuristic. A check "
+    "registered before any figure was worked out (E-14) compares its presets’ picks with who "
+    "appeared; the builder’s own About gives its figures.")
+"""The builder's point (V1-B1-07): R1a's terms, E-14 by name only, and its address."""
+BUILDER_LINK = "Open the lineup builder"
 
 
-def current_season() -> Section:
-    """The section, its body escaped markup the server wrote."""
+def current_season(keyed: bool = False) -> Section:
+    """The section, its body escaped markup the server wrote; ``keyed``: the app reads
+    football-data.org."""
+    points = POINTS_KEYED if keyed else POINTS
     items = "".join(f"<li><strong>{html.escape(head)}.</strong> {html.escape(text)}</li>"
-                    for head, text in (*POINTS, WIKIDATA_POINT))
+                    for head, text in (*points, WIKIDATA_POINT))
+    head, text = BUILDER_POINT
+    items += (f"<li><strong>{html.escape(head)}.</strong> {html.escape(text)} "
+              f'<a href="/lineup/builder">{html.escape(BUILDER_LINK)}</a>.</li>')
     body = f'<ul class="about-list">{items}</ul>'
     return Section("this-season", "This season’s results, tables and goals", body,
                    answers=CURRENT_ANSWERS)
@@ -166,6 +214,20 @@ def coverage_rows(*, keyed: bool, gates: frozenset[str] | set[str] | tuple[str, 
     return rows
 
 
+def coverage_groups(rows: list[tuple[str, tuple[str, ...]]]
+                    ) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """The coverage rows with the same sources in every column as one row, at the place of
+    the first of them (a Phase V decision: a source named once per group, C05)."""
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for name, cells in rows:
+        groups.setdefault(cells, []).append(name)
+    return [(tuple(names), cells) for cells, names in groups.items()]
+
+
+def _names(names: tuple[str, ...]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def coverage(catalog: Any) -> Section:
     """Which source covers each competition (PR 2.1), as this app reads them, and the
     independence line (PR 2.2)."""
@@ -176,13 +238,15 @@ def coverage(catalog: Any) -> Section:
                          catalog_gates=CATALOG_GATES)
     head = "".join(f'<th scope="col">{html.escape(name)}</th>' for name in COVERAGE_COLUMNS)
     body = "".join(
-        f'<tr><th scope="row" data-label="Competition">{html.escape(name)}</th>'
+        f'<tr><th scope="row" data-label="Competition">{html.escape(_names(names))}</th>'
         + "".join(f'<td data-label="{html.escape(col)}">{html.escape(cell)}</td>'
                   for col, cell in zip(COVERAGE_COLUMNS, cells, strict=True))
-        + "</tr>" for name, cells in rows)
+        + "</tr>" for names, cells in coverage_groups(rows))
     lead = ("Real Madrid’s competitions come first, then a fixed order by country; every list "
-            "of competitions on these pages uses this order. A column a competition’s sources "
-            "don’t carry says so, and the page says so too: nothing is filled in.")
+            "of competitions on these pages uses this order. Competitions with the same "
+            "sources share a row, at the place of the first of them. A column a "
+            "competition’s sources don’t carry says so, and the page says so too: nothing is "
+            "filled in.")
     markup = (f"<p>{html.escape(lead)}</p>"
               '<div class="ui-table-wrap"><table class="ui-table ui-table-stack about-coverage">'
               "<caption>Competitions and the source of each part, in the order the pages "
@@ -258,7 +322,9 @@ def season_sections(catalog: Any) -> tuple[Callable[[], Section | None], ...]:
     """The current season's sections, in page order, as the shell's ``about`` calls them:
     how the results, tables and goals are gathered, which source covers each competition,
     and football-data.org's, where the app reads it."""
-    return (current_season, lambda: coverage(catalog), lambda: football_data(catalog))
+    keyed = getattr(catalog, "football", None) is not None
+    return (lambda: current_season(keyed), lambda: coverage(catalog),
+            lambda: football_data(catalog))
 
 
 def season_sources(catalog: Any) -> tuple[str, ...]:

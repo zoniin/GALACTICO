@@ -887,18 +887,84 @@ def test_real_madrids_squad_tab_says_the_squad_list_was_unread_never_that_none_i
     # P4 root step (R8): where Wikipedia's API turns the squad list's request away, the season
     # article's other facts come through index.php?action=raw, and the Squad tab says the list
     # couldn't be read, never "The source lists no squad for this club."
-    def refused(request: httpx.Request) -> httpx.Response:
-        if request.url.params.get("action") == "parse":
-            return httpx.Response(429)
-        if request.url.params.get("action") == "raw":
-            return httpx.Response(200, text=wiki.sample_article())
-        return mediawiki(request)
+    # Re-pinned in wave V2 (N-G07): a reply api.php gave but that can't be used still falls
+    # back to the raw wikitext; a 429 is Wikipedia asking this site to wait, and is not asked
+    # again another way, and the tab still never says the club lists no squad.
+    asked: list[str] = []
 
-    app = app_for(None, revisions=False)
-    transport = httpx.MockTransport(refused)
-    app.state.catalog.madrid_season = MadridSeason(transport=transport, clock=lambda: NOW)
-    with TestClient(app) as client:
-        text = html.unescape(client.get("/teams/86-real-madrid?tab=squad",
-                                        headers={"accept": "text/html"}).text)
-    assert "The squad list couldn’t be read just now; the squad is left out." in text
-    assert copy.NO_SQUAD_LISTED not in text
+    def refused(status):
+        def answer(request: httpx.Request) -> httpx.Response:
+            asked.append(request.url.params.get("action") or "")
+            if request.url.params.get("action") == "parse":
+                return (httpx.Response(200, json={"parse": {}}) if status == 200
+                        else httpx.Response(status))
+            if request.url.params.get("action") == "raw":
+                return httpx.Response(200, text=wiki.sample_article())
+            return mediawiki(request)
+        return answer
+
+    for status in (200, 429):
+        asked.clear()
+        app = app_for(None, revisions=False)
+        transport = httpx.MockTransport(refused(status))
+        app.state.catalog.madrid_season = MadridSeason(transport=transport, clock=lambda: NOW)
+        with TestClient(app) as client:
+            text = html.unescape(client.get("/teams/86-real-madrid?tab=squad",
+                                            headers={"accept": "text/html"}).text)
+        if status == 200:
+            assert "The squad list couldn’t be read just now; the squad is left out." in text
+            assert "raw" in asked
+        else:
+            assert "raw" not in asked
+        assert copy.NO_SQUAD_LISTED not in text
+
+
+def test_a_tie_across_the_leaders_cut_is_kept_or_counted():
+    """R1 (V1-R-03): "=3" three times then a cut by name is a cut tie. A tie across the fifth
+    place adds its lines while that adds at most three; past that, the rest are counted."""
+    from galactico.match_centre.season.views.team import LEADERS_SHOWN, leaders_cut
+
+    assert LEADERS_SHOWN == 5
+    assert leaders_cut([20, 7, 4, 4, 4, 4, 2]) == (6, 0)          # Diomande's case: 4-way =3
+    assert leaders_cut([9, 8, 7, 6, 5, 4]) == (5, 0)               # no tie at the cut
+    assert leaders_cut([5, 4, 3, 3, 3, 3, 3, 3]) == (8, 0)         # three more lines at most
+    assert leaders_cut([5, 4, 3, 3, 3, 3, 3, 3, 3, 1]) == (5, 4)   # four past it: counted
+    assert leaders_cut([3, 2]) == (2, 0) and leaders_cut([]) == (0, 0)
+    assert copy.tied_rest(4, 3) == "and 4 others on 3 goals"
+    assert scan_labels([copy.tied_rest(4, 3), copy.tied_rest(1, 1)]) == []
+
+
+def test_on_a_cold_read_the_record_counts_the_matches_the_chart_counts():
+    """R8 (V1-A1-05): the Season tab's first view, before the Champions League's season is
+    held, counts in its record the same matches its goals chart counts (the season article's
+    boxes no held row joins, each once)."""
+    world = sample()
+    with TestClient(app_for(world)) as client:
+        reply = client.get("/api/season/teams/86-real-madrid?tab=season")
+        assert reply.status_code == 200
+        panel = reply.json()["panel"]
+    every = panel["all"]
+    periods = panel["periods"]
+    if periods.get("periods") is None:
+        pytest.skip("goal times not known for enough goals in this world")
+    scored = sum(p["goals_for"] for p in periods["periods"]) + periods["extra_time_for"]
+    conceded = sum(p["goals_against"] for p in periods["periods"]) + periods[
+        "extra_time_against"]
+    assert periods["coverage"]["known"] == periods["coverage"]["of"]
+    assert (scored, conceded) == (every["goals_for"], every["goals_against"])
+
+
+def test_a_page_crediting_wikipedia_links_the_article_and_its_edit_date(site):
+    """CC BY-SA (PLAN 1.5 #6, V1-A2-07): the footer's Wikipedia credit links the season
+    article (its revision's permanent link) and gives the Madrid day of its last edit; the
+    Real Madrid page's JSON carries the article's source."""
+    for path in (MADRID, f"{MADRID}?tab=squad", "/players/70017-kai-delantero"):
+        text = page(site, path)
+        footer = text[text.index('<footer class="site-footer"'):]
+        assert re.search(r'href="https://en\.wikipedia\.org/wiki/[^"]+"', footer), path
+        assert "Special:PermanentLink/" in footer or "Real_Madrid_CF_season" in footer
+        assert re.search(r"last edited \d{1,2} [A-Z][a-z]{2} 20\d\d", footer), path
+        assert "(tables sourced from FBref)" in footer
+    reply = data(site, "/api/season/teams/86-real-madrid")
+    assert reply["article"]["url"].startswith("https://en.wikipedia.org/wiki/")
+    assert reply["article"]["provider"] == "wikipedia" and reply["article"]["revision"]

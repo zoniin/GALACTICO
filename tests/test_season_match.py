@@ -933,3 +933,13 @@ def test_a_postponed_match_has_no_goals_heading_and_leads_with_form(monkeypatch,
     assert summary.index("Form before kick-off") < summary.index("Match facts")
     assert copy.BEFORE_KICKOFF not in html.unescape(summary)
     assert "Postponed, as the source reports" in html.unescape(section(page, "mp-head"))
+
+
+def test_the_full_table_link_is_the_competitions_own_address(monkeypatch, invented):
+    """N-G02 (V1-A1-07): the server writes no link with the default ``tab=table``, which
+    the competition's page would only 308 away."""
+    with app_for(monkeypatch, invented.world) as client:
+        for key in (HOME_WIN, AWAY_WIN):
+            text = client.get(f"/matches/{key}?tab=table", headers=BROWSER).text
+            assert copy.FULL_TABLE in text
+            assert not re.search(r'href="/competitions/[^"]*tab=table', text), key
