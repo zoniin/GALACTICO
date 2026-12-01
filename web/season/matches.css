@@ -372,6 +372,61 @@
     stroke-linejoin: round;
   }
 
+  /* No followed club plays on the day (task 5; N-04, V4): one muted empty state holds the
+     line, then each followed club's next match as a compact row (its sentence, then its
+     link), then the rows' printed order. */
+  .mh-following-none {
+    border: 1px dashed var(--border-control);
+    border-radius: var(--radius-card);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .mh-following-none > .mh-following-empty {
+    border: 0;
+  }
+
+  .mh-next-list {
+    margin: 0;
+    padding: 0 var(--space-4);
+    list-style: none;
+  }
+
+  .mh-next {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .mh-next > p {
+    flex: 1 1 30ch;
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+  }
+
+  .mh-next > .ui-btn {
+    flex: none;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .mh-next-order {
+    margin: 0;
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-xs);
+  }
+
+  .mh-following-none > .mh-next-list:last-child {
+    padding-bottom: var(--space-1);
+  }
+
   .mh-following[aria-busy="true"] .kit-skeleton {
     padding: 0;
   }

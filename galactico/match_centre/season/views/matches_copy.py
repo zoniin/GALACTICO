@@ -29,6 +29,7 @@ __all__ = [
     "answer", "empty_day", "next_matches", "filter_empty", "future_season", "past_season",
     "sources_line", "in_play_tab", "announce_result", "announce_goal", "result_phrase",
     "followed_next", "followed_unknown", "followed_more", "FOLLOWED_SHOWN", "FOLLOWING_PAGE",
+    "followed_meet", "FOLLOWED_ORDER", "FOLLOWED_LIST",
 ]
 
 TITLE = "Matches"
@@ -374,6 +375,21 @@ def followed_next(club: str, day: date, home: str, away: str, clock: str | None)
     Madrid time." (no time where none is confirmed)."""
     at = f", {clock} Madrid time" if clock else ""
     return f"{club} play next on {long_day(day)}: {home} v {away}{at}."
+
+
+def followed_meet(first: str, second: str, day: date, home: str, away: str,
+                  clock: str | None) -> str:
+    """N-04 (V4): two followed clubs that meet next, said once: "Real Madrid and Norte play
+    each other next on Saturday 28 November: Real Madrid v Norte, 21:00 Madrid time."."""
+    at = f", {clock} Madrid time" if clock else ""
+    return f"{first} and {second} play each other next on {long_day(day)}: {home} v {away}{at}."
+
+
+FOLLOWED_ORDER = "Real Madrid first while you follow them, then by the next match’s kick-off."
+"""V4-02: the declared order of the followed clubs' next matches (R1, B17), printed under
+them where there are two or more."""
+FOLLOWED_LIST = "The next match of each club you follow"
+"""The list's name for a screen reader."""
 
 
 def followed_unknown(club: str | None) -> str:

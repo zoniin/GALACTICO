@@ -69,6 +69,7 @@ from ..budget import DEFERRED_LINE, RequestBudget
 from ..catalog import Catalog, Unknown
 from ..competitions import BY_SLUG
 from ..keys import KEY, MADRID_FD_ID, MADRID_KEY, legacy
+from ..keys import fold as _fold
 from ..model import Freshness, GoalEvent, Match, Table, TeamRef, View, to_json
 from . import Season, season
 from . import matches_copy as copy
@@ -677,21 +678,35 @@ def following_body(c: Composed, *, edit: str | None = None) -> str:
     else:
         body = (f'<p class="mh-following-empty">{_STAR}'
                 f'{ui.e(c.following_empty or "")}</p>')
-        for line, href, action in c.following_next:
-            # Task 5 (V1-B1-05): each followed club's next match held, with a link to it.
-            body += (f'<div class="ui-empty mh-next"><p>{ui.e(line)}</p>'
-                     f'<a class="ui-btn mh-next-followed" href="{ui.e(href)}">'
-                     f"{ui.e(action)}</a></div>")
+        if c.following_next:
+            # Task 5 (V1-B1-05): each followed club's next match held, with a link to it, as
+            # compact rows inside the one muted empty state (N-04), in the printed order.
+            rows = "".join(
+                f'<li class="mh-next"><p>{ui.e(line)}</p>'
+                f'<a class="ui-btn mh-next-followed" href="{ui.e(href)}">'
+                f"{ui.e(action)}</a></li>" for line, href, action in c.following_next)
+            order = (f'<p class="mh-next-order">{ui.e(copy.FOLLOWED_ORDER)}</p>'
+                     if len(c.following_next) > 1 else "")
+            body = (f'<div class="mh-following-none">{body}'
+                    f'<ul class="mh-next-list" aria-label="{ui.e(copy.FOLLOWED_LIST)}">{rows}'
+                    f"</ul>{order}</div>")
     return head + body
 
 
 async def followed_next(catalog: Catalog, teams: Sequence[int], day: date,
                         today: date) -> tuple[tuple[str, str, str], ...]:
     """Each followed club's next match after ``day`` from what is held only (no
-    football-data.org request): at most ``FOLLOWED_SHOWN``, then one line for the rest; a
-    club whose next match isn't held is sent to Following."""
-    found: list[tuple[str, str, str]] = []
-    for fd_id in list(teams)[:copy.FOLLOWED_SHOWN]:
+    football-data.org request), as (line, address, action).
+
+    The order is declared and printed (``copy.FOLLOWED_ORDER``; R1, B17): Real Madrid first
+    while followed, then by the next match's kick-off, then by club name; a club whose next
+    match isn't held comes last and is sent to Following. The address's ascending ids order
+    only the cache key, never these lines (V4-02: any club with an id below Real Madrid's 86
+    came above them, and Real Madrid could drop into "And 1 more"). Two followed clubs that
+    meet next share one line (N-04). At most ``FOLLOWED_SHOWN`` lines, counted after
+    ordering, then one line for the clubs not named."""
+    read: list[tuple[int, TeamRef | None, Match | None]] = []
+    for fd_id in teams:
         club, nxt = None, None
         with RequestBudget(0):
             try:
@@ -705,18 +720,41 @@ async def followed_next(catalog: Catalog, teams: Sequence[int], day: date,
             nxt = next((m for m in sorted(view.value, key=_row_order)
                         if (d := madrid_day(m)) is not None and d > day
                         and m.status not in _GONE), None)
-        if nxt is not None and club is not None:
-            when = madrid_day(nxt)
-            line = copy.followed_next(club.short, when, nxt.home.short, nxt.away.short,
-                                      ui.madrid_clock(nxt.kickoff_utc)
-                                      if nxt.kickoff_confirmed else None)
-            pairs = ([] if when == today else [("day", when.isoformat())]) + [
-                ("filter", "following")]
-            found.append((line, _href("/", pairs), copy.next_matches(when)))
+        read.append((fd_id, club, nxt if club is not None else None))
+
+    def order(item: tuple[int, TeamRef | None, Match | None]) -> tuple:
+        fd_id, club, nxt = item
+        return (fd_id != MADRID_FD_ID, nxt is None,
+                _row_order(nxt) if nxt is not None else (),
+                _fold(club.short) if club is not None else "~", fd_id)
+
+    rows: list[tuple[Match | None, list[TeamRef | None]]] = []
+    shared: dict[str, list[TeamRef | None]] = {}
+    for _fd_id, club, nxt in sorted(read, key=order):
+        if nxt is None:
+            rows.append((None, [club]))
+        elif nxt.key in shared:
+            shared[nxt.key].append(club)
         else:
+            shared[nxt.key] = [club]
+            rows.append((nxt, shared[nxt.key]))
+    found: list[tuple[str, str, str]] = []
+    for nxt, clubs in rows[:copy.FOLLOWED_SHOWN]:
+        if nxt is None:
+            club = clubs[0]
             found.append((copy.followed_unknown(club.short if club else None), "/following",
                           copy.FOLLOWING_PAGE))
-    rest = len(teams) - copy.FOLLOWED_SHOWN
+            continue
+        when = madrid_day(nxt)
+        clock = ui.madrid_clock(nxt.kickoff_utc) if nxt.kickoff_confirmed else None
+        names = [club.short for club in clubs if club is not None]
+        line = (copy.followed_meet(names[0], names[1], when, nxt.home.short, nxt.away.short,
+                                   clock) if len(names) > 1
+                else copy.followed_next(names[0], when, nxt.home.short, nxt.away.short, clock))
+        pairs = ([] if when == today else [("day", when.isoformat())]) + [
+            ("filter", "following")]
+        found.append((line, _href("/", pairs), copy.next_matches(when)))
+    rest = sum(len(clubs) for _, clubs in rows[copy.FOLLOWED_SHOWN:])
     if rest > 0:
         found.append((copy.followed_more(rest), "/following", copy.FOLLOWING_PAGE))
     return tuple(found)

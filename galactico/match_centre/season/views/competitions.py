@@ -1430,6 +1430,13 @@ async def _panel_html(request: Request, slug: str, ask: Ask, facts: Facts, reads
     return _clubs_panel(facts, links)
 
 
+def _no_table(facts: Facts) -> bool:
+    """The Table tab's NO_TABLE state: a competition with no table, or one the sources read
+    hold none for (``_table_panel``'s test)."""
+    return facts.config.zones is None or (
+        not facts.tables and not facts.shown and (facts.table_read or not facts.season_read))
+
+
 def _about(facts: Facts, ask: Ask, credits: Sequence[str]) -> list[str | None]:
     config = facts.config
     if config.madrid_only:
@@ -1437,10 +1444,12 @@ def _about(facts: Facts, ask: Ask, credits: Sequence[str]) -> list[str | None]:
                 _about_credits(credits)]
     fd_table = any(not t.derived for t in facts.tables)
     rule = zones.rule(config.slug, facts.competition.season)
-    return [ABOUT_FD_TABLE if fd_table else None,
-            facts.tables[0].order if facts.tables and facts.tables[0].derived else None,
-            ABOUT_DERIVED, ABOUT_FORM, *zones.about_lines(rule), ABOUT_MADRID_ROW,
-            ABOUT_MATCHDAYS, ABOUT_MATCHDAY_RULE, ABOUT_MATCHES, copy.MATCHES_ORDER,
+    # V4-08: where the Table tab says NO_TABLE, About keeps no note on a table it doesn't show.
+    table = ([] if _no_table(facts) else
+             [ABOUT_FD_TABLE if fd_table else None,
+              facts.tables[0].order if facts.tables and facts.tables[0].derived else None,
+              ABOUT_DERIVED, ABOUT_FORM, *zones.about_lines(rule), ABOUT_MADRID_ROW])
+    return [*table, ABOUT_MATCHDAYS, ABOUT_MATCHDAY_RULE, ABOUT_MATCHES, copy.MATCHES_ORDER,
             ABOUT_GOALS, SCORERS_ORDER, copy.ASSISTS_ORDER,
             ABOUT_CLUBS, copy.CLUBS_ORDER, ABOUT_LACKS, _about_credits(credits)]
 

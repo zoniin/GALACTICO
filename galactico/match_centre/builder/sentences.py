@@ -162,7 +162,7 @@ MISSING: dict[str, str] = {
 OFF: dict[str, str] = {
     "fd": ("Matchday squads and assists come from football-data.org, which this site can’t "
            "read right now."),
-    "named_unread": ("football-data.org’s lists of matchday squads aren’t read yet: this site "
+    "named_unread": ("football-data.org’s lists of matchday squads aren’t read yet; this site "
                      "reads them on a schedule."),
     "scorers_unread": "football-data.org’s scorers lists aren’t read yet.",
     "revisions": ("Appearances by match come from Wikipedia’s revision history, which isn’t "
@@ -636,13 +636,26 @@ def versus_position(*, other: str, theirs: str) -> str:
 
 
 def versus_sentence(*, other: str, noun: str | None, mine: str | None = None,
-                    theirs: str | None = None) -> str:
+                    theirs: str | None = None, floor: int | None = None,
+                    theirs_meets: bool | None = None) -> str:
     """What decided it (REC 5.2): "ahead of Medio on appearances in all competitions: 17 to
     15"; "level with Medio on every criterion you set; the declared tie rule (the XI holding
-    the lower shirt numbers) decides". ``noun`` is ``None`` for a level pair."""
+    the lower shirt numbers) decides". ``noun`` is ``None`` for a level pair.
+
+    Where a floor decided (``floor`` set, ``noun`` its "your floor of 1 on …"), the floor is a
+    yes or no, so no two counts are compared (V4-01; ``behind_sentence``'s form): the pick
+    meets it, and the other player is below it ("ahead of Extremo, who is below your floor of
+    1 on appearances in all competitions", ``theirs_meets=False``) or his count is not known
+    (``theirs_meets=None``). A floor never decides for a player the other one also meets."""
     if noun is None:
         return (f"level with {other} on every criterion you set; the declared tie rule (the "
                 "XI holding the lower shirt numbers) decides")
+    if floor is not None:
+        if theirs_meets is None:
+            return f"ahead of {other}, whose count for {noun} is not known"
+        if theirs_meets:
+            raise ValueError("a floor decides only against a player below it or not known")
+        return f"ahead of {other}, who is below {noun}"
     return f"ahead of {other} on {noun}: {mine} to {theirs}"
 
 

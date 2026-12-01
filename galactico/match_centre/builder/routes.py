@@ -859,14 +859,21 @@ def _why(pick: Pick, shape: Shape, slot: a.Slot, player: str) -> dict:
             pa = c.position_class(p.positions, p.group, slot.id, pick.query.allow)
             q = pick.asof.by_id[other]
             pb = c.position_class(q.positions, q.group, slot.id, pick.query.allow)
-            mine = _shown(token, fact_a, pa, pick, player)
-            theirs = _shown(token, fact_b, pb, pick, other)
             span = _span(token, fact_a) if fact_a is not None else token.window
             noun = say.versus_noun(token.id, window=span, floor=token.floor)
-            versus_text = (say.versus_position(other=name, theirs=pb or "D")
-                           if token.id == "pos"
-                           else say.versus_sentence(other=name, noun=noun, mine=mine,
-                                                    theirs=theirs))
+            if token.id == "pos":
+                versus_text = say.versus_position(other=name, theirs=pb or "D")
+            elif token.floor is not None:
+                # A floor is a yes or no: say where the next player stands on it, never
+                # "meets it to below it" (V4-01).
+                versus_text = say.versus_sentence(
+                    other=name, noun=noun, floor=token.floor,
+                    theirs_meets=(None if fact_b is None or fact_b.value is None
+                                  else int(fact_b.value) >= token.floor))
+            else:
+                versus_text = say.versus_sentence(
+                    other=name, noun=noun, mine=_shown(token, fact_a, pa, pick, player),
+                    theirs=_shown(token, fact_b, pb, pick, other))
             values = ([fact_a.value, fact_b.value] if token.id != "pos" else [pa, pb])
             versus = {"player": _player_json(q), "criterion": token.key,
                       "values": values, "sentence": versus_text}

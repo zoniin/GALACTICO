@@ -894,3 +894,69 @@ def test_a_followed_club_that_does_not_play_on_the_day_gets_its_next_match_and_a
     assert links[0].startswith("/?day=") and "filter=following" in links[0]
     assert re.search(r"Norte play next on \w+day \d+ \w+: .+ v .+\.", text)
     assert scan_labels(re.findall(r"<p>([^<]+)</p>", text)) == []
+
+
+ALTO = v4.Club(77, "Alto Club de Fútbol", "Alto", "ALT", venue="Campo Alto")
+BAJO = v4.Club(78, "Bajo CF", "Bajo", "BAJ", venue="Campo Bajo")
+CERRO = v4.Club(81, "Cerro FC", "Cerro", "CER", venue="Campo Cerro")
+
+
+def _low_ids(world: v4.World, *, meet: bool) -> None:
+    """V4-02: three invented La Liga clubs whose football-data.org ids are below Real
+    Madrid's 86, as several real La Liga clubs' ids are. None plays on Friday
+    27 November; each one's next match comes after Real Madrid's (Saturday 28 November), and
+    Bajo's comes before Alto's. With ``meet``, Bajo and Cerro play each other next."""
+    world.clubs["PD"] = [*world.clubs["PD"], ALTO, BAJO, CERRO]
+    world.matches["PD"] = [
+        *world.matches["PD"],
+        v4.match(100101, "2026-12-06T20:00:00Z", ALTO, v4.RIBERA, matchday=5),
+        v4.match(100102, "2026-12-02T20:30:00Z", BAJO, CERRO if meet else v4.A_FC, matchday=5),
+        *([] if meet else [v4.match(100103, "2026-12-03T19:00:00Z", CERRO, v4.RIBERA,
+                                    matchday=5)]),
+    ]
+
+
+def _next_lines(client: TestClient, teams: str) -> tuple[list[str], str]:
+    warm(client, "/?day=2026-11-28")
+    for key in ("86-real-madrid", "90002-norte", "77-alto", "78-bajo", "81-cerro"):
+        warm(client, f"/teams/{key}", times=2)
+    panel = client.get(f"/api/season/day/panel?day=2026-11-27&teams={teams}")
+    assert panel.status_code == 200
+    text = html.unescape(panel.text)
+    return re.findall(r'class="(?:ui-empty )?mh-next"><p>([^<]+)</p>', text), text
+
+
+def test_the_followed_clubs_next_matches_put_real_madrid_first_then_kick_off(
+        monkeypatch, invented):
+    """V4-02: following Real Madrid and three clubs whose ids are below 86, the Following
+    group's next matches come Real Madrid first, then by kick-off, capped after ordering, so
+    Real Madrid is always named while followed; the order is printed. The address's ascending
+    id order is the cache key's only (``_ids``), never what the reader is shown."""
+    _low_ids(invented.world, meet=False)
+    with app_for(monkeypatch, invented.world) as client:
+        lines, text = _next_lines(client, "86,81,78,77")
+    assert matches._ids(["86,81,78,77"]) == (77, 78, 81, 86)
+    assert lines == [
+        "Real Madrid play next on Saturday 28 November: Real Madrid v Norte, 21:00 Madrid time.",
+        "Bajo play next on Wednesday 2 December: Bajo v A FC, 21:30 Madrid time.",
+        "Cerro play next on Thursday 3 December: Cerro v Ribera, 20:00 Madrid time.",
+        copy.followed_more(1),
+    ], lines
+    assert copy.FOLLOWED_ORDER in text
+    assert scan_labels([*lines, copy.FOLLOWED_ORDER]) == []
+
+
+def test_two_followed_clubs_that_meet_next_share_one_line(monkeypatch, invented):
+    """N-04 (V4): Real Madrid and Norte meet next, as do Bajo and Cerro: each match is said
+    once, with both clubs named (Real Madrid first), and no club falls into "And N more"."""
+    _low_ids(invented.world, meet=True)
+    with app_for(monkeypatch, invented.world) as client:
+        lines, text = _next_lines(client, "81,78,90002,86")
+    assert lines == [
+        "Real Madrid and Norte play each other next on Saturday 28 November: Real Madrid v "
+        "Norte, 21:00 Madrid time.",
+        "Bajo and Cerro play each other next on Wednesday 2 December: Bajo v Cerro, 21:30 "
+        "Madrid time.",
+    ], lines
+    assert "more on Following" not in text
+    assert scan_labels(lines) == []

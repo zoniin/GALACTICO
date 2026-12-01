@@ -712,8 +712,14 @@ to the server's sentence in a comparison. For the
 - "Results through" counts finished rows only, not a result awarded by the organiser. Two squad
   players with one surname share a short name on the builder's plates (the shirt number tells
   them apart). On a day other than today, Matches' rail card is Real Madrid's next match from
-  today. A view with an in-play card can say twice what the free sources don't carry. These
-  were found in Phase V and left as polish.
+  today. A view with an in-play card can say twice what the free sources don't carry. While
+  Wikipedia refuses, Matches leaves out Real Madrid's next match and its card (the cup ties are
+  unread), though Real Madrid's page still names the next La Liga match. A club joined from a
+  Wikipedia table can draw its initials as its plate on a cup page ("RS") where football-data.org's
+  pages draw its three-letter code ("RSO"). These were found in Phase V and left as polish.
+- When none of the clubs you follow plays on the shown day, Matches' Following group names each
+  one's next match from what is held, Real Madrid first while followed, then by kick-off (two
+  clubs that meet are named in one line); at most three lines, and the rest are on Following.
 - A finished match's page is kept a day on the CDN from five hours after kick-off (a declared
   rule: a match is taken to end two hours after kick-off); a match that ends later is kept ten
   minutes at a time until then.
@@ -774,6 +780,17 @@ to the server's sentence in a comparison. For the
   (ADR-0038, Phase V note). E-14's figures in About are for the presets as registered, which
   started from listed position, and About says so. Recent appearances keeps four criteria a
   list, so its last tie-break (appearances in all competitions) gave way to the floor.
+- That floor (at least one appearance) does not separate a regular from a squad player: listed
+  position comes next, so a player whose article lists the position first stands ahead of one
+  who lists it second, whatever their appearances. On the real season (1 December) Season use's
+  4-3-3 against Real Sociedad left Bellingham and Vinícius on the bench this way. Moving
+  appearances above listed position in Adjust criteria gives the other reading; changing the
+  preset itself is a later product decision (D02), not taken in Phase V.
+- On a phone the board starts below the first screen: the answer, the buttons, the opponent row
+  and the criteria come first.
+- Where several shapes are level on first choices, the formation line names those level on every
+  count, but not the later level that puts the picked shape ahead of one with fewer second
+  choices; the mini boards show each shape's count at every level.
 - A link that named a fixture since played opens the same criteria against Real Madrid's next
   fixture, with one line and a link to that match's replay; the API's `/pick` still refuses it
   (422). "Save on this device" keeps the criteria without the fixture.

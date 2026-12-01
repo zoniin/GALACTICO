@@ -197,6 +197,10 @@ def test_every_number_on_the_board_and_in_the_comparison_is_the_replys(site):
     assert figure.startswith(f"{picked['first_choices']} of {len(reply['xi'])} ")
     minis = doc.select(".bd-minis .bd-mini")
     assert len(minis) == len(reply["formation"]["comparison"])
+    # V4-06: the boards print the levels up to the last any board fills; the reply keeps the
+    # padded vector.
+    depth = max(n + 1 for x in reply["formation"]["comparison"] if x["xi"]
+                for n, count in enumerate(x["levels"]) if count)
     for mini, item in zip(minis, reply["formation"]["comparison"], strict=True):
         assert mini.select_one(".bd-mini-shape").get_text() == item["formation"]
         dots = mini.select(".bd-dot")
@@ -206,8 +210,9 @@ def test_every_number_on_the_board_and_in_the_comparison_is_the_replys(site):
         if not item["xi"]:
             continue
         assert mini.select_one(".bd-mini-figure b").get_text() == str(item["first_choices"])
-        assert mini.select_one(".bd-mini-levels").get_text().endswith(
-            " · ".join(str(n) for n in item["levels"]))
+        assert mini.select_one(".bd-mini-levels").get_text() == "By level: " + " · ".join(
+            str(n) for n in item["levels"][:depth])
+        assert not any(item["levels"][depth:])
         values = [dd.get_text() for dd in mini.select(".bd-mini-facts dd")]
         sums = ["—" if s["value"] is None else str(s["value"]) for s in item["sums"].values()]
         assert values == [str(item["listed_first"]), *sums]

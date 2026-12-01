@@ -1005,7 +1005,16 @@ def _whys(reply: Mapping[str, Any], query: api.Query, selected: str | None,
 # ------------------------------------------------------------------ formations compared
 
 
-def _mini(item: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -> str:
+def _depth(comparison: Sequence[Mapping[str, Any]]) -> int:
+    """How many levels the mini boards print: up to the last level any board fills (V4-06:
+    twelve levels, mostly zeros, wrapped on a phone). The reply keeps the padded vector."""
+    found = [n + 1 for item in comparison if item.get("xi")
+             for n, count in enumerate(item.get("levels") or ()) if count]
+    return max(found, default=1)
+
+
+def _mini(item: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
+          depth: int | None = None) -> str:
     formation = item["formation"]
     coords = {s["role"]: s for s in menus["formations"].get(formation, [])}
     tag = ""
@@ -1036,7 +1045,7 @@ def _mini(item: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -
     for total in item["sums"].values():
         value = "—" if total["value"] is None else str(total["value"])
         facts.append(f'<div><dt>{e(total["label"])}</dt><dd>{value}</dd></div>')
-    levels = " · ".join(f"{n}" for n in item["levels"])
+    levels = " · ".join(f"{n}" for n in item["levels"][:depth])
     body = (f"{head}<span class=\"bd-mini-pitch\">{_MINI_MARKINGS}"
             f'<span class="bd-dots" aria-hidden="true">{"".join(dots)}</span></span>'
             f'<span class="bd-mini-figure"><b>{item["first_choices"]}</b> of 11 first choices'
@@ -1424,7 +1433,9 @@ def _formations(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, 
     rules (with rules of his in force, their card says what the formation line says, and
     holds the rules stated, so neither line is repeated above it)."""
     formation = reply["formation"]
-    minis = "".join(f"<li>{_mini(item, query, menus)}</li>" for item in formation["comparison"])
+    depth = _depth(formation["comparison"])
+    minis = "".join(f"<li>{_mini(item, query, menus, depth)}</li>"
+                    for item in formation["comparison"])
     mine = (_mine(reply, query, data, fixture, today) if data is not None and today is not None
             else "")
     # Dense and calm (a Phase V decision, C25): the sentence, the strip of mini boards right

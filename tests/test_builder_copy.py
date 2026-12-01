@@ -143,6 +143,16 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
     shapes += [say.versus_sentence(other="Medio", noun=None),
                say.versus_sentence(other="Medio", noun="appearances in all competitions",
                                    mine="17", theirs="15")]
+    # V4-01: a floor decides as a yes or no, so its shape names where the other player stands
+    # ("who is below your floor of 1 on …", "whose count for your floor of 1 on … is not
+    # known"), never "meets it to below it".
+    for item in c.CATALOGUE.values():
+        if item.floor is None or item.id in ("caps", "league_career"):
+            continue
+        noun = say.versus_noun(item.id, window=6, floor=1)
+        for theirs in (False, None):
+            shapes.append(say.versus_sentence(other="Medio", noun=noun, floor=1,
+                                              theirs_meets=theirs))
     shapes.append(say.pick_sentence(short="Ala", role="LW", clauses=["17 appearances"],
                                     place="First on this position’s list",
                                     versus="ahead of Medio on goals: 3 to 1",
@@ -373,3 +383,28 @@ def test_the_answer_names_the_year_of_a_fixture_in_another_calendar_year():
                       competition="La Liga", preset="Season use", adjusted=False,
                       formation="4-3-3", chosen=False, first=11)
     assert str(DAY.year) not in same
+
+
+def test_a_floor_that_decides_reads_as_a_yes_or_no():
+    """V4-01: a floor is a yes or no, so where it decides the Why names where the next player
+    stands on it, as ``behind_sentence`` does for the list; "meets it to below it" was the
+    count form fed a yes or no, on the builder's first view since D01."""
+    noun = say.versus_noun("apps", floor=1)
+    assert say.versus_sentence(other="Extremo", noun=noun, floor=1, theirs_meets=False) == (
+        "ahead of Extremo, who is below your floor of 1 on appearances in all competitions")
+    assert say.versus_sentence(other="Extremo", noun=noun, floor=1, theirs_meets=None) == (
+        "ahead of Extremo, whose count for your floor of 1 on appearances in all "
+        "competitions is not known")
+    with pytest.raises(ValueError):
+        say.versus_sentence(other="Extremo", noun=noun, floor=1, theirs_meets=True)
+    # The count form is unchanged where no floor decides.
+    assert say.versus_sentence(other="Medio", noun="goals in all competitions", mine="3",
+                               theirs="1") == "ahead of Medio on goals in all competitions: 3 to 1"
+
+
+def test_an_off_line_holds_one_colon():
+    """V4-07: ``off_line`` puts its reason after a colon ("… is off for this pick: …"), so no
+    reason carries a colon of its own ("aren’t read yet: this site reads them…" read as two
+    colons in one sentence on the real builder)."""
+    for why in say.OFF.values():
+        assert say.off_line("Named in the last 6 matchday squads", why).count(":") == 1, why

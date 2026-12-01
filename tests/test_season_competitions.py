@@ -1028,3 +1028,33 @@ def test_a_finished_tournament_whose_standings_are_gone_answers_its_finished_sta
         assert "Competition not covered" not in text
         if ">Copa Libertadores<" in leagues:
             assert client.get("/api/season/competitions/copa-libertadores").status_code == 200
+
+
+def test_a_competition_with_no_table_keeps_no_table_notes_in_about():
+    """V4-08: where the Table tab says the competition has no table in the sources read (the
+    Copa Libertadores after its final, its standings gone), About prints no note on a table
+    (Home and Away, Form, zones, Real Madrid's row); La Liga's About keeps them."""
+    world = rich_world()
+    # As the stub app has it: only the last two rounds are listed, between the two finalists,
+    # so no table is read or worked out.
+    first, second = LIBERTADORES["A"][0], LIBERTADORES["A"][2]
+    world.matches["CLI"] = _tournament(
+        "CLI", {}, [(first, second, "2026-10-21T23:30:00Z", (2, 1))],
+        (second, first, "2026-11-21T20:00:00Z", (1, 0)), date(2026, 4, 1))
+    world.clubs["CLI"] = [first, second]
+    served = world.body
+    world.body = lambda path, query: (  # RichWorld serves group tables whatever ``fail`` says
+        v4.error("not_found") if path.startswith("/competitions/CLI/standings")
+        else served(path, query))
+    notes = (view.ABOUT_DERIVED, view.ABOUT_FORM, view.ABOUT_MADRID_ROW, zones.NO_RULE)
+    with TestClient(app_for(world)) as client:
+        for _ in range(12):
+            page(client, "/competitions")
+        for _ in range(3):
+            cup = page(client, "/competitions/copa-libertadores")
+        league = page(client, "/competitions/la-liga")
+    assert view.NO_TABLE in cup
+    assert not [line for line in notes if line in cup]
+    assert view.ABOUT_MATCHES in cup
+    assert view.NO_TABLE not in league
+    assert view.ABOUT_FORM in league and view.ABOUT_MADRID_ROW in league

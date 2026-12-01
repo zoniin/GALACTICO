@@ -878,3 +878,29 @@ def test_a_floor_on_the_fact_a_later_criterion_counts_says_the_count_once(site):
         parts = clause.split("; ")
         assert len(parts) == len(set(parts)), sentence
         assert sum("appearances in all competitions" in part for part in parts) <= 2, sentence
+
+
+def test_a_floor_that_decides_says_where_the_next_player_stands_on_it(site):
+    """V4-01: where a floor decides between the pick and the next player (Season use and
+    Recent appearances lead with one, D01), Why says that player is below it, or that his
+    count is not known; a floor is a yes or no, so it never compares "meets it to below it"."""
+    floors = 0
+    for query in ("", "?preset=recent"):
+        body = guarded(get(site, "/pick" + query))
+        for entry in body["xi"]:
+            versus = entry["why"]["versus"]
+            sentence = entry["why"]["sentence"]
+            assert not re.search(r": (meets it|below it|not known) to ", sentence), sentence
+            if versus is None or versus["criterion"] is None:
+                continue
+            text = versus["sentence"]
+            assert not re.search(r"(meets it|below it)", text), text
+            if "your floor of" in text:
+                floors += 1
+                other = versus["player"]["short"]
+                assert (text.startswith(f"ahead of {other}, who is below your floor of ")
+                        or text.startswith(f"ahead of {other}, whose count for your floor of ")
+                        ), text
+                assert ":" not in text, text
+                assert scan_labels([text]) == []
+    assert floors, "no floor decided a pick in this world: the test would guard nothing"
