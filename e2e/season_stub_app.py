@@ -22,7 +22,8 @@ invented data, so a browser test sees the server-rendered season pages without t
 
 ``GALACTICO_STUB_MODE=keyless`` builds it with no football-data.org client: the free feeds
 only, as the hosted app runs with no key (B10's screenshots come from this mode or the
-default one, never from a recorded reply).
+default one, never from a recorded reply). ``GALACTICO_STUB_WIKI=refuse`` has Wikipedia answer
+429 to every request (Wikidata still answers), to see a page while Wikipedia refuses.
 
 Never shipped: it lives under ``e2e/``, imports the test builders and is not in ``vercel.json``.
 
@@ -87,6 +88,7 @@ NOW = datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
 """The stub's wall clock: the sample world's today, 19:00 in Madrid."""
 TODAY = date(2026, 11, 27)
 MODE = (os.environ.get("GALACTICO_STUB_MODE") or "keyed").strip().lower()
+WIKI_MODE = (os.environ.get("GALACTICO_STUB_WIKI") or "answer").strip().lower()
 
 
 def clock() -> datetime:
@@ -402,8 +404,12 @@ def _infobox(title: str) -> str | None:
 
 
 def mediawiki(request: httpx.Request) -> httpx.Response:
-    """MediaWiki and Wikidata, answered from ``season_wiki``'s builders."""
+    """MediaWiki and Wikidata, answered from ``season_wiki``'s builders (with
+    ``GALACTICO_STUB_WIKI=refuse``, Wikipedia answers 429 to everything, as it did from the
+    sandbox on 1 December: V4-04's state, for a capture)."""
     params = request.url.params
+    if WIKI_MODE == "refuse" and request.url.host == "en.wikipedia.org":
+        return httpx.Response(429, headers={"Retry-After": "35"}, text="Too many requests.")
     if request.url.host == "www.wikidata.org":
         if params.get("props") == "claims":
             ids = params["ids"].split("|")

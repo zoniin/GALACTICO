@@ -53,7 +53,7 @@ from galactico.match_centre.openligadb import OpenLigaDB
 from galactico.match_centre.public import create_centre
 from galactico.match_centre.season import markup as ui
 from galactico.match_centre.season.budget import DEFERRED_LINE, Budget
-from galactico.match_centre.season.catalog import Catalog
+from galactico.match_centre.season.catalog import WIKI_DOWN, Catalog
 from galactico.match_centre.season.football_data import FootballData
 from galactico.match_centre.season.infobox import Infoboxes
 from galactico.match_centre.season.keys import MADRID_KEY
@@ -178,22 +178,23 @@ def invented(monkeypatch):
     return state
 
 
-def catalog_for(world: v4.World | None, *, clock=lambda: NOW) -> Catalog:
+def catalog_for(world: v4.World | None, *, clock=lambda: NOW, wiki=None) -> Catalog:
     football = None
     if world is not None:
         football = FootballData("test-only", transport=world.transport(), now=clock,
                                 recheck=0, budget=Budget(per_minute=1000, reserve=0))
-    transport = httpx.MockTransport(mediawiki)
+    transport = httpx.MockTransport(wiki or mediawiki)
     return Catalog(football=football, openfootball=OpenFootball(),
                    madrid=MadridSeason(transport=transport, clock=clock),
                    wikidata=Wikidata(transport=transport, clock=clock),
                    infoboxes=Infoboxes(transport=transport), clock=clock)
 
 
-def app_for(monkeypatch, world: v4.World | None, *, private=None) -> TestClient:
-    """The hosted app (or the private centre) on the invented sources and the fixed clock."""
+def app_for(monkeypatch, world: v4.World | None, *, private=None, wiki=None) -> TestClient:
+    """The hosted app (or the private centre) on the invented sources and the fixed clock
+    (``wiki``: another MediaWiki handler, e.g. one that refuses)."""
     def season_catalog(public, studio, football):
-        catalog = catalog_for(None)
+        catalog = catalog_for(None, wiki=wiki)
         catalog.football = football
         catalog.openfootball = public
         catalog.openligadb = public.ligadb
@@ -369,6 +370,75 @@ def test_a_schedule_read_in_part_names_no_next_match(monkeypatch, invented):
     assert "Real Madrid next" not in page
     assert html.escape(DEFERRED_LINE.rstrip("."), quote=True) in page
     assert reply.headers["vercel-cdn-cache-control"].startswith("s-maxage=30,")
+
+
+def wikipedia_refuses(request: httpx.Request) -> httpx.Response:
+    """Wikipedia answering 429 to every request, as it did from this sandbox on 1 December
+    (V4-04); Wikidata still answers."""
+    if request.url.host == "en.wikipedia.org":
+        return httpx.Response(429, headers={"Retry-After": "35"}, text="Too many requests.")
+    return mediawiki(request)
+
+
+def test_while_wikipedia_refuses_matches_names_the_next_league_match_and_keeps_the_card(
+        monkeypatch, invented):
+    """V4-04: with Wikipedia refusing, only Real Madrid's two cups (whose ties only Wikipedia
+    lists) are unread. The answer still names their next La Liga or Champions League match,
+    in words that say that is all it looked at (R8: a cup tie could come first), the rail
+    keeps "Real Madrid next", and the freshness line says the cup ties are left out. Nothing
+    is said about their last result, which a cup tie could also be."""
+    with app_for(monkeypatch, invented.world, wiki=wikipedia_refuses) as client:
+        warm(client)
+        reply = client.get("/", headers=BROWSER)
+        data = client.get("/api/season/day").json()
+    assert reply.status_code == 200
+    page = main_of(reply.text)
+    assert data["answer"] == (
+        "No Real Madrid match on Friday 27 November; next in La Liga or the Champions League, "
+        "they play Norte at home in La Liga on Saturday 28 November at 21:00 Madrid time.")
+    assert data["answer_fields"]["next"]["day"] == "2026-11-28"
+    assert data["answer_fields"]["next"]["scope"] == ["la-liga", "champions-league"]
+    assert "last" not in data["answer_fields"]
+    assert html.escape(data["answer"], quote=False) in html.unescape(page) or (
+        data["answer"] in html.unescape(page))
+    assert copy.RAIL_NEXT in page and 'class="season-section mh-rail-next"' in page
+    assert data["rail"]["match"] is not None
+    freshness = re.search(r'<p class="page-freshness"[^>]*>(.*?)</p>', page, re.S).group(1)
+    assert WIKI_DOWN.rstrip(".") in html.unescape(freshness)
+    assert html.unescape(freshness).count(WIKI_DOWN.rstrip(".")) == 1
+    assert not scan_labels([data["answer"]])
+    # The same day with Wikipedia answering: the whole schedule, so no scope words.
+    with app_for(monkeypatch, invented.world) as client:
+        warm(client)
+        whole = client.get("/api/season/day").json()
+    assert whole["answer"] == (
+        "No Real Madrid match on Friday 27 November; they play Norte at home in La Liga on "
+        "Saturday 28 November at 21:00 Madrid time.")
+    assert "scope" not in whole["answer_fields"]["next"]
+
+
+def test_the_next_match_is_named_from_part_of_the_schedule_only_where_just_the_cups_are_unread():
+    """V4-04's limit (R8): the scope is the competitions read, and only where the sole seasons
+    unread are the Madrid-only cups and no season read is partial; a league season unread, or
+    one read in part, names no next match, as before."""
+    whole = SimpleNamespace(freshness=SimpleNamespace(partial=False))
+    partial = SimpleNamespace(freshness=SimpleNamespace(partial=True))
+
+    def reads(read, unread, seasons=None):
+        return matches.Reads(day=None, seasons=seasons or [whole] * len(read),
+                             whole=not unread, read=list(read), unread=list(unread))
+
+    assert reads(["la-liga", "champions-league"], ["copa-del-rey", "supercopa"]).scope == (
+        "la-liga", "champions-league")
+    assert reads(["la-liga"], ["copa-del-rey", "supercopa"]).scope == ("la-liga",)
+    assert reads(["la-liga", "champions-league", "copa-del-rey", "supercopa"], []).scope is None
+    assert reads(["champions-league", "copa-del-rey", "supercopa"], ["la-liga"]).scope is None
+    assert reads(["la-liga", "champions-league"], ["copa-del-rey"],
+                 seasons=[whole, partial]).scope is None
+    assert reads([], ["copa-del-rey", "supercopa"]).scope is None
+    assert copy.scope_words(("la-liga", "champions-league")) == (
+        "La Liga or the Champions League")
+    assert copy.scope_words(("la-liga",)) == "La Liga"
 
 
 # ------------------------------------------------------------------ copy shapes (R3)

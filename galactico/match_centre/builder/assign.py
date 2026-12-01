@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 from itertools import combinations
 
 from ..studio import FORMATIONS
-from .criteria import CLASSES, Token, family_of, position_class
+from .criteria import CLASSES, REGISTERED_READING, Token, family_of, position_class
 
 __all__ = [
     "Slot", "LINE_SPAN", "formation_lines", "formation_slots",
@@ -143,14 +143,17 @@ def _key(token: Token, facts: Facts, position: str) -> tuple[int, int]:
 
 
 def lists(facts: Mapping[str, Facts], tokens: Sequence[Token], slot: str,
-          allow: str = "listed", out: Collection[str] = ()) -> dict[str, int]:
+          allow: str = "listed", out: Collection[str] = (),
+          reading: str = REGISTERED_READING) -> dict[str, int]:
     """A slot's list: each eligible, available player's level (1 is first), by the tokens in
-    order. Levels are dense; players level on every token share one."""
+    order. Levels are dense; players level on every token share one. ``reading`` is how
+    listed position is read (``criteria.READINGS``): the registered one by default, as E-14's
+    pipeline reads it; the product passes ``criteria.PRODUCT_READING``."""
     keyed: dict[str, tuple[tuple[int, int], ...]] = {}
     for player, known in facts.items():
         if player in out:
             continue
-        position = position_class(known.positions, known.group, slot, allow)
+        position = position_class(known.positions, known.group, slot, allow, reading)
         if position is not None:
             keyed[player] = tuple(_key(token, known, position) for token in tokens)
     level = {key: n for n, key in enumerate(sorted(set(keyed.values())), start=1)}
@@ -159,16 +162,18 @@ def lists(facts: Mapping[str, Facts], tokens: Sequence[Token], slot: str,
 
 def levels_for(facts: Mapping[str, Facts], tokens_by_family: Mapping[str, Sequence[Token]],
                slots: Sequence[Slot], allow: str = "listed",
-               out: Collection[str] = frozenset()) -> dict[str, dict[str, int]]:
+               out: Collection[str] = frozenset(),
+               reading: str = REGISTERED_READING) -> dict[str, dict[str, int]]:
     """``pick``'s ``levels``: each slot's list over the available players. A player marked
     unavailable who is eligible at a slot is kept there at the level he holds on the list with
-    everyone, so that a conflict can name him; ``pick`` never places him."""
+    everyone, so that a conflict can name him; ``pick`` never places him. ``reading`` as
+    ``lists``: E-14's pipeline passes none and reads the registered one."""
     found: dict[str, dict[str, int]] = {}
     for slot in slots:
         tokens = tokens_by_family[family_of(slot.id)]
-        levels = lists(facts, tokens, slot.id, allow, out)
+        levels = lists(facts, tokens, slot.id, allow, out, reading)
         if out:
-            everyone = lists(facts, tokens, slot.id, allow)
+            everyone = lists(facts, tokens, slot.id, allow, reading=reading)
             levels.update({player: n for player, n in everyone.items() if player in out})
         found[slot.id] = levels
     return found

@@ -287,7 +287,17 @@ def _last_clause(last: Match | None, is_madrid, fields: dict) -> str:
     return f"; last time out they {phrase} in {_comp(last.competition)}"
 
 
-def _next_clause(next_: Match | None, day_of, clock_of, is_madrid, fields: dict) -> str:
+def scope_words(scope: Sequence[str]) -> str:
+    """"La Liga or the Champions League": the competitions a next match was named from."""
+    names = [_comp(slug) for slug in scope]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+
+
+def _next_clause(next_: Match | None, day_of, clock_of, is_madrid, fields: dict,
+                 scope: Sequence[str] | None = None) -> str:
+    """The answer's clause on Real Madrid's next match. With ``scope`` (V4-04: their cups
+    unread while Wikipedia refuses), it says the match is the next of those competitions only:
+    "; next in La Liga or the Champions League, they play …" (a cup tie could come first)."""
     if next_ is None:
         return ""
     home = _madrid_home(next_, is_madrid)
@@ -297,6 +307,10 @@ def _next_clause(next_: Match | None, day_of, clock_of, is_madrid, fields: dict)
     opponent = _opponent(next_, home)
     clock = clock_of(next_) if next_.status == "TIMED" else None
     fields["next"] = {"match": next_.key, "day": on.isoformat(), "kickoff": clock}
+    lead = "; next"
+    if scope:
+        fields["next"]["scope"] = list(scope)
+        lead = f"; next in {scope_words(scope)}"
     if next_.status in ("FINISHED", "AWARDED") and next_.result.home is not None:
         goals_for, goals_against = _madrid_first(next_, home)
         if goals_for is None or goals_against is None:
@@ -304,17 +318,19 @@ def _next_clause(next_: Match | None, day_of, clock_of, is_madrid, fields: dict)
         fields["next"].update(madrid_goals=goals_for, opponent_goals=goals_against)
         outcome = "W" if goals_for > goals_against else "L" if goals_for < goals_against else "D"
         phrase = result_phrase(outcome, goals_for, goals_against, opponent, home=home)
-        return f"; next, on {long_day(on)}, they {phrase} in {_comp(next_.competition)}"
+        return f"{lead}, on {long_day(on)}, they {phrase} in {_comp(next_.competition)}"
     if next_.status in ("IN_PLAY", "PAUSED"):
-        return (f"; on {long_day(on)} they are playing {opponent} {_venue_words(home)} in "
+        said = f"{lead}, on {long_day(on)}, they are" if scope else f"; on {long_day(on)} they are"
+        return (f"{said} playing {opponent} {_venue_words(home)} in "
                 f"{_comp(next_.competition)}")
-    return (f"; they play {opponent} {_venue_words(home)} in {_comp(next_.competition)} on "
+    said = f"{lead}, they play" if scope else "; they play"
+    return (f"{said} {opponent} {_venue_words(home)} in {_comp(next_.competition)} on "
             f"{long_day(on)}{_clock_clause(next_, clock)}")
 
 
 def answer(day: date, today: date, *, on_day: Match | None, events: Sequence[GoalEvent] | None,
            next_: Match | None, last: Match | None, asof: str | None, is_madrid, day_of,
-           clock_of) -> Answer:
+           clock_of, scope: Sequence[str] | None = None) -> Answer:
     """The Matches page's sentence (PR 6.1's shapes), about Real Madrid whatever the reader
     follows: their match of day ``day``, else their next (or, for a past day, the next they
     played) and their last result before ``day`` (R9: ``last`` is the caller's, from days
@@ -323,7 +339,8 @@ def answer(day: date, today: date, *, on_day: Match | None, events: Sequence[Goa
     ``on_day`` is Madrid's match of the day, ``events`` its goal events (``None`` where not
     read), ``asof`` the Madrid wall-clock time the day's rows were read, and ``is_madrid``,
     ``day_of`` and ``clock_of`` the rules that say whether a club is Real Madrid, a match's
-    Madrid day and its Madrid kick-off time."""
+    Madrid day and its Madrid kick-off time. ``scope``: the competitions ``next_`` was named
+    from where Real Madrid's schedule was read in part (V4-04), else ``None``."""
     fields: dict = {"day": day.isoformat()}
     if on_day is not None:
         home = _madrid_home(on_day, is_madrid)
@@ -356,9 +373,10 @@ def answer(day: date, today: date, *, on_day: Match | None, events: Sequence[Goa
         where = f"at home to {opponent}" if home else f"at {opponent}"
         return Answer(f"Real Madrid’s {_comp_name(on_day.competition)} match {where} "
                       f"{_when(day, today)} is {words}, as the source reports"
-                      f"{_next_clause(next_, day_of, clock_of, is_madrid, fields)}.", fields)
+                      f"{_next_clause(next_, day_of, clock_of, is_madrid, fields, scope)}.",
+                      fields)
     sentence = (f"No Real Madrid match on {long_day(day)}"
-                f"{_next_clause(next_, day_of, clock_of, is_madrid, fields)}.")
+                f"{_next_clause(next_, day_of, clock_of, is_madrid, fields, scope)}.")
     return Answer(sentence, fields)
 
 

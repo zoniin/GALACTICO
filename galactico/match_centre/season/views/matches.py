@@ -219,8 +219,25 @@ class Reads:
     partial: bool = False
     whole: bool = True
     """Whether Real Madrid's schedule was read whole: every one of their competitions this app
-    carries, none deferred. Only then does the page name their next or last match (R8: a
-    schedule read in part would name the wrong one)."""
+    carries, none deferred. Only then does the page name their next or last match as such (R8:
+    a schedule read in part would name the wrong one)."""
+    read: list[str] = field(default_factory=list)
+    """Real Madrid's competitions whose season was read (one view each in ``seasons``)."""
+    unread: list[str] = field(default_factory=list)
+    """Real Madrid's competitions whose season could not be read (a ``FeedError``)."""
+
+    @property
+    def scope(self) -> tuple[str, ...] | None:
+        """V4-04: where the schedule is not whole only because the Madrid-only cups are unread
+        (Wikipedia refusing, while every league season read is whole), the competitions the
+        next match is named from (La Liga, the Champions League); else ``None``."""
+        if self.whole or not self.unread:
+            return None
+        if any(not BY_SLUG[slug].madrid_only for slug in self.unread):
+            return None
+        if any(view.freshness.partial for view in self.seasons):
+            return None
+        return tuple(slug for slug in self.read if not BY_SLUG[slug].madrid_only) or None
 
 
 def _now(catalog: Catalog) -> datetime:
@@ -257,10 +274,13 @@ async def read(catalog: Catalog, day: date) -> Reads:
                 continue
             except FeedError:
                 # Wikipedia down for the cups: the schedule is not whole; the day's own rows
-                # still hold any match of the day.
+                # still hold any match of the day, and La Liga's and the Champions League's
+                # seasons still name their next match (``Reads.scope``, V4-04).
                 found.whole = False
+                found.unread.append(slug)
                 continue
             found.seasons.append(view)
+            found.read.append(slug)
             found.partial = found.partial or view.freshness.partial
             found.whole = found.whole and not view.freshness.partial
         try:
@@ -445,13 +465,18 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
     if on_day is None:
         on_day = next((m for m in schedule if madrid_day(m) == day and m.status not in _GONE),
                       None)
-    upcoming = [m for m in schedule if (d := madrid_day(m)) is not None and d > day
-                and m.status not in _GONE] if reads.whole else []
+    # V4-04: with only the Madrid-only cups unread (Wikipedia refusing), the next match is
+    # named from the competitions read, in words that say so; the last result is not (a cup
+    # tie could be it).
+    scope = reads.scope
+    named = [m for m in schedule if reads.whole or (scope and m.competition in scope)]
+    upcoming = [m for m in named if (d := madrid_day(m)) is not None and d > day
+                and m.status not in _GONE] if reads.whole or scope else []
     form = derive.form(MADRID_KEY, schedule, day, n=1)
     last = form.results[0].match if form.results and reads.whole else None
     answer = copy.answer(day, today, on_day=on_day, events=reads.events, next_=(
         upcoming[0] if upcoming else None), last=last, asof=asof, is_madrid=_is_madrid,
-        day_of=madrid_day, clock_of=lambda m: ui.madrid_clock(m.kickoff_utc))
+        day_of=madrid_day, clock_of=lambda m: ui.madrid_clock(m.kickoff_utc), scope=scope)
 
     # Groups, in the fixed order; rows by kick-off, then home club.
     by_comp: dict[str, list[Match]] = {}
@@ -530,8 +555,9 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
     # The rail: Real Madrid in play now, else their next match; La Liga around them.
     live_now = [m for m in schedule if m.status in _LIVE]
     rail_match = live_now[0] if live_now else next(
-        (m for m in schedule if m.status in ("TIMED", "SCHEDULED")
-         and (d := madrid_day(m)) is not None and d >= today), None) if reads.whole else None
+        (m for m in named if m.status in ("TIMED", "SCHEDULED")
+         and (d := madrid_day(m)) is not None and d >= today),
+        None) if reads.whole or scope else None
     table = reads.table.value if reads.table is not None else None
     if table is not None and not any(_is_madrid(row.team) for row in table.rows):
         table = None

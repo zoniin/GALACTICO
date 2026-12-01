@@ -145,6 +145,13 @@ LINES: tuple[str, ...] = (c.ORDER_RULE, c.MISSING_RULE, c.TIE_KEY, c.PRESET_RULE
                           a.PLACEMENT_RULE, a.ALTERNATIVES_RULE)
 
 
+def _class(player: Player, slot: str, allow: str) -> str | None:
+    """The player's class at a slot as the product reads his listed positions: every one,
+    in any order (``criteria.PRODUCT_READING``, Phase W decision D02). Every class a reply
+    names or a list is ordered by goes through here or ``Pick._solve``."""
+    return c.position_class(player.positions, player.group, slot, allow, c.PRODUCT_READING)
+
+
 # ------------------------------------------------------------------ the link
 
 
@@ -632,7 +639,8 @@ class Pick:
         shape = Shape(formation, slots, absent=absent)
         if absent:
             return shape
-        shape.levels = a.levels_for(self.facts, self.lists, slots, self.query.allow, out)
+        shape.levels = a.levels_for(self.facts, self.lists, slots, self.query.allow, out,
+                                    reading=c.PRODUCT_READING)
         try:
             shape.result = a.pick(slots, shape.levels, self.shirts, dict(locks), out)
         except ValueError as error:
@@ -689,8 +697,7 @@ class Pick:
         found = []
         for slot in shape.slots:
             player = self.asof.by_id[xi.placement[slot.id]]
-            found.append(c.position_class(player.positions, player.group, slot.id,
-                                          self.query.allow) or "D")
+            found.append(_class(player, slot.id, self.query.allow) or "D")
         return found
 
     def sum(self, shape: Shape, key: str) -> dict:
@@ -713,8 +720,8 @@ def _decider(pick: Pick, slot: str, tokens: Sequence[c.Token], one: str, other: 
     same comparison the lists are ordered by, ``assign``'s)."""
     allow = pick.query.allow
     p, q = pick.asof.by_id[one], pick.asof.by_id[other]
-    pc = c.position_class(p.positions, p.group, slot, allow) or "D"
-    qc = c.position_class(q.positions, q.group, slot, allow) or "D"
+    pc = _class(p, slot, allow) or "D"
+    qc = _class(q, slot, allow) or "D"
     for token in tokens:
         if a._key(token, pick.facts[one], pc) != a._key(token, pick.facts[other], qc):
             return token
@@ -763,7 +770,7 @@ def _span(token: c.Token, fact: Fact) -> int | None:
 def _fact_row(pick: Pick, token: c.Token, player: str, slot: str) -> dict:
     p = pick.asof.by_id[player]
     if token.id == "pos":
-        position = c.position_class(p.positions, p.group, slot, pick.query.allow) or "D"
+        position = _class(p, slot, pick.query.allow) or "D"
         listed = ", ".join(p.positions) if p.positions else None
         text = c.CLASS_LABELS[position] + (f": {listed}" if listed else "")
         return {"criterion": "pos", "key": "pos", "token": token.text,
@@ -792,7 +799,7 @@ def _clause(pick: Pick, token: c.Token, player: str, slot: str,
             tokens: Sequence[c.Token] = ()) -> str | None:
     p = pick.asof.by_id[player]
     if token.id == "pos":
-        position = c.position_class(p.positions, p.group, slot, pick.query.allow) or "D"
+        position = _class(p, slot, pick.query.allow) or "D"
         return say.phrase("pos", value=None, position=position)
     fact = pick.asof.fact(player, token.key)
     if token.floor is not None and any(t is not token and t.key == token.key
@@ -856,9 +863,9 @@ def _why(pick: Pick, shape: Shape, slot: a.Slot, player: str) -> dict:
         else:
             fact_a = None if token.id == "pos" else pick.asof.fact(player, token.key)
             fact_b = None if token.id == "pos" else pick.asof.fact(other, token.key)
-            pa = c.position_class(p.positions, p.group, slot.id, pick.query.allow)
+            pa = _class(p, slot.id, pick.query.allow)
             q = pick.asof.by_id[other]
-            pb = c.position_class(q.positions, q.group, slot.id, pick.query.allow)
+            pb = _class(q, slot.id, pick.query.allow)
             span = _span(token, fact_a) if fact_a is not None else token.window
             noun = say.versus_noun(token.id, window=span, floor=token.floor)
             if token.id == "pos":
@@ -893,7 +900,7 @@ def _why(pick: Pick, shape: Shape, slot: a.Slot, player: str) -> dict:
         token = _decider(pick, slot.id, tokens, player, q)
         qp = pick.asof.by_id[q]
         if token is None or token.id == "pos":
-            qc = c.position_class(qp.positions, qp.group, slot.id, pick.query.allow) or "D"
+            qc = _class(qp, slot.id, pick.query.allow) or "D"
             text = c.CLASS_LABELS[qc] if token is not None else "Level on every criterion"
         else:
             fact = pick.asof.fact(q, token.key)
@@ -1526,7 +1533,7 @@ def check(reads: Reads, query: Query, fixture: Fixture, xi_text: str) -> dict:
         pid = edited[s.id]
         level = shape.levels[s.id].get(pid) if shape.levels else None
         p = pick.asof.by_id[pid]
-        cls = c.position_class(p.positions, p.group, s.id, query.allow)
+        cls = _class(p, s.id, query.allow)
         rows.append({"slot": s.id, "role_name": ROLE_NAMES[s.id], "player": _player_json(p),
                      "picked": (_player_json(pick.asof.by_id[picked[s.id]])
                                 if s.id in picked else None),
@@ -1580,10 +1587,10 @@ MORE_LINES: tuple[str, ...] = (LIST_ORDER, TIES_ORDER, FACTS_ORDER, FACTS_WINDOW
 """Every fixed sentence of the further routes, for the copy guard's test."""
 
 _CLASS_BEHIND: dict[str, tuple[str, str]] = {
-    "A": ("his Wikipedia article lists this position first",
-          "their Wikipedia articles list this position first"),
-    "B": ("his Wikipedia article lists this position, not first",
-          "their Wikipedia articles list this position, not first"),
+    "A": ("his Wikipedia article lists this position",
+          "their Wikipedia articles list this position"),
+    "B": ("his Wikipedia article lists a position next to this one",
+          "their Wikipedia articles list a position next to this one"),
     "C": ("he is from the same line in the squad list",
           "they are from the same line in the squad list"),
     "D": ("he is from another line", "they are from another line"),
@@ -1619,7 +1626,7 @@ def behind_sentence(*, above: Sequence[str], noun: str | None, mine: str | None 
     """What puts a level behind the one before it (REC 3.6's "the deciding fact"): "Behind
     Valverde on appearances in all competitions: 15 to 17." Where listed position decides
     (``noun`` is ``None``, ``position`` the level before's class): "Behind Valverde: his
-    Wikipedia article lists this position first." Where a floor decides (a yes or no, so the
+    Wikipedia article lists this position." Where a floor decides (a yes or no, so the
     counts are not compared): "Behind Valverde, who meets your floor of 3 on appearances in
     the last 6 matches; this level is below it." ``order`` names a direction other than "more
     first" ("fewer first", "older first"), so that "1 to 0" reads the right way round."""
@@ -1701,14 +1708,13 @@ def _list_fact(pick: Pick, token: c.Token, player: str, slot: str) -> dict:
 
 def _deciding_text(pick: Pick, token: c.Token | None, player: str, slot: str) -> str:
     """The deciding fact beside a name: "Appearances, all competitions: 17 of 18 matches";
-    "Lists this position first"; "Level on every criterion you set" where nothing parts
+    "Lists this position"; "Level on every criterion you set" where nothing parts
     the levels."""
     if token is None:
         return "Level on every criterion you set"
     p = pick.asof.by_id[player]
     if token.id == "pos":
-        return c.CLASS_LABELS[c.position_class(p.positions, p.group, slot,
-                                               pick.query.allow) or "D"]
+        return c.CLASS_LABELS[_class(p, slot, pick.query.allow) or "D"]
     fact = pick.asof.fact(player, token.key)
     text = say.fact_text(token.id, value=fact.value, out_of=fact.out_of,
                          window=_span(token, fact), unresolved=fact.unresolved,
@@ -1725,8 +1731,8 @@ def _behind(pick: Pick, slot: str, token: c.Token, above: Sequence[str], player:
     other = above[0]
     if token.id == "pos":
         p = pick.asof.by_id[other]
-        return behind_sentence(above=names, noun=None, position=c.position_class(
-            p.positions, p.group, slot, pick.query.allow) or "D")
+        return behind_sentence(above=names, noun=None,
+                               position=_class(p, slot, pick.query.allow) or "D")
     fact_a, fact_b = pick.asof.fact(player, token.key), pick.asof.fact(other, token.key)
     span = _span(token, fact_a)
     order = (c.direction_words(token).lower() if token.floor is None and (
@@ -1767,7 +1773,7 @@ def slot_list(reads: Reads, query: Query, fixture: Fixture, role_text: str | Non
         entries = []
         for pid in players:
             p = pick.asof.by_id[pid]
-            cls = c.position_class(p.positions, p.group, role, query.allow) or "D"
+            cls = _class(p, role, query.allow) or "D"
             where = _where(pick, shape, pid)
             entries.append({
                 **_player_json(p), "class": cls, "class_label": c.CLASS_LABELS[cls],

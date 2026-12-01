@@ -17,19 +17,33 @@ combines criteria into one number per player.
 (L, C, R), a depth for midfield (deep, central, advanced), and the squad group it takes its
 player from in ``studio.FORMATIONS`` (GK, DF, MF, FW).
 
-**Classes (REC 2.3).** A player's class at a slot is read from the positions his Wikipedia
-infobox lists, in order:
+**Classes (REC 2.3; Phase W decision D02).** A player's class at a slot is read from the
+positions his Wikipedia infobox lists. A listed position *fits the slot exactly* where it is the
+slot's family, at the slot's depth for midfield, on a side that does not contradict the slot's
+(an unknown side, or a central one, never contradicts). There are two readings of the list:
 
-- A, "lists this position first": his first listed position is the slot's family, at the slot's
-  depth for midfield, on a side that does not contradict the slot's (an unknown side, or a
-  central one, never contradicts);
-- B, "lists this position": a later listed position is the slot's family, or the first one is
-  but on the other side or at another midfield depth, or a listed position names the slot's
-  family as its second home (a "Forward" on a wing, an "Attacking midfielder" at left or right
-  attacking midfield);
+- **The product's** (``PRODUCT_READING``, "any"; every product path passes it): the list is read
+  in any order.
+  - A, "lists this position": ANY listed position fits the slot exactly;
+  - B, "lists a position next to it": otherwise, a listed position is the slot's family on the
+    other side or at another midfield depth, or names the slot's family as its second home (a
+    "Forward" on a wing, an "Attacking midfielder" at left or right attacking midfield).
+- **The registered one** (``REGISTERED_READING``, "first"; REC 2.3 as E-14's protocol froze
+  it, and the default, so ``validation.builder_agreement`` and a rerun of part A read it with no
+  argument): A where the FIRST listed position fits the slot exactly; B where a later listed
+  position is the slot's family, or the first one is but on the other side or at another
+  midfield depth, or a second home as above.
+
+Under both:
+
 - C, "same line": his squad group is the slot's, and no listed position matches;
 - D, "another line", only where the reader allows other lines: an outfield player at any
   outfield slot. A goalkeeper is never placed outfield, and an outfield player never in goal.
+
+On the real season (1 December 2026) the registered reading put a "Midfielder" with 1
+appearance ahead of an "Attacking midfielder, Central midfielder" with 19 at left central
+midfield, the generic word listed first beating the precise one listed second; infobox order is
+a weak signal, so the product reads every listed position.
 
 An unknown position string matches nothing, so a player whose article lists none the
 vocabulary knows is class C in his own line (the caller passes the squad group, else
@@ -62,6 +76,7 @@ __all__ = [
     "FAMILIES", "FAMILY_LABELS", "FAMILY_WORDS", "SLOT_FAMILY", "SLOT_SIDE", "SLOT_DEPTH",
     "SLOT_GROUP", "Place", "PLACES", "family_of", "formation_families",
     "Listed", "VOCABULARY", "listed", "CLASSES", "CLASS_LABELS", "position_class",
+    "READINGS", "REGISTERED_READING", "PRODUCT_READING",
     "ALLOW", "OTHER_LINES",
     "Criterion", "CATALOGUE", "WINDOWS", "DEFAULT_WINDOW", "MAX_TOKENS", "MAX_FLOOR",
     "Token", "token_label", "direction_words", "Preset", "PRESETS", "DEFAULT_PRESET",
@@ -211,9 +226,25 @@ CLASSES: tuple[str, ...] = ("A", "B", "C", "D")
 """The position classes in list order: the ``pos`` criterion puts A first."""
 
 CLASS_LABELS: dict[str, str] = {
-    "A": "Lists this position first", "B": "Lists this position", "C": "Same line",
+    "A": "Lists this position", "B": "Lists a position next to it", "C": "Same line",
     "D": "Another line",
 }
+"""The served labels, the product reading's (D02): A may be listed anywhere in the article's
+list; B lists the slot's family on the other side, at another midfield depth, or as a second
+home."""
+
+READINGS: tuple[str, ...] = ("first", "any")
+"""How the article's list of positions is read for class A: its first position only, or any."""
+
+REGISTERED_READING = "first"
+"""REC 2.3 as E-14's protocol registered it: class A where the FIRST listed position fits the
+slot exactly. The default of ``position_class``, ``assign.lists`` and ``assign.levels_for``, so
+E-14's pipeline reads it with no argument and a rerun of part A reproduces."""
+
+PRODUCT_READING = "any"
+"""The product's reading (Phase W decision D02, ADR-0038's Phase W note): class A where ANY
+listed position fits the slot exactly. Every product path passes it (``routes`` and the page
+through it); a test spies on every class the API works out."""
 
 ALLOW: tuple[str, ...] = ("listed", "line")
 """``listed`` (the default): classes A, B and C are eligible. ``line``: class D as well."""
@@ -236,21 +267,37 @@ def _goalkeeper(group: str | None, read: Sequence[Listed | None]) -> bool | None
     return known[0].family == "GK" if known else None
 
 
+def _fits(item: Listed | None, place: Place) -> bool:
+    """Whether one listed position fits the slot exactly: its family, its depth for
+    midfield, and a side that does not contradict the slot's."""
+    return (item is not None and item.family == place.family
+            and (place.family != "MF" or item.depth == place.depth)
+            and not _contradicts(item.side, place.side))
+
+
 def position_class(positions: Sequence[str], group: str | None, role: str,
-                   allow: str = "listed") -> str | None:
+                   allow: str = "listed", reading: str = REGISTERED_READING) -> str | None:
     """The player's class at a slot (A, B, C, or D where other lines are allowed), or ``None``
     where he is not on that slot's list. ``positions`` are his infobox's, in listed order;
-    ``group`` is his squad group (GK, DF, MF, FW), else football-data.org's coarse one."""
+    ``group`` is his squad group (GK, DF, MF, FW), else football-data.org's coarse one;
+    ``reading`` is ``REGISTERED_READING`` (the default, E-14's) or ``PRODUCT_READING``."""
     if allow not in ALLOW:
         raise ValueError(f"allow must be one of {ALLOW}")
+    if reading not in READINGS:
+        raise ValueError(f"reading must be one of {READINGS}")
     place = PLACES[role]
     read = [listed(position) for position in positions]
-    first = read[0] if read else None
-    if first is not None and first.family == place.family:
-        same_depth = place.family != "MF" or first.depth == place.depth
-        return "A" if same_depth and not _contradicts(first.side, place.side) else "B"
-    if any(item is not None and item.family == place.family for item in read[1:]):
-        return "B"
+    if reading == PRODUCT_READING:
+        if any(_fits(item, place) for item in read):
+            return "A"
+        if any(item is not None and item.family == place.family for item in read):
+            return "B"
+    else:
+        first = read[0] if read else None
+        if first is not None and first.family == place.family:
+            return "A" if _fits(first, place) else "B"
+        if any(item is not None and item.family == place.family for item in read[1:]):
+            return "B"
     for item in read:
         if item is not None and any(family == place.family and (roles is None or role in roles)
                                     for family, roles in item.also):
@@ -312,9 +359,10 @@ class Criterion:
 _CATALOGUE: tuple[Criterion, ...] = (
     Criterion(
         "pos", "Listed position",
-        "Whether his Wikipedia article lists this position first, lists it later or on the "
-        "other side, or lists another position in the same line; where it lists none this "
-        "page knows, his squad group.",
+        "Whether his Wikipedia article lists this position, reading every position it lists "
+        "in any order; else whether it lists one next to it (the other side, another "
+        "midfield depth, or a forward on a wing); else whether he is from the same line, by "
+        "his squad group where it lists none this page knows.",
         ("wikipedia", "football_data_org"), None, "class", "OBSERVED", _ALL),
     Criterion(
         "apps", "Appearances, all competitions",
@@ -441,7 +489,7 @@ _TOKEN = re.compile(r"([a-z][a-z0-9_]*)(-)?(?:@(\d{1,3}))?(?:~(\d{1,3}))?")
 _NOUNS = {"appearance": "appearances", "day": "days", "goal": "goals", "cap": "caps",
           "clean_sheet": "clean sheets"}
 _DIRECTION = {"more": "More first", "fewer": "Fewer first", "yes": "Yes first",
-              "class": "Listed first, then listed later, then the same line"}
+              "class": "Lists this position, then one next to it, then the same line"}
 _DIRECTION_OF = {"age": {"more": "Older first", "fewer": "Younger first"},
                  "rest": {"more": "More days first", "fewer": "Fewer days first"}}
 
@@ -531,7 +579,8 @@ class Preset:
 
 PRESET_RULE = ("Every preset puts listed position first in each position’s list, after one "
                "floor in Season use and Recent appearances: the players who have appeared, "
-               "this season or in the last 6 matches, come first.")
+               "this season or in the last 6 matches, come first. Listed position reads every "
+               "position a player’s Wikipedia article lists, in any order.")
 ORDER_RULE = ("Each position’s list compares players on its first criterion and, where they "
               "are level, on the next, in the order you set. No criteria are added together.")
 MISSING_RULE = ("A missing value comes after every known one, in either direction; it is never "
@@ -623,9 +672,11 @@ E-14 checked the presets as registered. Each list keeps at most ``MAX_TOKENS``; 
 tie-break (appearances in all competitions) gives way to the floor."""
 
 AMENDED_LINE = ("Since that check, Season use and Recent appearances first put the players who "
-                "have appeared (this season, or in the last 6 matches), then listed position; "
-                "the figures above are for the presets as registered.")
-"""Printed after E-14's lines wherever they are (About, ``lines.agreement``)."""
+                "have appeared (this season, or in the last 6 matches), then listed position, "
+                "and listed position reads every position a player’s article lists, not only "
+                "the first; the figures above are for the presets as registered.")
+"""Printed after E-14's lines wherever they are (About, ``lines.agreement``). Phase W (D02)
+added its middle clause: the product's ``PRODUCT_READING``."""
 
 
 def offered(preset_id: str) -> Preset:

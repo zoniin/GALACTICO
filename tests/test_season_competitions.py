@@ -219,8 +219,11 @@ class RichWorld(v4.World):
     matchdays: dict[str, int] = {}
 
     def body(self, path: str, query: dict[str, str]):
+        for prefix, kind in self.fail.items():  # ``fail`` wins here too, as in ``v4.World``
+            if path.startswith(prefix):
+                return v4.error(kind)
         parts = [p for p in path.split("/") if p]
-        if parts == ["competitions"] and not any(path.startswith(p) for p in self.fail):
+        if parts == ["competitions"]:
             return 200, v4.competitions(winners=self.winners, matchdays=self.matchdays)
         if (len(parts) == 3 and parts[1] in ("WC", "CLI") and parts[2] == "standings"
                 and parts[1] in self.matches):
@@ -1017,17 +1020,34 @@ def test_a_finished_tournament_whose_standings_are_gone_answers_its_finished_sta
         (LIBERTADORES["A"][0], LIBERTADORES["A"][2], "2026-11-21T20:00:00Z", (1, 0)),
         date(2026, 4, 1))
     world.winners = {**world.winners, "CLI": LIBERTADORES["A"][0]}
+    # Both finished tournaments' standings are refused, and the refusal is really served (the
+    # RichWorld test note of Phase V's last step: RichWorld used to serve WC and CLI group
+    # tables whatever ``fail`` said, so this test never saw the 404 it names).
     world.fail["/competitions/CLI/standings"] = "not_found"
+    world.fail["/competitions/WC/standings"] = "not_found"
+    served: dict[str, int] = {}
+    reply_of = world.reply
+
+    def recorded(request: httpx.Request) -> httpx.Response:
+        answer = reply_of(request)
+        served[request.url.path] = answer.status_code
+        return answer
+
+    world.reply = recorded  # world.transport() hands this to the MockTransport
     with TestClient(app_for(world)) as client:
         for _ in range(12):
             leagues = page(client, "/competitions")
-        reply = client.get("/competitions/copa-libertadores", headers=BROWSER)
-        assert reply.status_code == 200, reply.text[:300]
-        text = html.unescape(reply.text)
-        assert "Finished" in text and LIBERTADORES["A"][0].short in text
-        assert "Competition not covered" not in text
+        for path, winner in (("/competitions/copa-libertadores", LIBERTADORES["A"][0]),
+                             ("/competitions/world-cup", v4.TESTLAND)):
+            reply = client.get(path, headers=BROWSER)
+            assert reply.status_code == 200, (path, reply.text[:300])
+            text = html.unescape(reply.text)
+            assert "Finished" in text and winner.short in text, path
+            assert "Competition not covered" not in text, path
         if ">Copa Libertadores<" in leagues:
             assert client.get("/api/season/competitions/copa-libertadores").status_code == 200
+    assert served.get("/v4/competitions/CLI/standings") == 404, served
+    assert served.get("/v4/competitions/WC/standings") == 404, served
 
 
 def test_a_competition_with_no_table_keeps_no_table_notes_in_about():
@@ -1042,10 +1062,7 @@ def test_a_competition_with_no_table_keeps_no_table_notes_in_about():
         "CLI", {}, [(first, second, "2026-10-21T23:30:00Z", (2, 1))],
         (second, first, "2026-11-21T20:00:00Z", (1, 0)), date(2026, 4, 1))
     world.clubs["CLI"] = [first, second]
-    served = world.body
-    world.body = lambda path, query: (  # RichWorld serves group tables whatever ``fail`` says
-        v4.error("not_found") if path.startswith("/competitions/CLI/standings")
-        else served(path, query))
+    world.fail["/competitions/CLI/standings"] = "not_found"
     notes = (view.ABOUT_DERIVED, view.ABOUT_FORM, view.ABOUT_MADRID_ROW, zones.NO_RULE)
     with TestClient(app_for(world)) as client:
         for _ in range(12):

@@ -376,6 +376,7 @@ class Catalog:
         self._adapted: dict[tuple, list[Match]] = {}
         self._madrid_matches: tuple[Match, ...] = ()
         self._checked_madrid: datetime | None = None
+        self._plated: tuple[object, int, MadridSeasonFacts] | None = None
 
     # -- time and configuration
 
@@ -597,9 +598,54 @@ class Catalog:
         trace.read(facts.sources)
         if facts.warning:
             trace.line(WIKI_STALE)
+        facts = await self._fd_plates(facts, trace)
         self._madrid_matches = facts.matches
         self._article = (facts.title, facts.sources[0]) if facts.sources else None
         return facts
+
+    async def _fd_plates(self, facts: MadridSeasonFacts, trace: _Trace) -> MadridSeasonFacts:
+        """N-05: one plate per club. Each club of the article's boxes that the crosswalk joins
+        to one football-data.org club (``crosswalk.club_forms``, a form only that club holds)
+        wears that club's plate (its TLA), as every football-data.org row draws it; a club no
+        football-data.org club joins keeps the initials rule's. Only the plate changes (the
+        key, the names and the links stay the article's). The clubs are the ones this process
+        has read from football-data.org, else La Liga's season where held (no request)."""
+        if not self._club_refs and self.football is not None:
+            config = BY_SLUG["la-liga"]
+            held = await self._peek(lambda fd: fd.season_matches(
+                config.fd_code, season_year(config, trace.today),
+                version=self.version("la-liga")))
+            if held:
+                self._index(held)
+        known = len(self._club_refs)
+        if self._plated is not None and self._plated[0] is facts and self._plated[1] == known:
+            return self._plated[2]
+        by_form: dict[str, set[int]] = {}
+        for fd_id, ref in self._club_refs.items():
+            for form in crosswalk.club_forms(ref):
+                by_form.setdefault(form, set()).add(fd_id)
+        joined: dict[str, TeamRef] = {}
+
+        def plated(team: TeamRef) -> TeamRef:
+            if team.fd_id is not None or crosswalk.is_madrid(team):
+                return team
+            if team.key not in joined:
+                ids = {next(iter(by_form[f])) for f in crosswalk.club_forms(team)
+                       if len(by_form.get(f, ())) == 1}
+                ref = self._club_refs[ids.pop()] if len(ids) == 1 else None
+                joined[team.key] = (replace(team, plate=ref.plate)
+                                    if ref is not None and ref.plate else team)
+            return joined[team.key]
+
+        matches, changed = [], False
+        for match in facts.matches:
+            home, away = plated(match.home), plated(match.away)
+            if home is not match.home or away is not match.away:
+                match, changed = replace(match, home=home, away=away), True
+            matches.append(match)
+        out = replace(facts, matches=tuple(matches)) if changed else facts
+        self._plated = (facts, known, out)
+        return out
 
     def article_ref(self) -> tuple[str, SourceRef] | None:
         """The season article last read (its title and ``SourceRef``: link, revision and its
