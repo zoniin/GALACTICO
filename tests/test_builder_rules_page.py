@@ -393,6 +393,7 @@ def test_the_rule_cards_own_lines_and_shapes_pass_the_copy_guard():
              copy.MINE_ORDER, copy.HEURISTIC]
     assert set(lines) <= set(copy.LINES)
     shapes = [copy.mine_if("Norte"), copy.mine_now("Norte are 3rd in La Liga."),
+              copy.mine_now("Norte are 3rd in La Liga.", replay=True),
               copy.mine_said_removed("Most positions with the first player on their list"),
               *(copy.mine_move(n) for n in (2, 3)), *(copy.mine_said_moved(n) for n in (1, 2)),
               *(copy.mine_remove(n, s) for n in (1, 2, 3) for s in (True, False)),
@@ -461,3 +462,10 @@ def test_a_replay_leaves_the_rules_runs_against_coming_fixtures_out_and_says_so(
     found = card(reply.text)
     assert found.select(".bd-mine-run") == []
     assert words.MINE_RUNS_REPLAY in html.unescape(found.get_text())
+
+
+def test_in_a_replay_the_rule_card_reads_the_fact_before_the_match():
+    """Root step V3 (N-G24): the rule card's fact line in a replay says "Before the match",
+    never "Now"."""
+    assert copy.mine_now("Norte are 3rd in La Liga.", replay=True) == (
+        "Before the match: Norte are 3rd in La Liga.")

@@ -336,10 +336,11 @@ def mine_if(club: str) -> str:
     return f"If {club}’s"
 
 
-def mine_now(text: str) -> str:
+def mine_now(text: str, *, replay: bool = False) -> str:
     """The chosen fact for this opponent, under the form: "Now: Norte have conceded 5 goals in
-    3 matches in La Liga." (the reply's reading, as the server wrote it)."""
-    return f"Now: {text.rstrip('.')}."
+    3 matches in La Liga." (the reply's reading, as the server wrote it). In a replay the fact
+    is read before the match's day, so it says so: "Before the match: …" (root step V3, N-G24)."""
+    return f"{'Before the match' if replay else 'Now'}: {text.rstrip('.')}."
 
 
 def mine_move(n: int) -> str:

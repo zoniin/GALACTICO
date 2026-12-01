@@ -356,6 +356,12 @@ async function enter(page, control) {
   await landed;
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(150);
+  // Root step V3: a control inside Adjust criteria waits for that body (asked for after the
+  // view, C15) before focus goes back to it; 'networkidle' is a load state already reached, so
+  // it does not wait for that second GET. Give focus up to 5 s to land; never landing still
+  // reads BODY and fails.
+  await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body,
+    null, { timeout: 5000 }).catch(() => {});
   return focusNow(page);
 }
 
@@ -381,6 +387,10 @@ test('focus never falls to the page after a change: each control hands it to its
   expect(await enter(page, page.locator('#bd-why-LB [data-bd-key="out-2"]'))).toMatch(/^A in-2\./);
   expect(await enter(page, page.locator('[data-bd-key="in-2"]').first())).toMatch(/^A out-2\./);
   // A criterion added → its chip's Remove; removed → the family's next chip, else its Add.
+  // Re-pinned at root step V3 (D01): Season use's wide list now holds four criteria (its floor
+  // first), the most a list takes, so it has no Add; the registered three-criterion list has.
+  await page.goto(PATH + '?lists=W:pos,apps,last');
+  await page.locator('.bd-page[data-bd-js]').waitFor({ state: 'attached' });
   await openAdjust(page);
   await page.locator('details[data-bd-key="W-add"] > summary').click();
   const added = await enter(page, page.locator('[data-bd-key="W-add-goals"]'));
@@ -478,7 +488,8 @@ test('a form sends the readable query; Past matches waits for its button', async
   // One GET for the view; Adjust criteria's body, open here, is its own part (C15).
   expect(seen.filter(url => !url.includes('part=adjust')).length).toBe(1);
   for (const url of seen) expect(url).not.toMatch(/%3A|%2C|%7E|%3B|%40/i);
-  expect(seen[0]).toMatch(/lists=W:pos,apps/);
+  // Re-pinned at root step V3 (D01): Season use's lists lead with the floor apps~1.
+  expect(seen[0]).toMatch(/lists=W:apps~1,pos,apps~/);
   expect(page.url()).not.toMatch(/%3A|%2C|%7E/i);
   // Past matches: choosing a match asks nothing; its button asks once.
   await page.locator('details.bd-past > summary').click();

@@ -1529,9 +1529,12 @@
     font-weight: var(--weight-bold);
   }
 
+  /* On a line of its own under the value (with or without the competitions' split), so it
+     never runs into the figure ("4 of the last 5Meets the floor"). */
   .bd-floor-mark {
-    display: inline-block;
-    margin-top: 2px;
+    display: block;
+    width: fit-content;
+    margin-top: 4px;
     padding: 0 6px;
     border: 1px solid var(--border-control);
     border-radius: var(--radius-pill);

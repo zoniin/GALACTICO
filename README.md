@@ -26,14 +26,19 @@ tagged "2017/18 archive", and only on a local install.
 
 These captures are of the invented season the browser tests run on (`e2e/season_stub_app.py`):
 its clubs and players are made up, so no football-data.org reply is in the repository (B10).
+They are taken in the Europe/Madrid time zone, on the invented world's Friday 27 November 2026.
 
 ![Matches: the day's matches, Real Madrid's competitions first](docs/screenshots/19-matches.png)
 
-![The Real Madrid page, in the dark theme](docs/screenshots/20-real-madrid.png)
-
-![A Real Madrid player's season by competition](docs/screenshots/21-player.png)
+![A competition: La Liga's table with its zones and form, and the matchday beside it](docs/screenshots/26-competition.png)
 
 ![A match on a phone: the result card, then the goals](docs/screenshots/22-match-mobile.png)
+
+![The Real Madrid page, in the dark theme](docs/screenshots/20-real-madrid.png)
+
+![Who appeared in each of Real Madrid's matches, worked out from the revisions of Wikipedia's season article](docs/screenshots/27-real-madrid-appearances.png)
+
+![A Real Madrid player's season by competition](docs/screenshots/21-player.png)
 
 Every page opens the same way (ADR-0034): a chip saying which season its numbers come from,
 a heading that names the page's object or question, **one answer sentence the server writes**,
@@ -71,7 +76,9 @@ the pitch, and for each one why he is picked. It works in three steps:
    before it and ticks the picks who appeared in it.
 2. **The criteria.** Five presets (Season use, Recent appearances, Goals, This competition,
    Against this part of the table; Rotation is withdrawn by E-14, below, and "Caps and league
-   games" is not offered, each with its line), or "Adjust criteria": for each position
+   games" is not offered, each with its line). Season use and Recent appearances first put the
+   players who have appeared (this season, or in at least one of the last 6 matches), then
+   listed position; the other presets start from listed position. Or "Adjust criteria": for each position
    family, up to four named facts from a published catalogue (listed position, appearances in
    all competitions or this one, appearances in the last N matches, matchday squads, goals,
    days since his last appearance, goals against this club since 2023/24, age, and more), each
@@ -108,12 +115,19 @@ records how any formation has done against anyone.
 
 E-14, a check registered before any figure was worked out (ADR-0039), compared each preset's
 picks with who appeared in Real Madrid's matches and, in a replay of the 2017/18 archive, with
-who started; its fixed lines are in the page's About. It is a check of the machinery, never a
-measure of the picks or a prediction.
+who started; its fixed lines are in the page's About, which says they are from the real
+2026/27 season, not from the matches the page shows. It is a check of the machinery, never a
+measure of the picks or a prediction. Since it ran, Season use and Recent appearances gained
+their leading floor (ADR-0038, Phase V): on the real season Season use had put a forward with
+no appearance in 19 matches at left wing because listed position led every list. The figures
+in About are for the presets as registered, and About says so. A picked player with no
+appearance this season (or, under Recent appearances, none in the last 6) is named under the
+board with "Mark unavailable", and a link that named a fixture since played opens the same
+criteria against Real Madrid's next one.
 
 ![The lineup builder: the opponent, the criteria, and the XI they pick with why each player is picked](docs/screenshots/23-lineup-builder.png)
 
-![The lineup builder on a phone: the reasons for one pick in a bottom sheet](docs/screenshots/24-lineup-builder-mobile.png)
+![The lineup builder on a phone: the pitch and the XI the criteria pick; a tap on a plate opens why](docs/screenshots/24-lineup-builder-mobile.png)
 
 ![Your own formation rules: three rules tried in order against Norte, the one that applies, and what they pick against Real Madrid's next fixtures](docs/screenshots/25-lineup-builder-rules.png)
 
@@ -419,6 +433,51 @@ football-data.org: under pytest a client without an injected transport is off.
 The repository contains **no football data**. Corpora are downloaded at runtime
 into a gitignored cache under each provider's own terms, and a CI guard fails on
 any attempt to commit one.
+
+## Deploying
+
+The hosted site is the Vercel project built from `vercel.json` (`api/index.py`, the hosted app
+`galactico.match_centre.public:app`, region `fra1`). It runs with no key at all: the pages then
+read the free sources only (above). These are the steps for the owner; no key's value belongs
+in a file, a commit, a chat or a log.
+
+1. **The football-data.org key.** In the Vercel project, Settings, Environment Variables: add
+   `FOOTBALL_DATA_KEY` with your free football-data.org key, for **Production only**, marked
+   Sensitive, then redeploy. Preview deployments stay keyless on purpose, so they never spend
+   production's ten requests a minute. The key is read from the environment by name and never
+   written anywhere.
+2. **Re-read football-data.org's terms in a browser** (<https://www.football-data.org/client/register>,
+   clauses 2.3, 6.1, 7.1, 9.1 and 9.2) and confirm ADR-0036's reading: public, non-commercial
+   display with the attribution, runtime caching only, no export, page-shaped JSON (every
+   `/api/season/*` reply carries `X-Robots-Tag: noindex`, and `/robots.txt` keeps crawlers off
+   `/api/` and the builder's links). If anything is doubtful, ask football-data.org in writing.
+3. **Before giving the site to Real Madrid** (commercial use): get football-data.org's written
+   permission for that use, or a paid plan that grants it, and move the Vercel project to Pro
+   (Hobby is for personal, non-commercial use). The code needs no change; Wikipedia's CC BY-SA
+   and OpenLigaDB's ODbL credits stay as they are.
+4. **One key is shared** by production, your local machine and anything else that uses it: ten
+   requests a minute in all. If football-data.org allows a second key for development, set it
+   locally only.
+5. **Check the platform on a preview deployment** (or give the maintainer a Vercel token to do
+   it): `curl -sI https://<deployment>/static/tokens.css?v=<the hash a page writes>` shows
+   `cache-control: public, max-age=31536000, immutable` and, on a second request,
+   `x-vercel-cache: HIT`; a page shows `vercel-cdn-cache-control: s-maxage=600, …`; the
+   function runs in `fra1` with the legacy `builds` key; a Vercel schedule can call the warm
+   route with a secret header; Vercel Runtime Cache is reachable from Python.
+6. **If the schedule and Runtime Cache work:** set `SEASON_WARM_SECRET` (any long random
+   string) and `SEASON_RUNTIME_CACHE=1` for Production; schedule a GET of `/api/season/warm`
+   every 15 minutes carrying `Authorization: Bearer <that secret>` (or
+   `X-Season-Warm-Secret`); and add the pinned `vercel-cache` package to
+   `api/requirements.txt`. Without the secret the route answers 404. The warm run is what
+   fills Real Madrid's matchday squads, the builder's named criteria and the past seasons of
+   the head-to-head on the hosted site; if the platform cannot run it, the site stays correct
+   and those facts say they are still being read.
+7. **Optional:** add `FOOTBALL_DATA_KEY` as a GitHub Actions secret for the daily upstream probe
+   (`.github/workflows/upstream-smoke.yml`, at most three requests a day).
+8. **Watch Vercel Usage weekly** after launch: going over the Hobby caps pauses the project for
+   up to 30 days.
+9. **Deploy** by merging the branch the maintainer reports green; the season browser tests and
+   the unit tests run in CI first.
 
 ---
 

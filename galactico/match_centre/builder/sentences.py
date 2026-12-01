@@ -507,6 +507,19 @@ def phrase(criterion: str, *, value: int | bool | None, out_of: int | None = Non
     raise ValueError(f"no clause for {criterion!r}")
 
 
+def floor_clause(criterion: str, *, value: int | bool | None, floor: int,
+                 window: int | None = None) -> str | None:
+    """A floor's clause where a later criterion of the same list states the same fact (root
+    step V3: Season use and Recent appearances lead with a floor on the fact their next
+    criteria count): "meets your floor of 1 on appearances in all competitions", so the count
+    is said once, by the later clause. ``None`` where the value is missing."""
+    if value is None:
+        return None
+    meets = int(value) >= floor
+    return (f"{'meets' if meets else 'below'} "
+            f"{versus_noun(criterion, window=window, floor=floor)}")
+
+
 def fact_text(criterion: str, *, value: int | bool | str | None, out_of: int | None = None,
               window: int | None = None, unresolved: int = 0, extra: str | None = None,
               missing: str | None = None, age: tuple[int, int] | None = None) -> str:

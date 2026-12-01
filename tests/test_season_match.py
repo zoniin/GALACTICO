@@ -943,3 +943,12 @@ def test_the_full_table_link_is_the_competitions_own_address(monkeypatch, invent
             text = client.get(f"/matches/{key}?tab=table", headers=BROWSER).text
             assert copy.FULL_TABLE in text
             assert not re.search(r'href="/competitions/[^"]*tab=table', text), key
+
+
+def test_a_revision_is_dated_by_madrids_day_as_the_footer_dates_it():
+    """Root step V3 (N-G04): a revision made at 23:00 UTC on 24 November is Madrid's 25
+    November, the day the footer's "last edited" prints; summer time moves the edge to 22:00."""
+    assert copy.revision_day("2026-11-24T23:00:00Z") == "25 November 2026"
+    assert copy.revision_day("2026-11-24T22:59:00Z") == "24 November 2026"
+    assert copy.revision_day("2026-07-01T22:01:00Z") == "2 July 2026"
+    assert copy.appeared_label("2026-11-24T23:30:00Z").endswith("revision of 25 November 2026)")

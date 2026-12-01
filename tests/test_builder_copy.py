@@ -122,6 +122,10 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
                                                 unresolved=unresolved, age=(24, 1)))
         shapes.append(say.versus_noun(item.id, window=6))
         shapes.append(say.versus_noun(item.id, window=6, floor=3))
+        if item.floor is not None:
+            # Root step V3: a floor whose fact a later criterion counts says only that it is
+            # met (Season use's apps~1, then apps).
+            shapes += [say.floor_clause(item.id, value=n, floor=1, window=6) for n in (0, 4)]
     for position in "ABCD":
         shapes.append(say.phrase("pos", value=None, position=position))
     shapes.append(say.phrase("named_last", value=False))

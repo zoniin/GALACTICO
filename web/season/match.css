@@ -636,16 +636,15 @@
     margin: 0;
   }
 
-  /* The caption under the sheet names the ticks' source; the drawn tick leads it. */
+  /* The caption under the sheet names the ticks' source; the drawn tick leads it. The
+     caption stays in the normal flow (a flex row would make its text and its revision link
+     separate items, breaking "revision of 25 November 2026)" over three lines). */
   .mp-squad-ticked {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
+    display: block;
   }
 
   .mp-squad-ticked > .ms-tick {
-    margin-left: 0;
+    margin: 0 var(--space-2) 0 0;
   }
 
   /* Who appeared, marked inside the squad sheet (C01, Phase V): the server marks a named

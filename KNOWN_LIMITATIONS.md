@@ -667,16 +667,19 @@ to the server's sentence in a comparison. For the
 - A coach's nationality and age, and a transfer's position, aren't shown yet.
 - Player › Matches lists the matches football-data.org says a player was named for, in La Liga
   and the Champions League only; for a player whose club plays in neither, the tab says so and
-  makes no request. Another club's player's goals in each match are "—": OpenLigaDB's goal
-  reports are not joined to other clubs' players by name. No page gives minutes or starts.
+  makes no request; the tab's subtitle says so ("in La Liga and the Champions League"). Another
+  club's player's Matches tab has no Goals column: OpenLigaDB's goal reports are not joined to
+  other clubs' players by name. No page gives minutes or starts.
 - Another club's player's page shows his goals and assists from football-data.org's scorers
   lists, never his appearances (B1). A cold view of him reads the squads not held yet, within
   its cap, and says "<Name>’s club and season are still loading." until one lists him.
 - Search reads only what this site already holds: the clubs and squads football-data.org lists
   for each competition and Real Madrid's squad from Wikipedia. On a cold server it says how many
   competitions' squads are still loading, and it still reads Real Madrid's season article
-  (cached six hours) once. Without the key, only Real Madrid's players can be found, and only
-  while Wikipedia's squad list has been read; the page says so when it hasn't.
+  (cached six hours) once; while anything it covers is unread it never says a name is absent,
+  only that it isn't among what has been read so far. Without the key it finds the clubs of the
+  six free competitions' rows it holds and Real Madrid's players (while Wikipedia's squad list
+  has been read), and says that is its reach.
 - Following lists Real Madrid first while you follow them, then clubs A to Z, players A to Z and
   saved matches by kick-off, not in the order they were followed: the list's ids travel in one
   fixed order, as the cache key, and the browser never orders a list. A device's list keeps 30
@@ -686,8 +689,31 @@ to the server's sentence in a comparison. For the
   players. A competition can't be followed.
 - The list lives in this browser's storage: another browser or device starts from Real Madrid
   alone until you open a link from "Copy a link to this list".
-- A season page's address with a trailing slash redirects to the one without it; a redirect is
-  kept an hour on the CDN, so a key whose entity is joined later moves within the hour.
+- A season page's address with a trailing slash, or another spelling of its key, redirects
+  (308) to the canonical one, kept an hour on the CDN. A hop between a football-data.org key and
+  a slug key (a player, club or match), whose direction depends on whether football-data.org
+  answers, is a 307 that is never kept.
+- When football-data.org is throttled, down or refuses and nothing is held, the day, the
+  season's matches and the tables fall back to OpenFootball and OpenLigaDB (the six
+  competitions they carry) and Real Madrid's pages to Wikipedia, and the freshness line names
+  the source used; another club's or player's page keyed by football-data.org answers the
+  designed "can't be read right now" (503, never kept). Every outage or still-loading line is
+  served with the degraded lifetime (30 s on the CDN), so it is not kept for a day.
+- The local app runs no warm job: there, Real Madrid's matchday squads, the builder's named
+  criteria and past head-to-head seasons fill only as pages ask for them, within each view's
+  cap, and the first Matches view is thin. The hosted site needs the scheduled warm run
+  (README, Deploying) for the same.
+- The header's search field shows from 1100 px wide (and between 641 and 960 px); between 961
+  and 1099 px, and on a phone, it is a 44 px search icon that opens the Search page, whose own
+  field has the typeahead.
+- On Real Madrid's Match page the matchday squad ticks who appeared; on a phone its two columns
+  wrap a long name onto two lines. Where the squad isn't confirmed the page says so in one muted
+  line, and About names the check that failed.
+- "Results through" counts finished rows only, not a result awarded by the organiser. Two squad
+  players with one surname share a short name on the builder's plates (the shirt number tells
+  them apart). On a day other than today, Matches' rail card is Real Madrid's next match from
+  today. A view with an in-play card can say twice what the free sources don't carry. These
+  were found in Phase V and left as polish.
 - A finished match's page is kept a day on the CDN from five hours after kick-off (a declared
   rule: a match is taken to end two hours after kick-off); a match that ends later is kept ten
   minutes at a time until then.
@@ -734,10 +760,30 @@ to the server's sentence in a comparison. For the
   quarter-hours for them.
 - The page does not share the API's kept replies: each page view or fragment works the pick
   out again (about 0.4 s for the four shapes), and the CDN keeps each canonical address an hour.
-- Without Wikipedia's squad list the builder is the designed "The squad list is unavailable"
-  page with Try again; the Lineup board (`/lineup`) is one tap away in the sub-navigation.
-- "Adjust criteria" writes every chip's own links into the page (about 80 KB of its 180 KB of
-  HTML, 18.5 KB gzipped), closed by default.
+- Where Wikipedia refuses and the app already holds a good copy of the squad list, the builder
+  uses that copy with its own "as of"; with none, it is the designed "The squad list is
+  unavailable" page with Try again; the Lineup board (`/lineup`) is one tap away in the
+  sub-navigation. An empty squad list, and Real Madrid's fixtures being unreadable, each have
+  their own sentence.
+- "Adjust criteria" writes every chip's own links: the first HTML carries them (about 80 KB of
+  its 180 KB, for a reader without script), and with script a change's fragment leaves them
+  out and the page asks for them when Adjust is opened, so a change made with Adjust open costs
+  two GETs, one for the view and one for its body.
+- Season use and Recent appearances lead each list with a floor (players who have appeared this
+  season, or in at least one of the last 6 matches), a product change made after E-14 ran
+  (ADR-0038, Phase V note). E-14's figures in About are for the presets as registered, which
+  started from listed position, and About says so. Recent appearances keeps four criteria a
+  list, so its last tie-break (appearances in all competitions) gave way to the floor.
+- A link that named a fixture since played opens the same criteria against Real Madrid's next
+  fixture, with one line and a link to that match's replay; the API's `/pick` still refuses it
+  (422). "Save on this device" keeps the criteria without the fixture.
+- In a replay the squad is the one on the match's day where Wikipedia's transfer tables date the
+  moves: a player who joined after the match is left out; one who left since is named in a line
+  but not put back on the board (no source gives his shirt number then). Where the tables date
+  no move, the replay says the squad is today's list. The rule card shows no next-fixture runs
+  in a replay, and its fact line reads "Before the match".
+- The opponent card's head-to-head counts only the seasons read: past seasons not read yet are
+  named and the count is "in the seasons read"; a view spends at most one request on them.
 - `/api/season/lineup/builder/facts` takes a fixture's link (its as-of date is the fixture's
   day), not REC 9.3's bare date: a bare date leaves the fixture's own criteria undefined.
 - The Lineup card's "Pick an XI for …" appears only where the builder lists a fixture on the
@@ -754,6 +800,9 @@ to the server's sentence in a comparison. For the
   of picks who started. No free source says who started in 2026/27.
 - E-14 part A's squad is the season article's squad list on the day of the run: a player who
   left the club during the season is not a candidate at earlier decisions.
+- E-14's About lines are about the real 2026/27 season; the page says so first, so on the
+  invented stub season (the browser tests, the README captures) they do not describe the
+  matches shown.
 
 ## Product scope
 

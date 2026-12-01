@@ -1176,7 +1176,7 @@ def _now(reading: Mapping[str, Any] | None) -> str:
     if not reading:
         return ""
     if reading.get("text"):
-        return copy.mine_now(reading["text"])
+        return copy.mine_now(reading["text"], replay=_MATCH.get() is not None)
     return reading.get("why") or ""
 
 

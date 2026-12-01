@@ -2558,6 +2558,38 @@ paid account's, and it stays on loopback). Scraping any site, FotMob's included 
 appearances. A per-page client with its own cache and no shared budget. Committing recorded
 replies as fixtures (R7, clause 9.1).
 
+**Phase V (root step V3; a note in the form of W8).** Phase V's review changed these replies,
+each old → new, and nothing else of the data layer:
+
+- *football-data.org failing.* Where it answers 429, 5xx, a timeout or garbage and nothing is
+  held, the day, a season's matches and the tables fell to a 503 → they fall through to
+  OpenFootball and OpenLigaDB, and Real Madrid's team and player views to Wikipedia, the
+  freshness line naming the source used (PLAN 3.5, which the code had not reached). The client
+  turns itself off (`OFF_FOR`) only on a 401, or a 400/403 whose body says the token is invalid
+  (was any 400 or 403); a 403 on a competition the catalogue lists is an outage held briefly,
+  never "not covered" for a day. Its own failure line is "football-data.org didn’t answer just
+  now." (was "Feed unavailable."), and the scorers resource has a 10 s read.
+- *Redirects that flip.* A hop between a football-data.org key and a slug key (players, clubs,
+  matches) was a 308 kept an hour → a 307 with `Cache-Control: no-store` and no CDN lifetime,
+  since its direction depends on whether football-data.org answers; spelling fixes stay 308s.
+- *Lifetimes.* A view printing an outage or still-loading line (Wikipedia or its revisions
+  unreadable, a copy served stale, a budget deferral, a free feed that couldn't be loaded, the
+  partial line) was kept a day → the degraded lifetime (`s-maxage=30`, no
+  stale-while-revalidate; `http.degrade_on`).
+- *Wikipedia.* A 429, 5xx or `maxlag` reply was retried through `index.php?action=raw` → the
+  read waits for its `Retry-After` (`WikiWait`, held by `FeedCache`); the raw fallback stays for
+  a 200 with an unusable body. A held good copy is served with its own "as of". Infoboxes are
+  parsed once per fetch (were re-parsed on every Real Madrid view: 2.4 to 7 s warm on real data).
+- *Indexing.* `X-Robots-Tag: noindex` on every `/api/season/*` reply, redirects and 404s
+  included (was 200s only); the hosted app serves `/robots.txt` (`Disallow: /api/`,
+  `Disallow: /lineup/builder?`) and no longer `/docs`, `/redoc` or `/openapi.json`.
+- *Credits.* The season article's credit links the article's revision and prints its edit date
+  (Madrid's day) wherever Wikipedia's tables are used; a page printing E-14's archive figure
+  credits "Pappalardo et al. / Wyscout (CC BY 4.0)" in its footer and its reply's credits.
+- Tests: `test_season_degraded.py`, `test_football_data.py`, `test_season_catalog.py`,
+  `test_season_routes.py`, `test_wiki_season.py`, `test_infobox.py`, `test_hosted_bundle.py`
+  (its probe covers every season page offline), `test_season_team.py`, `test_builder_page.py`.
+
 **Open.** The free plan's delay is not measured: until the live watch runs, "Paused" never reads
 "Half-time" and the fixed delay line stays (P-D4). The revision list loses the pages it read
 when a later page is refused, and starts again from the season's first day (carried to the Real
@@ -2770,6 +2802,41 @@ switch, one re-pin, one ADR). A match minute worked out from the kick-off (inven
 order a reader followed clubs in (the cache key cannot carry it without a cookie). Showing a
 matchday squad that fails a check with a caveat (P-D7: withheld, with the check named).
 
+**Phase V (root step V3; a note in the form of W8).** The pages' replies that Phase V changed,
+old → new:
+
+- *Match.* Real Madrid's matchday squad and a separate "Appeared for Real Madrid" list repeated
+  most names → the squad sheet ticks who appeared (`data-appeared`, ", appeared" for a screen
+  reader) and names the ticks' source once; where the squad isn't confirmed, no card but one
+  muted line, and About names the check.
+- *Matches.* With none of the followed clubs playing on the day, the Following group said only
+  that → one line per followed club (at most three) naming its next match held, with a link to
+  that day, else to Following; no request is made for it.
+- *Search and Following.* An unread competition no longer lets them say a name is absent;
+  keyless Search finds the free feeds' clubs.
+- *Leagues.* A finished tournament whose table is gone (the Copa Libertadores) answered 404 →
+  its page answers 200 in its finished state; Leagues links no competition whose page would 404.
+- *Real Madrid.* Keyless, Real Madrid's own fixtures come from the season article's boxes joined
+  to the free feeds' rows (the box's date wins for Madrid's match, a declared rule); a cold
+  Season tab's record counts the same matches as its chart; "Most goals" never cuts a tie it
+  prints.
+- *Player.* Bars scaled per measure, said in a line; another club's player's Matches tab has no
+  Goals column and says its scope; an unread scorers list is "not read yet", never "none
+  recorded".
+- *About.* With football-data.org on, its points name it first and the free feeds as the
+  fallback, with a point for the lineup builder; the coverage table names a source once per
+  group of competitions.
+- *Page paths.* `/teams/…`, `/players/…`, `/matches/…` and `/competitions/…` answer their 404 as
+  the HTML page to every client (was JSON to a non-HTML client).
+- *Browser.* A live poll keeps the region (and the reader's focus) where nothing but its times
+  changed; a view transition the browser aborts is caught; "Starts tomorrow" counts the reader's
+  calendar days; phone headers, squad names, Form names and every control at 44 px pass the
+  layout gates at 320 and 390 px.
+- Tests: `test_season_following.py`, `test_season_matches.py`, `test_season_search.py`,
+  `test_season_competitions.py`, `test_season_team.py`, `test_season_player.py`,
+  `test_about_season.py`, `test_season_routes.py`, `test_season_match.py`, and the season
+  browser specs (`season-kit.spec.js` new; `season-gates.js` gains `overlap`).
+
 **Open.** The live watch for P-D4 (the delay and "Half-time"). The old Table's 308 to
 `/competitions/{slug}?tab=table` (P-D3). The lineup builder joins Lineup in L4. Following a
 competition (PR 3.5's storage has no such kind). Another club's player's goals per match on his
@@ -2871,7 +2938,8 @@ bottom sheet on a phone. Below: the four formations compared as mini boards, the
 order, availability, the disclosures (the opponent's facts, the list for each position, the
 ties, what this cannot know) and About. Every control is a link or GET form the server wrote,
 so the page works with script off; with script one change is one GET of the page's own
-fragment (`/api/season/lineup/builder/panel`). Gold is the selected plate's alone. A replay
+fragment (`/api/season/lineup/builder/panel`), plus one for Adjust criteria's body while it is
+open (Phase V: the fragment sends that body empty, `part=adjust` returns it). Gold is the selected plate's alone. A replay
 (`?match=`) shows the pick from the facts recorded before the match, each plate ticked where
 he appeared (Wikipedia's revision history) and, in his reasons, whether he was named
 (football-data.org's matchday squad, where P-D7's checks pass).
@@ -3006,6 +3074,42 @@ page's bytes or reply change.
   eligibility was found. Part B, the 2017/18 archive: the picks that appeared exceeded those
   that started by 1.34 per match on average; no verdict changes a preset. The About lines are
   these, tied to the results files by a test.
+
+**Phase V: two presets lead with a floor (root step V3; a product amendment in the form of
+W8, as Rotation's withdrawal is).** On the real season, Season use put a forward with no
+appearance in 19 matches at left wing and benched one with 15, because listed position led
+every list (PRESET_RULE, root step L2). Every sentence was true and R1a held; the bar did not.
+
+- *Decision.* The product's Season use and Recent appearances lead each list with a floor:
+  `apps~1` ("at least 1 appearance, all competitions") and `last~1` ("appeared in at least 1 of
+  the last 6 matches"), then listed position, then their registered criteria (Recent keeps four
+  a list, so its last tie-break, appearances in all competitions, gives way).
+- *Mechanism.* `criteria.PRODUCT_AMENDED` and `criteria.offered(id)`, which `normalise`, the
+  options and the page read. `criteria.PRESETS` stays as E-14's frozen config holds it, and the
+  pipeline reads only it, so E-14's acceptance and results stand as registered.
+- *What the page says.* The presets' notes name the floor, then listed position;
+  `PRESET_RULE` says the two lead with the floor; About prints E-14's scope line first ("These
+  figures are from the registered check on the real 2026/27 season …"), its registered lines,
+  the product's own line on Rotation, then `AMENDED_LINE`: the figures are for the presets as
+  registered. A pick's sentence says the floor is met and the count once.
+- *Replies old → new.* `/options`' `presets[].note` and `lists` for `season` and `recent`; every
+  default pick's `criteria.lists` (`apps~1` or `last~1` first) and, where a player had no
+  appearance, its XI; a link that wrote the registered list out (`MF:pos,apps,last`) is no longer
+  the preset's and stays in the canonical link. Re-pinned: `test_builder_api`'s canonical-form
+  case, `test_builder_criteria`'s canonical-form test and its preset-note test,
+  `test_builder_agreement`'s About lines; in `e2e/season-builder.spec.js`, the focus test adds
+  a criterion on the registered three-criterion wide list (Season use's has four now, the most a
+  list takes, so no Add), and the readable-query test expects `lists=W:apps~1,pos,apps~`.
+- *Other builder changes of Phase V.* A link naming a fixture since played answers 200 with the
+  same criteria against the next fixture and one line (was a 422 that dropped the criteria);
+  saved criteria carry no fixture. A replay picks from the squad on the match's day. A picked
+  player with no appearance gets a line with "Mark unavailable". The place sentence counts every
+  tied player ("A, B, C and 2 others") and never names an unavailable player as level. Preset
+  notes start from the list's first criterion. The fragment sends Adjust criteria's body empty
+  (`data-bd-lazy`, `part=adjust`). Focus follows the control's successor; the rule card's
+  buttons are keyed by clause; with several rules the heuristic line is plural; one rule's
+  verdict is not repeated; a replay shows no next-fixture runs and reads its rule fact "Before
+  the match".
 
 **Alternatives rejected.**
 

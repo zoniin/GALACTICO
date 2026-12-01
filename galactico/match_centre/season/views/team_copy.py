@@ -21,8 +21,9 @@ The shapes (PR 6.5's table, its example clubs replaced by the reply's):
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 
+from ...kickoff import from_utc
 from ..competitions import BY_SLUG, CompetitionConfig
 from ..derive import LARGEST_ORDER, Form, Margin, day_of
 from ..model import Match, StandingRow, TeamRef
@@ -267,11 +268,22 @@ def largest_line(kind: str, margin: Margin | None, today: date) -> str:
 # ------------------------------------------------------------------ transfers and the grid
 
 
+def _madrid_day(stamp: str) -> date:
+    """Madrid's day of a revision stamp (root step V3, N-G04: as the footer dates the edit)."""
+    try:
+        instant = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return date.fromisoformat(stamp[:10])
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=UTC)
+    return from_utc(instant, "CET").date()
+
+
 def transfer_credit(revised: str | None, today: date) -> str:
     """Wikipedia's credit, with the edit date of the revision read."""
     if not revised:
         return "Wikipedia’s season article (Wikipedia contributors, CC BY-SA 4.0)."
-    day = date.fromisoformat(revised[:10])
+    day = _madrid_day(revised)
     return (f"Wikipedia’s season article, as edited on {long_day(day, today)} (Wikipedia "
             "contributors, CC BY-SA 4.0). No fee is shown: none is in a source this site "
             "may show.")

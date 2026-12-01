@@ -788,12 +788,19 @@ def _fact_row(pick: Pick, token: c.Token, player: str, slot: str) -> dict:
     }
 
 
-def _clause(pick: Pick, token: c.Token, player: str, slot: str) -> str | None:
+def _clause(pick: Pick, token: c.Token, player: str, slot: str,
+            tokens: Sequence[c.Token] = ()) -> str | None:
     p = pick.asof.by_id[player]
     if token.id == "pos":
         position = c.position_class(p.positions, p.group, slot, pick.query.allow) or "D"
         return say.phrase("pos", value=None, position=position)
     fact = pick.asof.fact(player, token.key)
+    if token.floor is not None and any(t is not token and t.key == token.key
+                                       and t.floor is None for t in tokens):
+        # The same fact is counted by a later criterion of the list (Season use's apps~1,
+        # then apps): the floor says only that it is met, and the count is said once.
+        return say.floor_clause(token.id, value=fact.value, floor=token.floor,
+                                window=_span(token, fact))
     age = pick.asof.age_of(player) if token.id == "age" and fact.value is not None else None
     return say.phrase(token.id, value=fact.value, out_of=fact.out_of,
                       window=_span(token, fact), asked=token.window,
@@ -867,7 +874,8 @@ def _why(pick: Pick, shape: Shape, slot: a.Slot, player: str) -> dict:
                 versus["parts"] = [list(pick.asof.age_of(player) or ()),
                                    list(pick.asof.age_of(other) or ())]
     rows = [_fact_row(pick, token, player, slot.id) for token in tokens]
-    clauses = [cl for token in tokens if (cl := _clause(pick, token, player, slot.id))]
+    clauses = [cl for token in tokens
+               if (cl := _clause(pick, token, player, slot.id, tokens))]
     missing = [row["label"] for row in rows if row["value"] is None and row["criterion"] != "pos"
                and pick.asof.availability(row["criterion"]).available]
     sentence = say.pick_sentence(short=p.short, role=slot.id, clauses=clauses, place=place,

@@ -23,8 +23,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 
+from ...kickoff import from_utc
 from ..competitions import BY_SLUG
 from ..model import GoalEvent, Match, StandingRow
 from .matches_copy import long_day, result_phrase, round_label, short_day
@@ -333,8 +334,17 @@ def appeared_label(revised: str | None) -> str:
 
 
 def revision_day(revised: str) -> str:
-    """A revision's day as the label writes it: "25 November 2026" (its UTC day)."""
-    return _long_date(revised)
+    """A revision's day as the label writes it: "25 November 2026", Madrid's day of the edit
+    (root step V3, N-G04: the footer's "last edited" is Madrid's day too, so a revision made
+    at 23:30 UTC is not dated a day earlier here than there)."""
+    try:
+        instant = datetime.fromisoformat(revised.replace("Z", "+00:00"))
+    except ValueError:
+        return _long_date(revised)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=UTC)
+    day = from_utc(instant, "CET").date()
+    return f"{day.day} {_MONTHS[day.month - 1]} {day.year}"
 
 
 def appeared_count(n: int) -> str:

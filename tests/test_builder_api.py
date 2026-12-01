@@ -280,7 +280,8 @@ def test_listed_positions_with_sides_put_each_player_where_his_article_lists_him
     ("?preset=season", ""),
     ("?formation=auto&rule=first&allow=listed", ""),
     ("?preset=Goals", "?preset=goals"),
-    ("?lists=ST:pos,goals;MF:pos,apps,last", "?lists=ST:pos,goals"),
+    # Re-pinned at root step V3 (D01): Season use as offered leads each list with apps~1.
+    ("?lists=ST:pos,goals;MF:apps~1,pos,apps,last", "?lists=ST:pos,goals"),
     ("?out=11,7,7", "?out=7,11"),
     ("?lock=st.9,lw.7", "?lock=LW.7,ST.9"),
     ("?formation=4-4-2&rule=listed", "?formation=4-4-2"),
@@ -864,3 +865,16 @@ def test_the_cards_head_to_head_names_the_seasons_not_read_and_counts_the_rest(s
         if not h2h["unread"]:
             break
     assert h2h["unread"] == [] and " in the seasons read" not in h2h["sentence"]
+
+
+def test_a_floor_on_the_fact_a_later_criterion_counts_says_the_count_once(site):
+    """Root step V3 (D01): Season use leads with apps~1, then apps. The pick's sentence says
+    the floor is met and the count once, never the same count twice."""
+    body = get(site, "/pick").json()
+    for entry in body["xi"]:
+        sentence = entry["why"]["sentence"]
+        assert "meets your floor of 1 on appearances in all competitions" in sentence, sentence
+        clause = sentence.split(": ", 1)[1].split(". ", 1)[0]
+        parts = clause.split("; ")
+        assert len(parts) == len(set(parts)), sentence
+        assert sum("appearances in all competitions" in part for part in parts) <= 2, sentence
