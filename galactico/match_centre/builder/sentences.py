@@ -29,7 +29,8 @@ __all__ = [
     "LINES", "NO_RATING", "NOT_FORECAST", "ABOUT_PICK", "CANNOT_KNOW", "AGREEMENT",
     "E14_SCOPE", "ROTATION_NO_FAULT", "AGREEMENT_SHOWN", "COPIED",
     "SQUAD_UNAVAILABLE", "SQUAD_EMPTY", "SCHEDULE_DOWN", "unavailable_line", "STATUS_METHOD",
-    "HYPOTHETICAL", "NO_FIXTURE", "PRESET_RULE", "LISTED_UNREAD", "listing",
+    "HYPOTHETICAL", "NO_FIXTURE", "PRESET_RULE", "LISTED_UNREAD", "HISTORY_UNREAD",
+    "HISTORY_UNREAD_LEVEL", "listing",
     "nth",
     "role_words",
     "competition_words", "venue_words", "count", "question", "answer", "fixture_label",
@@ -123,6 +124,17 @@ LISTED_UNREAD = ("The players’ Wikipedia articles can’t be read right now, s
 """Where no squad player has a listed position (Wikipedia refused the players' articles, as
 on 1 December 2026, Phase W): the reply is partial, so it is kept half a minute and never in
 the builder's own store."""
+
+HISTORY_UNREAD = ("Wikipedia’s revision history can’t be read right now, so the criteria that "
+                  "come from it have no value for any player: each position’s list goes by "
+                  "listed position alone, and the lower shirt numbers decide between players "
+                  "level on it.")
+HISTORY_UNREAD_LEVEL = ("Wikipedia’s revision history can’t be read right now, so the criteria "
+                        "that come from it have no value for any player: every player is level "
+                        "on each position’s list, and the lower shirt numbers decide.")
+"""The board's note where the refused revision history leaves no criterion but listed position
+(``HISTORY_UNREAD``), or none at all (``_LEVEL``), parting the players (critic W3-02: Recent
+appearances, and a replay's counts before the match, on 1 December 2026)."""
 
 
 def unavailable_line(madrid_read: bool) -> str:
@@ -235,7 +247,7 @@ RULE_STATED: dict[str, str] = {
 LINES: tuple[str, ...] = (
     NO_RATING, NOT_FORECAST, ABOUT_PICK, *CANNOT_KNOW, *AGREEMENT_SHOWN, COPIED, SQUAD_UNAVAILABLE,
     STATUS_METHOD, HYPOTHETICAL, NO_FIXTURE, SQUAD_EMPTY, SCHEDULE_DOWN, LISTED_UNREAD,
-    PRESET_RULE,
+    HISTORY_UNREAD, HISTORY_UNREAD_LEVEL, PRESET_RULE,
     FAMILY_NOTE, *MISSING.values(),
     *OFF.values(), *REFUSALS.values(), *RULES.values(), *RULE_STATED.values(),
 )

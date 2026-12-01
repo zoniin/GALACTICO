@@ -718,7 +718,10 @@ to the server's sentence in a comparison. For the
   and keeps its card, saying the cup ties are left out (Phase W); its last result is left out
   then, since an unread cup tie could be it. A club joined from a Wikipedia table wears
   football-data.org's plate only where the crosswalk joins it to exactly one club this process
-  has read; one it cannot join keeps the initials rule's plate.
+  has read; one it cannot join keeps the initials rule's plate. Two clubs can share
+  football-data.org's three letters (Barça and Bayern are both "FCB" on the Champions League
+  page; Brentford and Brest both "BRE"); the club's name always stands beside its plate (found
+  by the Phase W critic, left as polish).
 - When none of the clubs you follow plays on the shown day, Matches' Following group names each
   one's next match from what is held, Real Madrid first while followed, then by kick-off (two
   clubs that meet are named in one line); at most three lines, and the rest are on Following.
@@ -804,7 +807,10 @@ to the server's sentence in a comparison. For the
   right now"). Recent appearances then loses its floor and its last-6 criterion, and where the
   matchday squads are unread too its lists go by listed position and shirt number; the page
   says which criteria are off, keeps the reply half a minute, and on a phone the closed
-  criteria fold says how many are off.
+  criteria fold says how many are off. A replay then knows neither who appeared nor the counts
+  before the match, so its lists go by listed position and shirt number under any preset; the
+  board says so above the pitch wherever listed position is all that is left, and the replay
+  says who appeared can't be read right now. The pick itself is not withheld.
 - On a phone (640 px and below) the board comes right after the answer and its buttons; the
   opponent and the criteria fold under it, each behind a summary of what is chosen. At 320 by
   640 the board's bar and rule are in the first screen and its shirts one scroll below.

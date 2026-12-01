@@ -189,7 +189,8 @@ test('lock, mark unavailable and make available re-pick and say what moved; a sw
   await expect(why).toBeVisible();
   await why.getByRole('link', { name: 'Mark unavailable' }).click();
   await expect(page).toHaveURL(new RegExp(`out=${number}`));
-  await expect(page.locator('.bd-changes')).toContainText(/^With \S+ marked unavailable, /);
+  // W3-04: what the declaration moved is said on the board, above the pitch.
+  await expect(page.locator('.bd-board .bd-board-declared .bd-changes')).toContainText(/^With \S+ marked unavailable, /);
   await expect(page.locator('.bd-out-list')).toContainText(number);
   expect(await page.locator('.bd-slot[data-slot="ST"]').getAttribute('data-number')).not.toBe(number);
   await page.locator('.bd-out-list').getByRole('link', { name: 'Make available' }).click();
@@ -378,6 +379,40 @@ async function openAdjust(page) {
   if (!(await adjust.evaluate(box => box.open))) await adjust.locator(':scope > summary').click();
   await expect(adjust.locator('.bd-family').first()).toBeVisible();
 }
+
+// Phase W last step (W3-04): a lock's line now sits on the board, above the pitch, so a lock
+// moves the whole pitch down. The plates glide only for a move on the pitch, measured from the
+// pitch's corner: none for the lock (the XI is the same), some when a player is marked out.
+test('a line that comes above the pitch makes no plate glide; a player who moves does', async ({ page }) => {
+  const errors = watch(page);
+  for (const path of [PATH + '?formation=4-3-3', PATH + '?formation=4-3-3&lock=LB.2',
+    PATH + '?formation=4-3-3&lock=LB.2&out=9']) await warm(page, path);
+  await page.addInitScript(() => {
+    window.__glides = 0;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      if (this.matches && this.matches('.bd-slot')) window.__glides += 1;
+      return animate.apply(this, args);
+    };
+  });
+  await page.goto(PATH + '?formation=4-3-3');
+  await page.locator('.bd-page[data-bd-js]').waitFor({ state: 'attached' });
+  await page.locator('.bd-slot[data-slot="LB"]').click();
+  const locked = page.waitForResponse(reply => reply.url().includes(PANEL));
+  await page.locator('#bd-why-LB [data-bd-key="lock-LB"]').click();
+  await locked;
+  await expect(page.locator('.bd-board .bd-board-declared')).toContainText('locked at left-back');
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.__glides)).toBe(0);
+  await page.locator('.bd-slot[data-slot="ST"]').click();
+  const marked = page.waitForResponse(reply => reply.url().includes(PANEL));
+  await page.locator('#bd-why-ST [data-bd-key="out-9"]').click();
+  await marked;
+  await expect(page.locator('.bd-board .bd-board-declared')).toContainText('marked unavailable');
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.__glides)).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
 
 // W07 (V1-B2-02): after lock, unavailable, add, remove, a mini board or a repair, focus fell
 // to <body>: the control used was gone and its fallback could not take focus.

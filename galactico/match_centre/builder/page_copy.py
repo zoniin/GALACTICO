@@ -30,8 +30,8 @@ __all__ = [
     "CONFLICT_HEAD", "NO_FIXTURE_TITLE", "UNAVAILABLE_TITLE", "RETRY", "CREDITS",
     "STEP_OPPONENT", "STEP_CRITERIA", "STEP_XI", "FAMILY_NOTE", "SOURCE_NAMES", "SWAP_CANCEL",
     "LEGEND_EDITED", "PAST_MATCHES", "PAST_MATCHES_NOTE", "PAST_MATCHES_META", "REPLAY_GO",
-    "MATCH", "REPLAYING", "APPEARED", "NOT_APPEARED", "UNSETTLED", "NAMED", "NOT_NAMED",
-    "NAMED_UNKNOWN", "LEGEND_REPLAY", "E14_HEAD", "MINE_HEAD", "MINE_LEDE", "MINE_IS",
+    "MATCH", "REPLAYING", "APPEARED", "NOT_APPEARED", "UNSETTLED", "UNREAD", "NAMED",
+    "NOT_NAMED", "NAMED_UNKNOWN", "LEGEND_REPLAY", "E14_HEAD", "MINE_HEAD", "MINE_LEDE", "MINE_IS",
     "MINE_PICK", "MINE_GO", "MINE_ADD", "MINE_ADD_GO", "MINE_FULL", "MINE_FACT", "MINE_OP",
     "MINE_VALUE", "MINE_SHAPE", "MINE_OPS_OTHER", "MINE_YOURS", "MINE_CHECKS",
     "MINE_SAID_REMOVED", "MINE_RUNS", "MINE_RUN_NO", "MINE_RUN_HERE", "MINE_HEADS", "MINE_TAG",
@@ -75,6 +75,9 @@ REPLAYING = "Replay"
 APPEARED = "Appeared in the match"
 NOT_APPEARED = "Did not appear in the match"
 UNSETTLED = "Wikipedia’s history doesn’t say whether he appeared"
+UNREAD = "Wikipedia’s history can’t be read right now"
+"""A replay's pick while Wikipedia refuses the revision history (critic W3-01): ``UNSETTLED``
+is for a history read that does not say."""
 NAMED = "Named in the matchday squad"
 NOT_NAMED = "Not named in the matchday squad"
 NAMED_UNKNOWN = "Matchday squad not shown for this match"
@@ -242,7 +245,8 @@ LINES: tuple[str, ...] = (
     TIES, TIES_NONE, TIES_EVERY, TIES_SOME, TIES_WORK, CANNOT_KNOW, ABOUT, REFUSED_BELOW,
     EDITED, BACK_TO_PICK, EDITED_NOT_LISTED, CONFLICT_HEAD, NO_FIXTURE_TITLE,
     UNAVAILABLE_TITLE, RETRY, PAST_MATCHES, PAST_MATCHES_NOTE, PAST_MATCHES_META, REPLAY_GO,
-    MATCH, REPLAYING, APPEARED, NOT_APPEARED, UNSETTLED, NAMED, NOT_NAMED, NAMED_UNKNOWN,
+    MATCH, REPLAYING, APPEARED, NOT_APPEARED, UNSETTLED, UNREAD, NAMED, NOT_NAMED,
+    NAMED_UNKNOWN,
     *(text for _, text in LEGEND_REPLAY), E14_HEAD, MINE_HEAD, MINE_LEDE, MINE_IS, MINE_PICK,
     MINE_GO, MINE_ADD, MINE_ADD_GO, MINE_FULL, MINE_FACT, MINE_OP, MINE_VALUE, MINE_SHAPE,
     MINE_OPS_OTHER, MINE_YOURS, *MINE_CHECKS.values(), MINE_SAID_REMOVED, MINE_RUNS,
@@ -270,7 +274,8 @@ def level_mark(level: int) -> str:
 
 
 def plate_words(role_name: str, name: str, level: int | None, class_label: str | None,
-                locked: bool, appeared: bool | None = None, replay: bool = False) -> str:
+                locked: bool, appeared: bool | None = None, replay: bool = False,
+                unread: bool = False) -> str:
     """What a screen reader hears for a plate: "Right-back: Zaga, first on this position’s
     list; lists this position; locked here"."""
     parts = [f"{role_name}: {name}"]
@@ -283,8 +288,9 @@ def plate_words(role_name: str, name: str, level: int | None, class_label: str |
     if locked:
         parts.append("locked here")
     if replay:
-        parts.append((APPEARED if appeared else NOT_APPEARED if appeared is False
-                      else UNSETTLED).lower())
+        # Wikipedia's name keeps its capital (the two "not known" lines start with it).
+        parts.append(APPEARED.lower() if appeared else NOT_APPEARED.lower()
+                     if appeared is False else UNREAD if unread else UNSETTLED)
     return "; ".join([", ".join(parts[:2]), *parts[2:]])
 
 

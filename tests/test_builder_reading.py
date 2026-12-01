@@ -41,6 +41,7 @@ from galactico.match_centre.builder import assign as a
 from galactico.match_centre.builder import criteria as c
 from galactico.match_centre.builder import routes as builder
 from galactico.match_centre.builder import sentences as say
+from galactico.match_centre.season.catalog import REVISIONS_DOWN
 from galactico.validation import builder_agreement as e14
 
 B = builder.PREFIX
@@ -406,6 +407,99 @@ def test_a_phone_s_closed_criteria_fold_says_how_many_criteria_are_off(monkeypat
     value = BeautifulSoup(html, "html.parser").select_one("#bd-fold-criteria .bd-fold-value")
     assert value.get_text() == "Season use"
     assert whole  # the Season use page with the history refused answered too
+
+
+def test_a_replay_while_the_revision_history_is_refused_says_it_cant_be_read_now(monkeypatch):
+    """Critic W3-01 (real data, 1 December, Real Madrid v Alavés): while Wikipedia refused the
+    season article's revision history, a replay's line said who appeared "can't be told from
+    Wikipedia's revision history" and every pick wore "Wikipedia's history doesn't say whether
+    he appeared", beside a criteria card and a freshness line saying the history "can't be
+    read right now". The history does say, once read (the same matches count who appeared).
+    A refused history now reads as one, and the replay draws no "0 and 0" count; the old words
+    stay for a history read that does not attribute the match."""
+    from bs4 import BeautifulSoup
+
+    from galactico.match_centre.builder import page_copy as copy
+    offline(monkeypatch)
+    monkeypatch.setattr(builder, "REPLAY", True)
+    with TestClient(app_for(world())) as client:
+        past = client.get(B + "/options").json()["past"]
+        read = {item["key"]: client.get(B + "/replay?match=" + item["key"]).json()["replay"]
+                for item in past[:3]}
+        counted = BeautifulSoup(client.get("/lineup/builder?match=" + past[0]["key"]).text,
+                                "html.parser")
+    assert counted.select_one(".bd-replay-note .bd-replay-counts") is not None
+    assert len(read) == 3
+    for replay in read.values():   # the history read: who appeared is counted, never unread
+        assert replay["everyone"] is not None and not replay.get("unread")
+    offline(monkeypatch)
+    with TestClient(app_for(world(), mediawiki=NoHistory())) as client:
+        for key in read:
+            body = client.get(B + "/replay?match=" + key).json()
+            replay = body["replay"]
+            assert REVISIONS_DOWN in body["freshness"]["lines"]
+            assert "can’t be told" not in replay["sentence"], replay["sentence"]
+            assert replay["everyone"] is None and replay.get("unread") is True
+            assert replay["unsettled"] == len(body["xi"]) == 11
+            assert replay["sentence"] == builder.replay_sentence(
+                label=replay["label"], appeared=0, unsettled=11, slots=11, everyone=None,
+                unread=True)
+            assert "can’t be read right now" in replay["sentence"]
+            soup = BeautifulSoup(client.get("/lineup/builder?match=" + key).text,
+                                 "html.parser")
+            note = soup.select_one("section.bd-board .bd-replay-note")
+            assert replay["sentence"] in note.get_text(" ", strip=True)
+            assert note.select_one(".bd-replay-counts") is None   # never "0 and 0"
+            pills = [p.get_text(" ", strip=True) for p in soup.select(".bd-pill-seen")]
+            assert pills == [copy.UNREAD] * 11, pills
+            assert copy.UNSETTLED not in str(soup)
+            plates = [a["aria-label"] for a in soup.select("a.bd-slot[data-appeared]")]
+            assert len(plates) == 11
+            assert all(p.endswith("; " + copy.UNREAD) for p in plates), plates[:2]
+    # A history read that does not attribute the match keeps its own words.
+    kept = builder.replay_sentence(label="Real Madrid v Norte", appeared=0, unsettled=11,
+                                   slots=11, everyone=None)
+    assert "can’t be told from Wikipedia’s revision history" in kept
+    unread = builder.replay_sentence(label="Real Madrid v Norte", appeared=0, unsettled=11,
+                                     slots=11, everyone=None, unread=True)
+    assert scan_labels([unread, copy.UNREAD, copy.UNSETTLED]) == []
+
+
+def test_the_board_says_why_the_lists_go_by_listed_position_while_the_history_is_refused(
+        monkeypatch):
+    """Critic W3-02 (real data, 1 December): with the revision history refused, Recent
+    appearances (and a replay under Season use, whose counts before the match need the
+    history) had no criterion left but listed position, so every list went by listed position
+    and the lower shirt numbers: Mbappé benched for Endrick, Rodrygo (0 appearances) at right
+    wing, under "All 11 positions get the first player on their list", with no word on the
+    board. The board says why, above the pitch, as it does with the players' articles unread;
+    where another criterion still parts the players (Season use on a coming fixture), or the
+    history is read, there is no such note."""
+    from bs4 import BeautifulSoup
+    offline(monkeypatch)
+    with TestClient(app_for(world(), mediawiki=NoHistory())) as client:
+        noted = {path: client.get(path).text for path in (
+            "/lineup/builder?preset=recent", "/lineup/builder?match=200003",
+            "/lineup/builder?match=200003&preset=recent")}
+        body = client.get(B + "/pick?preset=recent").json()
+        quiet = client.get("/lineup/builder").text
+        season = client.get(B + "/pick").json()
+    assert body["criteria"]["history_note"] == say.HISTORY_UNREAD
+    assert season["criteria"]["history_note"] is None
+    for path, html in noted.items():
+        board = BeautifulSoup(html, "html.parser").select_one("section.bd-board")
+        note = board.select_one(".bd-board-note.bd-board-history")
+        assert note is not None, path
+        assert note.get_text(" ", strip=True) == say.HISTORY_UNREAD, path
+        assert str(board).index("bd-board-history") < str(board).index(
+            'class="ln-field bd-pitch"'), path
+    assert "bd-board-history" not in quiet
+    offline(monkeypatch)
+    with TestClient(app_for(world())) as client:
+        for path in noted:
+            assert "bd-board-history" not in client.get(path).text, path
+        assert client.get(B + "/pick?preset=recent").json()["criteria"]["history_note"] is None
+    assert scan_labels([say.HISTORY_UNREAD, say.HISTORY_UNREAD_LEVEL]) == []
 
 
 # ------------------------------------------------------------------ E-14 keeps its reading

@@ -596,6 +596,26 @@ def test_unavailable_and_locked_players_show_with_their_undo(site):
     assert bench.get("data-out") is not None
 
 
+def test_a_shared_link_with_a_declaration_says_it_on_the_board(site):
+    """Critic W3-04: a copied link with a player marked unavailable (or locked) opened on an
+    answer that did not say so, and the line saying what the declaration moved ("With Ala
+    marked unavailable, the formation rule picks 3-5-2 rather than 4-3-3.") sat in the
+    availability panel under the board, at y = 2585 at 1440 and 3477 on a phone. The line is
+    on the board, above the pitch, once; a link with no declaration has none."""
+    for query in ("out=7", "lock=LW.7&out=9", "out=9"):
+        reply = pick(site, query)
+        sentence = reply["unavailable"]["sentence"]
+        assert sentence and sentence.startswith("With "), (query, sentence)
+        doc = soup(page(site, PATH + "?" + query))
+        board = doc.select_one("section.bd-board")
+        note = board.select_one(".bd-board-note.bd-board-declared")
+        assert note is not None and note.get_text(" ", strip=True) == sentence, query
+        assert str(board).index("bd-board-declared") < str(board).index(
+            'class="ln-field bd-pitch"'), query
+        assert [p.get_text() for p in doc.select(".bd-changes")] == [sentence], query
+    assert "bd-board-declared" not in page(site, PATH)
+
+
 def test_another_club_is_picked_on_todays_facts_and_says_so(site):
     doc = soup(page(site, PATH + "?opponent=90011-test-roma&venue=away"))
     assert doc.h1.get_text() == "Which XI do your criteria pick against Test Roma?"

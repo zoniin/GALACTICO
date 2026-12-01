@@ -92,7 +92,8 @@ the pitch, and for each one why he is picked. It works in three steps:
    and so on. Ties stay ties: they are broken by lower shirt numbers, said so, and the tied
    XIs are one disclosure away. Tap a plate for "Why he is picked": the server's sentence,
    each fact with its source and date, the next players on that list, and Lock here, Mark
-   unavailable and Swap.
+   unavailable and Swap. A lock or an unavailable player is said on the board, with what it
+   moved, so a copied link opens with the reason above the pitch.
 
 The four formations are compared under the same criteria, each as a mini board with how many
 positions get their first player, and the line above them names each shape as level on first

@@ -225,11 +225,21 @@
 
   // ---------------------------------------------------------------- motion
 
+  // Where each plate stands on the pitch, measured from the pitch's own corner: a note that
+  // comes or goes above the pitch (a lock's line, Phase W last step) moves the whole pitch,
+  // not a player on it, so nobody glides for it.
+  function corner() {
+    var pitch = main.querySelector('.bd-slots');
+    var box = pitch ? pitch.getBoundingClientRect() : { left: 0, top: 0 };
+    return { x: box.left, y: box.top };
+  }
+
   function places() {
     var found = {};
+    var origin = corner();
     all(main, '.bd-slots .bd-slot[data-number]').forEach(function (plate) {
       var box = plate.getBoundingClientRect();
-      found[plate.getAttribute('data-number')] = { x: box.left, y: box.top };
+      found[plate.getAttribute('data-number')] = { x: box.left - origin.x, y: box.top - origin.y };
     });
     return found;
   }
@@ -237,11 +247,12 @@
   // The plates of players still on the board glide from where they were; a new one fades in.
   function move(before) {
     if (reduced() || !Element.prototype.animate) return;
+    var origin = corner();
     all(main, '.bd-slots .bd-slot[data-number]').forEach(function (plate) {
       var was = before[plate.getAttribute('data-number')];
       var box = plate.getBoundingClientRect();
       if (was) {
-        var dx = was.x - box.left, dy = was.y - box.top;
+        var dx = was.x - (box.left - origin.x), dy = was.y - (box.top - origin.y);
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
         plate.animate([{ translate: dx + 'px ' + dy + 'px' }, { translate: '0 0' }],
           { duration: 380, easing: 'cubic-bezier(0.2, 0, 0, 1)' });

@@ -23,7 +23,9 @@ invented data, so a browser test sees the server-rendered season pages without t
 ``GALACTICO_STUB_MODE=keyless`` builds it with no football-data.org client: the free feeds
 only, as the hosted app runs with no key (B10's screenshots come from this mode or the
 default one, never from a recorded reply). ``GALACTICO_STUB_WIKI=refuse`` has Wikipedia answer
-429 to every request (Wikidata still answers), to see a page while Wikipedia refuses.
+429 to every request (Wikidata still answers), to see a page while Wikipedia refuses;
+``GALACTICO_STUB_WIKI=history`` refuses only the season article's revision history (the
+builder's Recent appearances and replays in that state, critic W3-01 and W3-02).
 
 Never shipped: it lives under ``e2e/``, imports the test builders and is not in ``vercel.json``.
 
@@ -409,6 +411,8 @@ def mediawiki(request: httpx.Request) -> httpx.Response:
     sandbox on 1 December: V4-04's state, for a capture)."""
     params = request.url.params
     if WIKI_MODE == "refuse" and request.url.host == "en.wikipedia.org":
+        return httpx.Response(429, headers={"Retry-After": "35"}, text="Too many requests.")
+    if WIKI_MODE == "history" and params.get("rvprop") == "ids|timestamp":
         return httpx.Response(429, headers={"Retry-After": "35"}, text="Too many requests.")
     if request.url.host == "www.wikidata.org":
         if params.get("props") == "claims":

@@ -513,7 +513,7 @@ def test_once_on_the_replay_picks_from_the_facts_before_the_match(replayed):
             marks.count(True), marks.count(False), marks.count(None))
         assert replay["sentence"] == builder.replay_sentence(
             label=label, appeared=replay["appeared"], unsettled=replay["unsettled"],
-            slots=len(marks), everyone=replay["everyone"])
+            slots=len(marks), everyone=replay["everyone"], unread=replay["unread"])
         assert replay["sentence"].endswith(builder.REPLAY_DENIAL)
         assert body["share"]["path"] == "/lineup/builder?match=" + item["key"]
 
@@ -612,6 +612,9 @@ def test_every_sentence_shape_passes_the_copy_guard():
         shapes.append(builder.replay_sentence(label="Real Madrid v Norte", appeared=9,
                                               unsettled=unsettled, slots=11,
                                               everyone=everyone))
+    # Critic W3-01: the history refused this read.
+    shapes.append(builder.replay_sentence(label="Real Madrid v Norte", appeared=0,
+                                          unsettled=11, slots=11, everyone=None, unread=True))
     for text in shapes:
         assert scan_labels(text) == [], text
         # REC 10.8: no start, minute or injury outside the cannot-know lines.

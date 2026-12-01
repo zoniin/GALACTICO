@@ -752,7 +752,7 @@ def _adjust(reply: Mapping[str, Any], menus: Mapping[str, Any], query: api.Query
 
 
 def _plate(entry: Mapping[str, Any], *, selected: bool, kit: str, edited: bool = False,
-           changed: bool = False, replay: bool = False) -> str:
+           changed: bool = False, replay: bool = False, unread: bool = False) -> str:
     slot = entry["slot"]
     player = entry["player"]
     level = entry.get("level")
@@ -766,7 +766,8 @@ def _plate(entry: Mapping[str, Any], *, selected: bool, kit: str, edited: bool =
         mark = f'<span class="bd-level" aria-hidden="true">{copy.level_mark(level)}</span>'
     lock = f'<span class="bd-lock" aria-hidden="true">{_LOCK}</span>' if locked else ""
     words = copy.plate_words(ROLE_NAMES[slot], player["short"], level,
-                             entry.get("class_label"), locked, entry.get("appeared"), replay)
+                             entry.get("class_label"), locked, entry.get("appeared"), replay,
+                             unread)
     seen = ""
     if replay:
         state = _SEEN.get(entry.get("appeared"), "unknown")
@@ -851,7 +852,8 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
                   "</span>")
     elif reply["xi"]:
         plates = "".join(_plate(x, selected=x["slot"] == selected, kit=kit,
-                                replay=replay is not None) for x in reply["xi"])
+                                replay=replay is not None, unread=_unread(reply))
+                         for x in reply["xi"])
         rule = ("Your formation" if query.chosen else formation["rule_label"])
         # The reader's own rule chose it (L5): the status is labelled as his, dashed.
         evidence = (' data-evidence="HEURISTIC"'
@@ -884,15 +886,29 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
         # the board says why, above the pitch, not only in the freshness line at the foot.
         note = (f'<div class="bd-board-note bd-board-unread" role="status">'
                 f"<p>{e(say.LISTED_UNREAD)}</p></div>") + note
+    declared = (reply.get("unavailable") or {}).get("sentence")
+    if declared:
+        # What the reader's locks and unavailable players moved (critic W3-04): on the board,
+        # where a copied link opens, not only in the availability panel under it.
+        note = (f'<div class="bd-board-note bd-board-declared" role="status">'
+                f'<p class="bd-changes">{e(declared)}</p></div>') + note
+    history = (reply.get("criteria") or {}).get("history_note")
+    if history:
+        # The revision history refused and listed position alone left (critic W3-02).
+        note = (f'<div class="bd-board-note bd-board-unread bd-board-history" role="status">'
+                f"<p>{e(history)}</p></div>") + note
     if replay is not None and replay.get("sentence"):
         counts = "".join(
             f'<span class="bd-replay-count" data-seen="{k}">{icon}<b>{n}</b></span>'
             for k, icon, n in (("yes", _TICK, replay["appeared"]),
                                ("no", _NOT, replay["not_appeared"])))
+        # With nobody's appearance settled the marks would read "0 and 0" (critic W3-01's
+        # state): the sentence says why, and no count is drawn.
+        counts = ("" if replay.get("everyone") is None else
+                  f'<span class="bd-replay-counts" aria-hidden="true">{counts}</span>')
         note += (f'<div class="bd-board-note bd-replay-note" role="status">'
                  f'<p class="bd-replay-head"><span class="bd-replay-tag">{copy.REPLAYING}'
-                 f'</span><span class="bd-replay-counts" aria-hidden="true">{counts}</span>'
-                 f'</p><p>{e(replay["sentence"])}</p></div>')
+                 f'</span>{counts}</p><p>{e(replay["sentence"])}</p></div>')
     if reply["xi"] and replay is None:
         note += (f'<div class="bd-board-note bd-swap-note" data-bd-swap-note role="status" '
                  f'hidden><p>{copy.SWAP_HINT}</p><button type="button" class="ln-pitch-btn" '
@@ -942,8 +958,15 @@ def _fact_value(row: Mapping[str, Any]) -> str:
     return text
 
 
+def _unread(reply: Mapping[str, Any]) -> bool:
+    """A replay while Wikipedia refuses the revision history (``routes.replay``'s
+    ``unread``): a pick nobody's appearance settles says so, not that the history doesn't say
+    (critic W3-01)."""
+    return bool((reply.get("replay") or {}).get("unread"))
+
+
 def _why(entry: Mapping[str, Any], query: api.Query, *, shown: bool, today: date,
-         can_lock: bool) -> str:
+         can_lock: bool, unread: bool = False) -> str:
     slot = entry["slot"]
     why = entry["why"]
     player = entry["player"]
@@ -1000,7 +1023,8 @@ def _why(entry: Mapping[str, Any], query: api.Query, *, shown: bool, today: date
     seen = ""
     if replaying:
         state = _SEEN.get(entry["appeared"], "unknown")
-        text = {"yes": copy.APPEARED, "no": copy.NOT_APPEARED}.get(state, copy.UNSETTLED)
+        text = {"yes": copy.APPEARED, "no": copy.NOT_APPEARED}.get(
+            state, copy.UNREAD if unread else copy.UNSETTLED)
         icon = {"yes": _TICK, "no": _NOT}.get(state, "")
         named = entry.get("named")
         squad = (copy.NAMED if named else copy.NOT_NAMED if named is False
@@ -1059,7 +1083,7 @@ def _whys(reply: Mapping[str, Any], query: api.Query, selected: str | None,
         for entry in reply["xi"]:
             free = can_lock or entry.get("locked")
             panels.append(_why(entry, query, shown=entry["slot"] == selected, today=today,
-                               can_lock=bool(free)))
+                               can_lock=bool(free), unread=_unread(reply)))
     if not panels:
         return ""
     return (f'<aside class="bd-whys" id="bd-whys" aria-label="{copy.WHY_LABEL}">'
@@ -1563,9 +1587,7 @@ def _bench(reply: Mapping[str, Any], query: api.Query, kit: str, *,
 
 def _availability(reply: Mapping[str, Any], query: api.Query) -> str:
     unavailable = reply["unavailable"]
-    parts = []
-    if unavailable["sentence"]:
-        parts.append(f'<p class="bd-changes">{e(unavailable["sentence"])}</p>')
+    parts = []   # what the declarations moved is said on the board (``_board``, W3-04)
     if unavailable["by_reader"]:
         items = "".join(
             f'<li><span class="bd-out-number">{item["out"]}</span>'

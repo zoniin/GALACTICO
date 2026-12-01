@@ -3172,6 +3172,19 @@ wing the same way. Infobox order is a weak signal, and the generic word beat the
   their lines sit inside the closed fold. With the players' articles refused, `LISTED_UNREAD`
   is also a note on the board, above the pitch, not only in the freshness line at the foot
   (seen on real data on 1 December: a board of ringed plates, a full-back at centre-back).
+- *Phase W last step (critic W3).* While Wikipedia refuses the revision history, a replay's line
+  says who appeared "isn't shown: it comes from Wikipedia's revision history, which can't be read
+  right now" (`replay_sentence(unread=)`, the reply's `replay.unread`), each pick reads
+  "Wikipedia's history can't be read right now" (`page_copy.UNREAD`), and no "0 and 0" count is
+  drawn; "can't be told from Wikipedia's revision history" and `UNSETTLED` stay for a history
+  read that does not attribute the match (W3-01: the old words said the history cannot tell,
+  which it can once read). Where the refused history leaves no criterion but listed position to
+  part the players (Recent appearances with the matchday squads unread; a replay, whose counts
+  before the match need the history), the board says so above the pitch (`HISTORY_UNREAD`,
+  `criteria.history_note`; W3-02). What the reader's locks and unavailable players moved is said
+  on the board, above the pitch, where a copied link opens, not in the availability panel under
+  it (W3-04); since that line moves the whole pitch, `builder.js` measures each plate's glide
+  from the pitch's corner, so a lock glides no plate and a player who moves still does.
 
 **Alternatives rejected.**
 

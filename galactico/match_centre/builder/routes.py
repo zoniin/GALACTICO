@@ -1315,6 +1315,37 @@ def _ties(pick: Pick) -> dict:
             "alternatives": found, "necessary": None, "possible": None}
 
 
+_GRID_COUNTS = frozenset({"apps", "apps_comp"})
+"""The counts whose value before a past fixture subtracts the later matches by the revision
+grid (``AsOf._after``): with the history refused, a replay knows none of them."""
+
+
+def _history_note(pick: Pick) -> str | None:
+    """The board's note while Wikipedia refuses the revision history (critic W3-02): where a
+    criterion that comes from the history has no value for any player and nothing but listed
+    position (or nothing at all) is left to part the players at any position of the shape,
+    ``HISTORY_UNREAD`` (``_LEVEL``); else ``None``, and the criteria's off lines say the rest."""
+    if not pick.asof.inputs.revisions_down:
+        return None
+    lost, parting = False, set()
+    for family in dict.fromkeys(c.family_of(slot.id) for slot in pick.shape.slots):
+        for token in pick.lists[family]:
+            if token.id == "pos":
+                parting.add(token.id)
+                continue
+            available = pick.asof.availability(token.id)
+            known = available.available and any(
+                fact.value is not None for fact in pick.asof.facts(token.key).values())
+            if known:
+                parting.add(token.id)
+            elif (available.why == say.OFF["revisions_down"] if not available.available
+                  else token.id in _GRID_COUNTS):
+                lost = True
+    if not lost or parting - {"pos"}:
+        return None
+    return say.HISTORY_UNREAD if parting else say.HISTORY_UNREAD_LEVEL
+
+
 def _criteria_json(pick: Pick) -> dict:
     query = pick.query
     lists = {}
@@ -1336,7 +1367,7 @@ def _criteria_json(pick: Pick) -> dict:
     return {"preset": preset.id, "preset_label": preset.label, "adjusted": bool(
         query.criteria.query), "lists": lists, "query": query.criteria.query,
         "tie_key": c.TIE_KEY, "order": c.ORDER_RULE, "missing": c.MISSING_RULE,
-        "off": off, "family_labels": dict(c.FAMILY_LABELS)}
+        "off": off, "family_labels": dict(c.FAMILY_LABELS), "history_note": _history_note(pick)}
 
 
 def _fixture_json(fixture: Fixture, today: date) -> dict:
@@ -1722,10 +1753,15 @@ def replay_answer(*, label: str, day: date, today: date, preset: str, adjusted: 
 
 
 def replay_sentence(*, label: str, appeared: int, unsettled: int, slots: int,
-                    everyone: int | None) -> str:
+                    everyone: int | None, unread: bool = False) -> str:
     """REC 8.10's line: "<n> of the 11 picks appeared in the match; <m> players appeared in
-    all. Agreement with who played is not a measure of the picks." """
+    all. Agreement with who played is not a measure of the picks." With nobody's appearance
+    settled: ``unread`` where Wikipedia refused the revision history this read (critic W3-01:
+    the history does say, once read), else the history read and not attributing the match."""
     if everyone is None:
+        if unread:
+            return (f"Who appeared in {label} isn’t shown: it comes from Wikipedia’s revision "
+                    f"history, which can’t be read right now. {REPLAY_DENIAL}")
         return (f"Who appeared in {label} can’t be told from Wikipedia’s revision history. "
                 f"{REPLAY_DENIAL}")
     head = f"{appeared} of the {slots} picks appeared in {label}"
@@ -2042,6 +2078,9 @@ def replay(reads: Reads, query: Query, match: Match) -> dict:
     settled = any(state in ("appeared", "did_not_appear") for state in states.values())
     everyone = (sum(1 for state in states.values() if state == "appeared") if settled
                 else None)
+    # Critic W3-01: nobody settled because Wikipedia refused the revision history this read
+    # (the flag the criteria's off lines use), not because the history leaves the match out.
+    unread = not settled and pick.asof.inputs.revisions_down
     preset = c.PRESETS[query.criteria.preset]
     first = shape.xi.vector[0] if shape.xi is not None and shape.xi.vector else 0
     token = _token(match)
@@ -2055,10 +2094,11 @@ def replay(reads: Reads, query: Query, match: Match) -> dict:
         "replay": {"match": match.key, "label": label, "day": fixture.day.isoformat(),
                    "appeared": marks.count(True), "not_appeared": marks.count(False),
                    "unsettled": marks.count(None), "everyone": everyone,
-                   "named_shown": named is not None,
+                   "unread": unread, "named_shown": named is not None,
                    "sentence": (replay_sentence(label=label, appeared=marks.count(True),
                                                 unsettled=marks.count(None),
-                                                slots=len(marks), everyone=everyone)
+                                                slots=len(marks), everyone=everyone,
+                                                unread=unread)
                                 if reply["xi"] else None)},
     })
     reply["share"] = {**reply["share"], "query": query_text(pairs),
