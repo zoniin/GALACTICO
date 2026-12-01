@@ -1016,7 +1016,8 @@
       margin-right: var(--space-1);
     }
 
-    .mp-form-name {
+    .mp-form-name,
+    .mp-form-comp {
       overflow: visible;
       white-space: normal;
       text-overflow: clip;
