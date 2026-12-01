@@ -705,3 +705,227 @@ def test_the_solvers_membership_is_the_oracles_necessary_and_possible_players(se
         some += bool(others)
     assert not failures, _report(failures)
     assert checked >= 1000 and some >= FLOOR, (checked, some)
+
+
+# --------------------------------------------------------------------------- listed position
+#
+# Phase W decision D02 (builder W1-A). The oracle's ``listed_class`` is written from the
+# decision's text and REC 2.3's; these tests check it on cases worked out by hand, then hold
+# ``criteria.position_class`` to it under both readings, and ``assign.lists`` and
+# ``assign.pick`` to the oracle's lists and XI built from its classes.
+
+_MID_C = oracle.Meaning("MF", "C", "central", ())
+_MID_A = oracle.Meaning("MF", "C", "advanced", (("W", ("LAM", "RAM")),))
+_WINGER = oracle.Meaning("W", None, None, ())
+_LEFT_WINGER = oracle.Meaning("W", "L", None, ())
+_FORWARD = oracle.Meaning("ST", None, None, (("W", None),))
+_RIGHT_BACK = oracle.Meaning("FB", "R", None, ())
+
+
+@pytest.mark.parametrize(("meanings", "group", "slot", "first", "any_"), [
+    # "Midfielder" at left central midfield: the family, the depth, a central side: A both.
+    ((_MID_C,), "MF", "LCM", "A", "A"),
+    # "Attacking midfielder, Central midfielder": the first is another depth (B registered);
+    # the second fits exactly, and the product reads it (A).
+    ((_MID_A, _MID_C), "MF", "LCM", "B", "A"),
+    # "Forward, Left winger" at left wing: the first is a second home only (B registered);
+    # the second fits (A product). At right wing the side contradicts: B under both.
+    ((_FORWARD, _LEFT_WINGER), "FW", "LW", "B", "A"),
+    ((_FORWARD, _LEFT_WINGER), "FW", "RW", "B", "B"),
+    # "Winger" names no side, so it never contradicts: A at either wing.
+    ((_WINGER,), "FW", "RW", "A", "A"),
+    # An unknown first string, then "Central midfielder": B registered (a later one), A product.
+    ((None, _MID_C), "MF", "RCM", "B", "A"),
+    # "Attacking midfielder" at left attacking midfield (a wide slot): a second home, B both.
+    ((_MID_A,), "MF", "LAM", "B", "B"),
+    # "Right-back" at left-back: the family on the other side, B both.
+    ((_RIGHT_BACK,), "DF", "LB", "B", "B"),
+    # Nothing listed in the family, his group the slot's: C; another group: not on the list.
+    ((_RIGHT_BACK,), "MF", "LCM", "C", "C"),
+    ((_RIGHT_BACK,), "DF", "LCM", None, None),
+])
+def test_the_oracle_reads_each_case_as_the_decision_words_it(meanings, group, slot, first,
+                                                            any_) -> None:
+    assert oracle.listed_class(meanings, group, slot, oracle.READ_FIRST) == first
+    assert oracle.listed_class(meanings, group, slot, oracle.READ_ANY) == any_
+
+
+def test_other_lines_put_an_outfield_player_anywhere_outfield_and_no_one_else() -> None:
+    # Hand-worked: a right-back at striker is D with other lines allowed, never in goal; a
+    # goalkeeper never leaves it; a player with no group and nothing known is not D.
+    assert oracle.listed_class((_RIGHT_BACK,), "DF", "ST", oracle.READ_ANY, True) == "D"
+    assert oracle.listed_class((_RIGHT_BACK,), "DF", "GK", oracle.READ_ANY, True) is None
+    keeper = oracle.Meaning("GK", "C", None, ())
+    assert oracle.listed_class((keeper,), "GK", "CB", oracle.READ_ANY, True) is None
+    assert oracle.listed_class((keeper,), None, "CB", oracle.READ_FIRST, True) is None
+    assert oracle.listed_class((None,), None, "CB", oracle.READ_ANY, True) is None
+    assert oracle.listed_class((_RIGHT_BACK,), None, "ST", oracle.READ_FIRST, True) == "D"
+
+
+def _criteria():
+    if not SOLVER.exists():
+        pytest.skip("galactico/match_centre/builder/criteria.py is not written yet")
+    from galactico.match_centre.builder import criteria
+
+    return criteria
+
+
+def _meaning(criteria, text: str):
+    """A position string's meaning from the declared vocabulary (configuration), handed to
+    the oracle in its own form; ``None`` for a string the vocabulary does not know."""
+    found = criteria.listed(text)
+    if found is None:
+        return None
+    homes = tuple((family, None if slots is None else tuple(sorted(slots)))
+                  for family, slots in found.also)
+    return oracle.Meaning(found.family, found.side, found.depth, homes)
+
+
+def _strings(criteria) -> list[str]:
+    """One string for each distinct meaning in the vocabulary, plus one it does not know."""
+    by_meaning: dict = {}
+    for words in criteria._TABLE:
+        for word in words[0]:
+            by_meaning.setdefault(_meaning(criteria, word), word)
+    return [*by_meaning.values(), "Utility player"]
+
+
+def test_the_oracles_slot_table_is_the_builders() -> None:
+    criteria = _criteria()
+    assert set(oracle.PLACES) == set(criteria.PLACES)
+    for slot_id, place in criteria.PLACES.items():
+        mine = oracle.PLACES[slot_id]
+        assert (mine.family, mine.side, mine.depth, mine.group) == (
+            place.family, place.side, place.depth, place.group), slot_id
+
+
+def test_every_listed_class_equals_the_oracles_under_both_readings() -> None:
+    criteria = _criteria()
+    assert (criteria.REGISTERED_READING, criteria.PRODUCT_READING) == (
+        oracle.READ_FIRST, oracle.READ_ANY)
+    strings = _strings(criteria)
+    lists = [()] + [(s,) for s in strings] + list(itertools.permutations(strings, 2))
+    rng = random.Random(14)
+    lists += [tuple(rng.sample(strings, 3)) for _ in range(400)]
+    failures = []
+    parted = Counter()
+    for positions in lists:
+        meanings = tuple(_meaning(criteria, text) for text in positions)
+        for slot_id in criteria.PLACES:
+            for group in ("GK", "DF", "MF", "FW", None):
+                for allow in criteria.ALLOW:
+                    found = {}
+                    for reading in criteria.READINGS:
+                        mine = criteria.position_class(positions, group, slot_id, allow, reading)
+                        truth = oracle.listed_class(meanings, group, slot_id, reading,
+                                                    allow == "line")
+                        if mine != truth:
+                            failures.append((positions, group, slot_id, allow, reading, mine,
+                                             truth))
+                        found[reading] = truth
+                    if found["first"] != found["any"]:
+                        parted[(found["first"], found["any"])] += 1
+    assert not failures, failures[:8]
+    # Not vacuous: the readings part on many lists, and only ever by B becoming A.
+    assert set(parted) == {("B", "A")} and parted[("B", "A")] >= 1000, parted
+
+
+def _drawn_squad(criteria, rng: random.Random, n_players: int):
+    strings = _strings(criteria)
+    squad = {}
+    for k in range(n_players):
+        group = rng.choice(("GK", "DF", "MF", "MF", "FW", "FW", None))
+        positions = tuple(rng.sample(strings, rng.randint(0, 3)))
+        values = {"apps": None if rng.random() < 0.1 else rng.randint(0, 6),
+                  "last@6": None if rng.random() < 0.1 else rng.randint(0, 3),
+                  "named@6": None if rng.random() < 0.1 else rng.randint(0, 3)}
+        squad[f"p{k:02d}"] = (group, positions, values)
+    return squad
+
+
+def _oracle_levels(criteria, squad, tokens, slot_id, allow, reading):
+    """A slot's list from the oracle's classes, each token one criterion of REC 3.1: listed
+    position as its class (A first), a floor as a yes or no (yes first, a missing value
+    last), a count in its direction."""
+    rows, columns = {}, []
+    for token in tokens:
+        if token.id == "pos":
+            columns.append(Criterion(FEWER, None))
+        elif token.floor is not None:
+            columns.append(Criterion(MORE, None))
+        else:
+            columns.append(Criterion(FEWER if token.direction == "fewer" else MORE, None))
+    for pid, (group, positions, values) in squad.items():
+        meanings = tuple(_meaning(criteria, text) for text in positions)
+        cls = oracle.listed_class(meanings, group, slot_id, reading, allow == "line")
+        if cls is None:
+            continue
+        row = []
+        for token in tokens:
+            if token.id == "pos":
+                row.append("ABCD".index(cls))
+                continue
+            value = values.get(token.key)
+            if token.floor is not None:
+                row.append(None if value is None else int(value >= token.floor))
+            else:
+                row.append(value)
+        rows[pid] = tuple(row)
+    return oracle.list_levels(rows, columns) if rows else {}
+
+
+def test_lists_and_picks_equal_the_oracles_under_both_readings() -> None:
+    criteria = _criteria()
+    assign = _assign()
+    lists = {
+        "season": criteria.offered("season").lists["MF"],
+        "recent": criteria.offered("recent").lists["MF"],
+        "registered": criteria.PRESETS["season"].lists["MF"],
+    }
+    pool = ("GK", "LB", "LCB", "RCB", "RB", "DM", "LCM", "RCM", "AM", "LW", "ST", "RW", "LAM",
+            "LWB")
+    failures = []
+    counts = Counter()
+    for seed in range(600):
+        rng = random.Random(seed)
+        squad = _drawn_squad(criteria, rng, rng.randint(4, 7))
+        facts = {pid: assign.Facts(group, positions, values)
+                 for pid, (group, positions, values) in squad.items()}
+        shirts = dict(zip(squad, rng.sample(range(1, 40), len(squad)), strict=True))
+        chosen = rng.sample(pool, rng.randint(2, 4))
+        slots = [assign.Slot(slot_id, order) for order, slot_id in enumerate(chosen)]
+        name = rng.choice(sorted(lists))
+        tokens = lists[name]
+        allow = rng.choice(criteria.ALLOW)
+        picked = {}
+        for reading in criteria.READINGS:
+            mine = {s.id: assign.lists(facts, tokens, s.id, allow, reading=reading)
+                    for s in slots}
+            truth = {s.id: _oracle_levels(criteria, squad, tokens, s.id, allow, reading)
+                     for s in slots}
+            if mine != truth:
+                failures.append((seed, reading, "levels", mine, truth))
+                continue
+            by_levels = assign.levels_for(facts, {f: tokens for f in criteria.FAMILIES},
+                                          slots, allow, reading=reading)
+            if by_levels != mine:
+                failures.append((seed, reading, "levels_for", by_levels, mine))
+            expected = oracle.solve([OracleSlot(s.id, s.order) for s in slots], truth, shirts,
+                                    {}, frozenset(), GOAL_XI)
+            result = assign.pick(slots, mine, shirts)
+            if expected.feasible:
+                if not isinstance(result, assign.Pick) or (
+                        dict(result.placement), tuple(result.vector)) != (
+                        expected.placement, expected.vector):
+                    failures.append((seed, reading, "pick", result, expected.placement))
+                picked[reading] = expected.placement
+            elif not isinstance(result, assign.Conflict):
+                failures.append((seed, reading, "conflict", result))
+        if len(picked) == 2:
+            counts["feasible"] += 1
+            counts["picks part"] += picked["first"] != picked["any"]
+        counts[f"preset {name}"] += 1
+    assert not failures, failures[:4]
+    # Not vacuous: most instances have an XI, and on many the two readings pick differently.
+    assert counts["feasible"] >= 300 and counts["picks part"] >= 50, counts
+    assert all(counts[f"preset {name}"] >= 150 for name in lists), counts

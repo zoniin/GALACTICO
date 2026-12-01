@@ -13,6 +13,16 @@ so that the players in all of them and in some of them can be read off (REC 3.4)
 definition is written from the text of PLAN 6.2 and REC 3.1 to 3.4, not from the code it
 checks, by an author who builds neither the solver nor its prototype and has read neither.
 
+Listed position (Phase W decision D02, added by builder W1-A from the decision's text and REC
+2.3's, not from the code it checks): :func:`listed_class` gives a player's class at a slot
+under either reading of his article's list, the registered one (class A where the FIRST listed
+position fits the slot exactly, REC 2.3 as E-14 froze it) and the product's (class A where ANY
+listed position fits it exactly). What each position string means (its family, side, depth and
+second homes) is the declared vocabulary's, a reviewed table of configuration; the tests hand
+the oracle each string's meaning as a :class:`Meaning`, so the oracle checks the reading and
+its own slot table (:data:`PLACES`, from REC 2.3's families and Lineup's squad groups), not the
+dictionary.
+
 Non-claim: a test instrument, not a tool. It answers nothing at the size of a real formation,
 shows nothing to a reader, and its seeded instances are drawn numbers, not football facts. It
 imports ``itertools``, ``random`` and ``collections`` and nothing from ``galactico``; slots are
@@ -56,6 +66,14 @@ from collections import namedtuple
 from collections.abc import Iterable, Mapping, Sequence
 
 __all__ = [
+    "FAMILY_SLOTS",
+    "PLACES",
+    "READ_ANY",
+    "READ_FIRST",
+    "Meaning",
+    "Place",
+    "exact_fit",
+    "listed_class",
     "FEWER",
     "GOAL_FILLED",
     "GOAL_XI",
@@ -513,3 +531,129 @@ def instance(seed: int) -> Instance:
         if spare:
             out = frozenset(rng.sample(spare, rng.randint(1, min(3, len(spare)))))
     return Instance(seed, slots, levels, shirts, locks, out, floored)
+
+
+# --------------------------------------------------------------------------- listed position
+
+
+READ_FIRST = "first"
+"""REC 2.3 as registered (E-14's reading): class A where the article's FIRST listed position
+fits the slot exactly."""
+READ_ANY = "any"
+"""Phase W decision D02 (the product's): class A where ANY listed position fits the slot
+exactly; B otherwise as before (the family listed on the other side or at another depth, or a
+second home); C and D unchanged."""
+
+
+class Meaning(namedtuple("Meaning", "family side depth homes")):
+    """What one listed position string means: its family (GK, CB, FB, MF, W, ST); its side,
+    "L", "R", "C", or ``None`` where its words give none; its depth for a midfielder ("deep",
+    "central", "advanced"), else ``None``; and ``homes``, each (family, slot ids, or ``None``
+    for every slot of that family) where it is a second home. A string the vocabulary does not
+    know is ``None`` in a player's list, never a :class:`Meaning`."""
+
+    __slots__ = ()
+
+
+class Place(namedtuple("Place", "family side depth group")):
+    """One slot as the classes read it: its family, its side ("L", "R" or "C" for a central
+    slot), its depth for a midfield slot, and the squad group it takes its player from."""
+
+    __slots__ = ()
+
+
+FAMILY_SLOTS = {
+    "GK": ("GK",),
+    "CB": ("LCB", "CB", "RCB"),
+    "FB": ("LB", "RB", "LWB", "RWB"),
+    "MF": ("DM", "LDM", "RDM", "LCM", "RCM", "AM"),
+    "W": ("LW", "RW", "LM", "RM", "LAM", "RAM"),
+    "ST": ("ST", "LS", "RS"),
+}
+"""REC 2.3's families and their slots."""
+
+_DEPTH_SLOTS = {"deep": ("DM", "LDM", "RDM"), "central": ("LCM", "RCM"), "advanced": ("AM",)}
+"""REC 2.3: a midfield slot's depth."""
+
+_GROUP_SLOTS = {
+    "GK": ("GK",),
+    "DF": ("LCB", "CB", "RCB", "LB", "RB"),
+    "MF": ("LWB", "RWB", "DM", "LDM", "RDM", "LCM", "RCM", "AM", "LM", "RM", "LAM", "RAM"),
+    "FW": ("LW", "RW", "ST", "LS", "RS"),
+}
+"""The squad group Lineup's formations take each slot's player from (a 3-5-2's wing-backs and
+a 4-4-2's wide midfielders from the midfield, as on Lineup), which class C reads."""
+
+
+def _place(slot_id: str) -> Place:
+    family = next(f for f, ids in FAMILY_SLOTS.items() if slot_id in ids)
+    side = slot_id[0] if slot_id[0] in ("L", "R") else "C"
+    depth = next((d for d, ids in _DEPTH_SLOTS.items() if slot_id in ids), None)
+    group = next(g for g, ids in _GROUP_SLOTS.items() if slot_id in ids)
+    return Place(family, side, depth, group)
+
+
+PLACES = {slot_id: _place(slot_id) for ids in FAMILY_SLOTS.values() for slot_id in ids}
+"""Every slot of REC 2.3's families, as the classes read it."""
+
+
+def exact_fit(meaning: Meaning | None, place: Place) -> bool:
+    """Whether one listed position fits a slot exactly: the slot's family, at the slot's depth
+    for a midfielder, on a side that does not contradict the slot's (a side the words do not
+    give, or a central one, never contradicts; only left against right does)."""
+    if meaning is None or meaning.family != place.family:
+        return False
+    if place.family == "MF" and meaning.depth != place.depth:
+        return False
+    return not (meaning.side in ("L", "R") and place.side in ("L", "R")
+                and meaning.side != place.side)
+
+
+def _second_home(meaning: Meaning | None, slot_id: str, place: Place) -> bool:
+    return meaning is not None and any(
+        family == place.family and (slots is None or slot_id in slots)
+        for family, slots in meaning.homes
+    )
+
+
+def _outfield(group: str | None, meanings) -> bool:
+    """Known to be an outfield player: his squad group, else his first known listed position;
+    a player known by neither is not known to be one."""
+    if group is not None:
+        return group != "GK"
+    known = [m for m in meanings if m is not None]
+    return bool(known) and known[0].family != "GK"
+
+
+def listed_class(meanings, group: str | None, slot_id: str, reading: str,
+                 other_lines: bool = False) -> str | None:
+    """A player's class at a slot under ``reading``, or ``None`` where he is not on its list.
+
+    - A: under :data:`READ_ANY`, any listed position fits the slot exactly; under
+      :data:`READ_FIRST`, the first listed position does (an unknown first string fits
+      nothing).
+    - B, where not A: a listed position is the slot's family (it can only be on the other
+      side or at another depth, or, under the registered reading, listed after the first), or
+      names the slot as a second home.
+    - C: his squad group is the slot's.
+    - D, only where other lines are allowed: an outfield player at an outfield slot; a
+      goalkeeper never leaves goal, and no outfield player goes in it.
+    """
+    place = PLACES[slot_id]
+    if reading == READ_ANY:
+        top = any(exact_fit(m, place) for m in meanings)
+    elif reading == READ_FIRST:
+        top = bool(meanings) and exact_fit(meanings[0], place)
+    else:
+        raise ValueError(f"unknown reading {reading!r}")
+    if top:
+        return "A"
+    if any(m is not None and m.family == place.family for m in meanings) or any(
+        _second_home(m, slot_id, place) for m in meanings
+    ):
+        return "B"
+    if group is not None and group == place.group:
+        return "C"
+    if other_lines and place.family != "GK" and _outfield(group, meanings):
+        return "D"
+    return None

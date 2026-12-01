@@ -284,7 +284,9 @@ def test_token_labels_write_the_window_and_the_floor():
     assert c.direction_words(c.parse_token("age")) == "Older first"
     assert c.direction_words(c.parse_token("rest-")) == "Fewer days first"
     assert c.direction_words(c.parse_token("apps~5")) == "Those who meet it first"
-    assert c.direction_words(c.parse_token("pos")).startswith("Listed first")
+    # Re-pinned in Phase W (D02): the product reads every listed position, in any order.
+    assert c.direction_words(c.parse_token("pos")) == (
+        "Lists this position, then one next to it, then the same line")
 
 
 def test_the_canonical_form_orders_families_drops_defaults_and_the_preset():

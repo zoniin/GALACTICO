@@ -372,6 +372,8 @@ class Reads:
     views: list[View] = field(default_factory=list)
     partial: bool = False
     spent: int = 0
+    notes: list[str] = field(default_factory=list)
+    """The builder's own freshness lines (``say.LISTED_UNREAD``), before the views'."""
 
     def keep(self, view: View) -> View:
         self.views.append(view)
@@ -413,6 +415,13 @@ async def read(catalog: Catalog, *, squad: bool = True, past: bool = False) -> R
         except FeedError:
             found.madrid_down = True
         found.spent = budget.spent
+    if found.madrid is not None and found.madrid.people and not any(
+            person.positions for person in found.madrid.people):
+        # No player has a listed position: the players' articles weren't read (Wikipedia
+        # refusing them, as on 1 December). Each list goes by the squad group; say so, and
+        # keep the reply only half a minute (Phase W, found on the real-data walk).
+        found.partial = True
+        found.notes.append(say.LISTED_UNREAD)
     rows = [m for m in found.league + found.europe if madrid_side(m) is not None]
     if found.madrid is not None:
         rows += [m for m in found.madrid.article.matches if BY_SLUG[m.competition].madrid_only]
@@ -1008,7 +1017,7 @@ def _formation(pick: Pick) -> dict:
     others = [(f, pick.figure(pick.shapes[f])) for f in MENU
               if f != pick.picked and not pick.shapes[f].absent]
     value = pick.figure(shape)
-    deciding = None
+    parted: list[tuple[str, int, int, int]] = []
     tie = False
     tied: list[str] = []
     if rule == "first" and shape.xi is not None:
@@ -1022,15 +1031,17 @@ def _formation(pick: Pick) -> dict:
         mine = padded(pick.picked)
         level_with = [f for f in rivals if padded(f)[:1] == mine[:1]]
         tied = [f for f in level_with if padded(f) == mine]
-        if tied:
-            tie = True
-        elif level_with:
-            # The closest of the shapes level on first choices: the one a later level
-            # separates last (its vector the largest; an earlier shape where two are equal).
-            closest = max(level_with, key=lambda f: (padded(f), -MENU.index(f)))
-            theirs = padded(closest)
+        tie = bool(tied)
+        # Every other shape as level on first choices, with the level that parts it from the
+        # pick (V4-06, N-G20); in menu order. A shape the reader's own rule picked may be
+        # behind one of them: that one is not "parted" by the default rule, so is not named.
+        for formation in level_with:
+            theirs = padded(formation)
+            if theirs == mine:
+                continue
             step = next(j for j in range(depth) if mine[j] != theirs[j])
-            deciding = (step + 1, mine[step], theirs[step])
+            if theirs[step] < mine[step]:
+                parted.append((formation, step + 1, theirs[step], mine[step]))
     elif shape.xi is not None and not query.chosen:
         tied = [f for f in MENU if f != pick.picked and pick.shapes[f].xi
                 and pick.figure(pick.shapes[f]) == value]
@@ -1042,7 +1053,7 @@ def _formation(pick: Pick) -> dict:
     else:
         sentence = say.formation_sentence(
             rule="first" if query.chosen else rule, picked=pick.picked, value=value,
-            chosen=query.chosen, others=others, tie=tie, deciding=deciding,
+            chosen=query.chosen, others=others, tie=tie, parted=parted,
             criterion_label=criterion_label, slots=len(shape.slots), tied=tied)
     reply = {"picked": pick.picked, "asked": query.formation, "rule": rule_shown,
              "rule_label": say.rule_label(rule_shown, criterion_label),
@@ -1363,8 +1374,9 @@ def _iso(day: date | None) -> str | None:
 def _lines(reads: Reads) -> list[str]:
     """The reads' own freshness lines a builder reply repeats: a source down, a partial read;
     not each schedule's "Results through" (the facts' own line says how far they run)."""
-    return list(dict.fromkeys(line for v in reads.views for line in v.freshness.lines
-                              if not line.startswith("Results through")))
+    return list(dict.fromkeys([*reads.notes, *(line for v in reads.views
+                                               for line in v.freshness.lines
+                                               if not line.startswith("Results through"))]))
 
 
 def compose(reads: Reads, query: Query, fixture: Fixture) -> dict:

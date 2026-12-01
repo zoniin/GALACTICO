@@ -37,7 +37,9 @@ __all__ = [
     "MINE_SAID_REMOVED", "MINE_RUNS", "MINE_RUN_NO", "MINE_RUN_HERE", "MINE_HEADS", "MINE_TAG",
     "MINE_ORDER", "HEURISTIC", "mine_if", "mine_now", "mine_move", "mine_said_moved",
     "mine_remove", "mine_remove_all", "mine_said_removed",
-    "mine_clause_tag",
+    "mine_clause_tag", "FORMATION_AUTO_SHORT", "FOLD_OPPONENT", "FOLD_CRITERIA", "FOLD_CHANGE",
+    "FOLD_CLOSE",
+    "FOLD_VENUES", "FOLD_ADJUSTED", "fold_opponent", "fold_criteria",
     "LIST_HERE", "LIST_IN_XI", "LIST_BENCH", "LIST_OUT", "LOCKED", "UNAVAILABLE",
     "level_words", "level_mark", "said_move", "said_remove", "said_add", "said_reverse",
     "said_window", "said_floor", "floor_option", "plate_words", "edited_place", "sources_line",
@@ -107,6 +109,8 @@ FAMILY_NOTE = say.FAMILY_NOTE
 
 FORMATION = "Formation"
 FORMATION_AUTO = "Chosen by the formation rule"
+FORMATION_AUTO_SHORT = "By the rule"
+"""The shape menu's first entry, closed, on a narrow phone (V4-05; ``data-bd-short``)."""
 RULE = "Formation rule"
 BOARD = "The XI your criteria pick"
 ATTACK = "↑ Attack"
@@ -151,7 +155,9 @@ PICKED_TAG = "Picked"
 FILLED = "Filled: first on that position’s list"
 HOLLOW = "Hollow: further down it"
 
-OPPONENT_FACTS = "Opponent: {club}"
+OPPONENT_FACTS = "{club}’s facts"
+"""The opponent card's disclosure ("Norte’s facts"; it was "Opponent: Norte" until the phone's
+summary "Opponent: Norte, home · Change" came to sit near it, V4-05)."""
 LISTS = "The list for each position"
 LISTS_PICK = "Position"
 LISTS_SHOW = "Show its list"
@@ -207,6 +213,15 @@ MINE_RUN_HERE = "Shown above"
 MINE_TAG = "Your rule"
 MINE_ORDER = "In the order they are played. Choose one to pick against it."
 HEURISTIC = "Heuristic"
+FOLD_OPPONENT = "Opponent"
+FOLD_CRITERIA = "Criteria"
+FOLD_CHANGE = "Change"
+FOLD_CLOSE = "Close"
+FOLD_VENUES = {"home": "home", "away": "away", "neutral": "neutral ground"}
+FOLD_ADJUSTED = "adjusted"
+"""V4-05: on a phone the two steps fold under the board, each behind one summary line that
+says what is chosen ("Opponent: Norte, home · Change"); ``fold_opponent`` and
+``fold_criteria`` write the part before the "·"."""
 SOURCE_NAMES: dict[str, str] = {
     "wikipedia": "Wikipedia", "football_data_org": "football-data.org", "wikidata": "Wikidata",
 }
@@ -231,7 +246,9 @@ LINES: tuple[str, ...] = (
     *(text for _, text in LEGEND_REPLAY), E14_HEAD, MINE_HEAD, MINE_LEDE, MINE_IS, MINE_PICK,
     MINE_GO, MINE_ADD, MINE_ADD_GO, MINE_FULL, MINE_FACT, MINE_OP, MINE_VALUE, MINE_SHAPE,
     MINE_OPS_OTHER, MINE_YOURS, *MINE_CHECKS.values(), MINE_SAID_REMOVED, MINE_RUNS,
-    MINE_RUN_NO, MINE_RUN_HERE, MINE_HEADS, MINE_TAG, MINE_ORDER, HEURISTIC,
+    MINE_RUN_NO, MINE_RUN_HERE, MINE_HEADS, MINE_TAG, MINE_ORDER, HEURISTIC, FOLD_OPPONENT,
+    FOLD_CRITERIA, FOLD_CHANGE, FOLD_CLOSE, *FOLD_VENUES.values(), FOLD_ADJUSTED,
+    FORMATION_AUTO_SHORT,
 )
 """Every fixed line of the page, for the copy guard's test."""
 
@@ -369,3 +386,17 @@ def mine_said_removed(rule: str) -> str:
 def mine_clause_tag(n: int) -> str:
     """Which of several rules applied to a fixture: "Rule 2"."""
     return f"Rule {n}"
+
+
+def fold_opponent(club: str | None, where: str | None) -> str:
+    """The opponent's summary on a phone (V4-05): "Opponent: Norte, home"; a replay's
+    "Opponent: Test Roma, Tue 24 Nov"; with no fixture chosen, "Opponent: none chosen"."""
+    if not club:
+        return f"{FOLD_OPPONENT}: none chosen"
+    return f"{FOLD_OPPONENT}: {club}, {where}" if where else f"{FOLD_OPPONENT}: {club}"
+
+
+def fold_criteria(preset: str, adjusted: bool) -> str:
+    """The criteria's summary on a phone (V4-05): "Criteria: Season use", "Criteria: Goals,
+    adjusted"."""
+    return f"{FOLD_CRITERIA}: {preset}{f', {FOLD_ADJUSTED}' if adjusted else ''}"

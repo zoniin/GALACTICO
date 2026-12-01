@@ -165,6 +165,13 @@ _PAST = _icon('<path d="M4.2 10a5.8 5.8 0 1 0 1.7-4.1M4 3.5v3h3" fill="none" '
               'stroke-linejoin="round"/><path d="M10 7v3.2l2.2 1.4" fill="none" '
               'stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>')
 _SEEN = {True: "yes", False: "no"}
+_FOLD_CHEVRON = _icon('<path d="M5.5 8 10 12.5 14.5 8" fill="none" stroke="currentColor" '
+                      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+                      "bd-fold-chevron")
+_SLIDERS = _icon('<path d="M4 6h7M15 6h1M4 14h1M9 14h7" fill="none" stroke="currentColor" '
+                 'stroke-width="1.7" stroke-linecap="round"/><circle cx="13" cy="6" r="2" '
+                 'fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="7" cy="14" '
+                 'r="2" fill="none" stroke="currentColor" stroke-width="1.7"/>', "bd-fold-icon")
 
 _MARKINGS = (
     '<svg class="ln-markings" viewBox="0 0 640 440" preserveAspectRatio="none" '
@@ -391,6 +398,42 @@ def _actions(reply: Mapping[str, Any] | None, board: str | None = None, *,
     parts.append(f'<span class="bd-busy" role="status" data-bd-busy hidden>{copy.PICKING}'
                  "</span>")
     return "".join(parts)
+
+
+def _fold(key: str, said: str, body: str, mark: str) -> str:
+    """V4-05: one step (the opponent, the criteria) behind a summary line that says what is
+    chosen, "Opponent: Norte, home · Change". From 641 px the summary is not drawn and the
+    step shows as it always has; on a phone the two steps come under the board and the script
+    closes them (``builder.js``), so each opens in place. The HTML holds them open, so a phone
+    without script still has every control. A ``details`` with an id: a view swapped in keeps
+    the ones the reader had open."""
+    name, _, value = said.partition(": ")
+    return (f'<details class="bd-fold" id="bd-fold-{key}" data-bd-fold open>'
+            f'<summary class="bd-fold-summary">{mark}'
+            f'<span class="bd-fold-text"><span class="bd-fold-name">{e(name)}:</span> '
+            f'<span class="bd-fold-value">{e(value)}</span></span>'
+            f'<span class="bd-fold-act"><span class="bd-fold-sep"> · </span>'
+            f'<span class="bd-fold-change">{copy.FOLD_CHANGE}</span>'
+            f'<span class="bd-fold-close">{copy.FOLD_CLOSE}</span>{_FOLD_CHEVRON}</span>'
+            f"</summary>{body}</details>")
+
+
+def _fold_opponent(fixture: Any | None, replay: Mapping[str, Any] | None, today: date) -> str:
+    """The opponent's summary words and mark: the fixture's club and venue, a replay's club and
+    day."""
+    if replay is not None:
+        return copy.fold_opponent(replay["opponent"], replay.get("day"))
+    if fixture is None:
+        return copy.fold_opponent(None, None)
+    return copy.fold_opponent(fixture.opponent.short,
+                              copy.FOLD_VENUES.get(fixture.venue, fixture.venue))
+
+
+def _fold_criteria(reply: Mapping[str, Any], menus: Mapping[str, Any]) -> str:
+    criteria = reply["criteria"]
+    label = next((p["label"] for p in menus["presets"] if p["id"] == criteria["preset"]),
+                 criteria["preset"])
+    return copy.fold_criteria(label, bool(criteria["adjusted"]))
 
 
 def _step(n: int, text: str, ident: str) -> str:
@@ -756,10 +799,22 @@ def _empty_plate(slot: Mapping[str, Any], empty: bool) -> str:
             f'{e(slot["name"])}</span></span></span></li>')
 
 
+def _rule_short(rule: str) -> str | None:
+    """The board's rule, short, for a narrow phone ("First choices"; V4-05), as the rule menu
+    shows it closed there (N-W06); ``None`` for a rule of the reader's."""
+    if rule in say.RULES_SHORT:
+        return say.RULES_SHORT[rule]
+    if rule.startswith("most."):
+        token = c.parse_token(rule.removeprefix("most."))
+        if not isinstance(token, c.Refusal):
+            return say.rule_short(rule, c.token_label(token))
+    return None
+
+
 def _shape_form(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any]) -> str:
     formation = reply["formation"]
-    options = [f'<option value="auto"{" selected" if not query.chosen else ""}>'
-               f"{copy.FORMATION_AUTO}</option>"]
+    options = [f'<option value="auto"{" selected" if not query.chosen else ""} '
+               f'data-bd-short="{e(copy.FORMATION_AUTO_SHORT)}">{copy.FORMATION_AUTO}</option>']
     for shape in menus["formation_menu"]:
         selected = " selected" if query.chosen and shape == formation["picked"] else ""
         options.append(f'<option value="{shape}"{selected}>{shape}</option>')
@@ -799,8 +854,11 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
         # The reader's own rule chose it (L5): the status is labelled as his, dashed.
         evidence = (' data-evidence="HEURISTIC"'
                     if formation.get("evidence") == "HEURISTIC" and not query.chosen else "")
+        short = None if query.chosen else _rule_short(formation.get("rule") or "")
+        shown = (f'<span class="bd-status-long">{e(rule)}</span><span class="bd-status-short" '
+                 f'aria-hidden="true">{e(short)}</span>' if short else e(rule))
         status = (f'<span class="ln-status bd-status" data-state="proposed"{evidence}>'
-                  f"{e(rule)}</span>")
+                  f"{shown}</span>")
     else:
         empty = set(conflict["slots"]) if conflict else set()
         plates = "".join(_empty_plate(s, s["role"] in empty)
@@ -2010,7 +2068,8 @@ async def _replay_view(request: Request, asked: Sequence[tuple[str, str]], query
         fixture = reply["fixture"]
         info = {"opponent": fixture["opponent"]["short"],
                 "meta": f'{_day(fixture["day"], today) or ""} · '
-                        f'{fixture["competition"]["name"]}'}
+                        f'{fixture["competition"]["name"]}',
+                "day": _day(fixture["day"], today)}
         slots = _slots(request, reply, menus, query, None, today, edited=None, card=None,
                        listed=None, chosen=None, membership=None, selected=selected,
                        extras=[], refusal=None, replay=info,
@@ -2035,9 +2094,21 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
     kit = _kit_url()
     back = _href(query) if edited is not None else None
     scope = copy.SCOPE.format(season=menus["season_label"])
+    rival = fixture.opponent if fixture is not None else None
+    plate = (ui.club_plate(rival, 24) if rival is not None and replay is None
+             else '<span class="bd-fold-icon-box" aria-hidden="true">'
+                  f"{_PAST if replay is not None else _PLUS}</span>")
     controls = (notice + (_refusal(refusal) if refusal else "")
-                + f'<div class="bd-controls">{_opponents(menus, query, fixture, today, replay)}'
-                + f"{_presets(reply, menus, query)}</div>")
+                + '<div class="bd-controls" data-bd-controls>'
+                + _fold("opponent", _fold_opponent(fixture, replay, today),
+                        _opponents(menus, query, fixture, today, replay), plate)
+                + _fold("criteria", _fold_criteria(reply, menus), _presets(reply, menus, query),
+                        f'<span class="bd-fold-icon-box" aria-hidden="true">{_SLIDERS}</span>')
+                # Another club: the opponent's note stays in sight on a phone, under the two
+                # summaries (its copy in the step is the one drawn from 641 px).
+                + (f'<p class="bd-note bd-fold-note">{e(say.HYPOTHETICAL)}'
+                   "</p>" if fixture is not None and fixture.hypothetical else "")
+                + "</div>")
     stage = (f'<div class="bd-stage" data-bd-selected="{e(selected or "")}">'
              f"{_board(reply, query, menus, selected, edited, kit, back)}"
              f"{_whys(reply, query, selected, edited, today)}</div>")

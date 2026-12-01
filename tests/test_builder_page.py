@@ -134,6 +134,55 @@ def test_the_first_view_is_in_the_html_with_script_off(site):
     assert order == sorted(order)
 
 
+def _folds(text: str) -> dict[str, str]:
+    """Each step's fold (V4-05): its id and its summary's words, as a reader hears them (the
+    plate is hidden from assistive technology; "Close" is drawn only while it is open)."""
+    found = {}
+    for fold in soup(text).select(".bd-controls > details.bd-fold"):
+        summary = fold.select_one(":scope > summary")
+        words = (summary.select_one(".bd-fold-text").get_text()
+                 + summary.select_one(".bd-fold-sep").get_text()
+                 + summary.select_one(".bd-fold-change").get_text())
+        found[fold["id"]] = words
+    return found
+
+
+def test_v4_05_each_step_folds_behind_a_summary_that_says_what_is_chosen(site):
+    """V4-05: the opponent and the criteria each sit in a fold whose summary says what is
+    chosen; a phone draws them under the board, closed (the script closes them), and a wider
+    screen does not draw the summary. The HTML holds them open (a phone without script keeps
+    every control) and the steps keep their place before the board in the page."""
+    text = page(site)
+    doc = soup(text)
+    folds = doc.select(".bd-controls > details.bd-fold")
+    assert [f["id"] for f in folds] == ["bd-fold-opponent", "bd-fold-criteria"]
+    assert all(f.has_attr("open") and f.has_attr("data-bd-fold") for f in folds)
+    assert folds[0].select_one(":scope > .bd-control.bd-opponents") is not None
+    assert folds[1].select_one(":scope > .bd-control.bd-criteria") is not None
+    assert doc.select_one(".bd-controls").has_attr("data-bd-controls")
+    assert _folds(text) == {"bd-fold-opponent": "Opponent: Norte, home · Change",
+                            "bd-fold-criteria": "Criteria: Season use · Change"}
+    plate = folds[0].select_one(":scope > summary .ui-club")
+    assert plate is not None and plate["aria-hidden"] == "true" and plate.get_text() == "NOR"
+    assert text.index('id="bd-fold-criteria"') < text.index('class="ln-board bd-board"')
+    # The summary follows the view: another fixture, another preset, criteria of the reader's.
+    assert _folds(page(site, PATH + "?fixture=100009"))["bd-fold-opponent"] == (
+        "Opponent: Norte, away · Change")
+    hypothetical = page(site, PATH + "?opponent=90011-test-roma&venue=away")
+    other = _folds(hypothetical)
+    assert other["bd-fold-opponent"] == "Opponent: Test Roma, away · Change"
+    # Another club: its note is also under the two summaries, for a phone with them closed.
+    note = soup(hypothetical).select_one(".bd-controls > p.bd-fold-note")
+    assert note is not None and note.get_text() == say.HYPOTHETICAL
+    assert doc.select_one(".bd-controls > p.bd-fold-note") is None
+    assert _folds(page(site, PATH + "?preset=goals"))["bd-fold-criteria"] == (
+        "Criteria: Goals · Change")
+    assert _folds(page(site, PATH + "?lists=W:pos,apps,last"))["bd-fold-criteria"] == (
+        "Criteria: Season use, adjusted · Change")
+    for words in [*_folds(text).values(), *other.values()]:
+        assert scan_labels([words]) == [], words
+
+
 def test_each_plate_is_marked_with_its_place_class_and_lock_and_gold_only_where_selected(site):
     reply = pick(site, "formation=4-2-3-1&lock=ST.19")
     doc = soup(page(site, PATH + "?formation=4-2-3-1&lock=ST.19"))
@@ -277,7 +326,9 @@ def test_the_pages_own_lines_and_shapes_pass_the_copy_guard():
                copy.mini_words("3-5-2", None, 11), copy.count_line(1, "player", "players"),
                copy.LIST_IN_XI.format(role="left wing"),
                copy.LIST_OUT.format(names="9 Delantero"), copy.SCOPE.format(season="2026/27"),
-               copy.OPPONENT_FACTS.format(club="Norte")]
+               copy.OPPONENT_FACTS.format(club="Norte"), copy.fold_opponent("Norte", "home"),
+               copy.fold_opponent("Test Roma", "Tue 24 Nov"), copy.fold_opponent(None, None),
+               copy.fold_criteria("Season use", False), copy.fold_criteria("Goals", True)]
     assert scan_labels(list(copy.LINES)) == []
     assert scan_labels(shapes) == []
     assert scan_labels(list(copy.SOURCE_NAMES.values())) == []

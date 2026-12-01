@@ -731,6 +731,8 @@ async def hold(catalog: Catalog) -> None:
     for slug in ("la-liga", "champions-league"):
         await catalog.season_matches(slug)
     await catalog.teams("la-liga")
+    if WIKI_MODE == "refuse":  # Wikipedia refuses: nothing of Real Madrid's article to hold
+        return
     facts = (await catalog.madrid()).value
     for person in facts.people:
         if person.fd_id is not None:

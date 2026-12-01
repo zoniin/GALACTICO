@@ -438,6 +438,38 @@ def test_each_formation_rule_takes_the_shape_its_sentence_names(site, rule):
 # ------------------------------------------------------------------ states
 
 
+def test_the_formation_line_names_each_shape_level_on_first_choices_and_what_parts_it(site):
+    """V4-06's sentence (N-G20, Phase W): where other shapes give as many positions their first
+    choice, the line names each one and the level that parts it from the picked shape, theirs
+    to the pick's; shapes level on every count keep the menu line, naming the pick."""
+    body = get(site, "/pick?out=6,14").json()
+    levels = {c["formation"]: c["levels"] for c in body["formation"]["comparison"]}
+    assert levels["4-3-3"][:3] == [10, 1, 0] and levels["3-5-2"][:3] == [10, 1, 0]
+    assert levels["4-2-3-1"][:3] == levels["4-4-2"][:3] == [10, 0, 1]
+    assert body["formation"]["sentence"] == (
+        "4-3-3 gives the most positions the first player on their list: 10 of 11 (4-2-3-1: 10, "
+        "4-4-2: 10, 3-5-2: 10). 4-2-3-1 and 4-4-2 have as many first choices, and fewer "
+        "second choices: 0 to 1. Level with 3-5-2 on every count, 4-3-3 comes earlier in the "
+        "menu.")
+    # One shape parted by a later level: named, with its count and the pick's.
+    other = get(site, "/pick?out=19").json()["formation"]
+    assert other["picked"] == "3-5-2"
+    assert other["sentence"].endswith(
+        "(4-3-3: 10, 4-2-3-1: 9, 4-4-2: 9). 4-3-3 has as many first choices, and fewer second "
+        "choices: 0 to 1.")
+    # Level on every count only: the line is today's.
+    tied = get(site, "/pick").json()["formation"]["sentence"]
+    assert tied.endswith(". Level with 3-5-2 on every count, it comes earlier in the menu.")
+    for query in ("", "?out=6", "?out=8,10", "?out=6,14", "?out=19", "?preset=band"):
+        reply = get(site, "/pick" + query).json()["formation"]
+        picked = reply["picked"]
+        rows = {c["formation"]: c["levels"] for c in reply["comparison"] if c["levels"]}
+        for shape, row in rows.items():
+            if shape != picked and row[:1] == rows[picked][:1]:
+                assert shape in reply["sentence"].split(": ", 1)[1].split(").", 1)[1], (
+                    query, shape, reply["sentence"])
+
+
 def test_without_football_data_the_pick_is_a_200_with_its_criteria_off(keyless):
     reply = get(keyless, "/pick?preset=recent")
     assert reply.status_code == 200

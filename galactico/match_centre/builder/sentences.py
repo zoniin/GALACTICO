@@ -29,12 +29,13 @@ __all__ = [
     "LINES", "NO_RATING", "NOT_FORECAST", "ABOUT_PICK", "CANNOT_KNOW", "AGREEMENT",
     "E14_SCOPE", "ROTATION_NO_FAULT", "AGREEMENT_SHOWN", "COPIED",
     "SQUAD_UNAVAILABLE", "SQUAD_EMPTY", "SCHEDULE_DOWN", "unavailable_line", "STATUS_METHOD",
-    "HYPOTHETICAL", "NO_FIXTURE", "PRESET_RULE", "listing",
+    "HYPOTHETICAL", "NO_FIXTURE", "PRESET_RULE", "LISTED_UNREAD", "listing",
     "nth",
     "role_words",
     "competition_words", "venue_words", "count", "question", "answer", "fixture_label",
     "criteria_words", "answer_day",
-    "opponent_note", "rule_label", "rule_sentence", "formation_sentence", "formation_unpicked",
+    "opponent_note", "rule_label", "rule_sentence", "formation_sentence", "parted_sentence",
+    "formation_unpicked",
     "lock_absent",
     "pick_sentence", "fact_text", "phrase", "versus_sentence", "versus_noun", "VERSUS_NOUNS",
     "versus_position", "CLASS_WORDS",
@@ -114,6 +115,13 @@ SQUAD_EMPTY = ("Wikipedia’s squad list was read, but it lists no player, so no
 """Where the article was read and its squad list holds no player (V1-A1-09)."""
 SCHEDULE_DOWN = "Real Madrid’s fixtures can’t be read right now, so no XI is picked."
 """Where no fixture is listed because a schedule couldn't be read (V1-A2-04)."""
+
+LISTED_UNREAD = ("The players’ Wikipedia articles can’t be read right now, so no listed "
+                 "position is known: each position’s list goes by the squad group until they "
+                 "are read.")
+"""Where no squad player has a listed position (Wikipedia refused the players' articles, as
+on 1 December 2026, Phase W): the reply is partial, so it is kept half a minute and never in
+the builder's own store."""
 
 
 def unavailable_line(madrid_read: bool) -> str:
@@ -208,7 +216,7 @@ REFUSALS: dict[str, str] = {
 
 RULES: dict[str, str] = {
     "first": "Most positions with the first player on their list",
-    "listed": "Most players in a position their article lists first",
+    "listed": "Most players in a position their article lists",
     "keep": "Keep my formation",
 }
 RULE_STATED: dict[str, str] = {
@@ -216,13 +224,15 @@ RULE_STATED: dict[str, str] = {
               "their list, then the most their second, and so on; a level count goes to the "
               "earlier shape in the menu."),
     "listed": ("Formation rule: the shape with the most players in a position their Wikipedia "
-               "article lists first; a level count goes to the earlier shape in the menu."),
+               "article lists, in any order; a level count goes to the earlier shape in the "
+               "menu."),
     "keep": "Formation rule: none. The formation is the one you chose.",
 }
 
 LINES: tuple[str, ...] = (
     NO_RATING, NOT_FORECAST, ABOUT_PICK, *CANNOT_KNOW, *AGREEMENT_SHOWN, COPIED, SQUAD_UNAVAILABLE,
-    STATUS_METHOD, HYPOTHETICAL, NO_FIXTURE, SQUAD_EMPTY, SCHEDULE_DOWN, PRESET_RULE,
+    STATUS_METHOD, HYPOTHETICAL, NO_FIXTURE, SQUAD_EMPTY, SCHEDULE_DOWN, LISTED_UNREAD,
+    PRESET_RULE,
     FAMILY_NOTE, *MISSING.values(),
     *OFF.values(), *REFUSALS.values(), *RULES.values(), *RULE_STATED.values(),
 )
@@ -346,7 +356,7 @@ def rule_label(rule: str, criterion_label: str | None = None) -> str:
 
 RULES_SHORT: dict[str, str] = {
     "first": "First choices",
-    "listed": "Listed first",
+    "listed": "Listed positions",
     "keep": "Keep my formation",
 }
 
@@ -373,9 +383,29 @@ def _others(shapes: Sequence[tuple[str, int | None]]) -> str:
     return ", ".join(f"{shape}: {'—' if n is None else n}" for shape, n in shapes)
 
 
+def _as_many(level: int) -> str:
+    """The levels before ``level`` that two shapes hold as many of: "first choices", "first
+    and second choices", "first, second and third choices"; past that, "choices at each level
+    from the first to the fifth"."""
+    if level <= 4:
+        return f"{listing([nth(n) for n in range(1, level)])} choices"
+    return f"choices at each level from the first to the {nth(level - 1)}"
+
+
+def parted_sentence(shapes: Sequence[str], level: int, theirs: int, mine: int) -> str:
+    """One or more shapes as level on first choices as the picked one, and the level that
+    parts them from it (V4-06, N-G20): "4-2-3-1 has as many first choices, and fewer second
+    choices: 1 to 2." Their count comes first, then the picked shape's."""
+    if theirs >= mine:
+        raise ValueError("the picked shape holds more at the level that parts them")
+    verb = "has" if len(shapes) == 1 else "have"
+    return (f"{listing(list(shapes))} {verb} as many {_as_many(level)}, and fewer "
+            f"{nth(level)} choices: {theirs} to {mine}.")
+
+
 def formation_sentence(*, rule: str, picked: str, value: int | None, chosen: bool,
                        others: Sequence[tuple[str, int | None]], tie: bool = False,
-                       deciding: tuple[int, int, int] | None = None,
+                       parted: Sequence[tuple[str, int, int, int]] = (),
                        criterion_label: str | None = None, slots: int = 11,
                        tied: Sequence[str] = ()) -> str:
     """REC 5.4's formation line: "4-3-3 gives the most positions the first player on their
@@ -383,15 +413,20 @@ def formation_sentence(*, rule: str, picked: str, value: int | None, chosen: boo
     under the rule, ``others`` every other shape's (in menu order, ``None`` where it has no
     XI); ``tie`` where another shape has the same figure and the rule's next count, or the
     menu, decides, and ``tied`` the shapes it is level with (named where given: "Level with
-    4-2-3-1 on every count, it comes earlier in the menu."); ``deciding`` is (the level, the
-    picked shape's count there, the closest other's) where a later level decides the
-    first-choice rule."""
+    4-2-3-1 on every count, it comes earlier in the menu.").
+
+    Under the first-choice rule, ``parted`` names each other shape that gives as many
+    positions their first choice and is parted from the picked shape by a later level, as
+    (shape, that level, its count there, the picked shape's), in menu order (V4-06, N-G20):
+    "4-2-3-1 has as many first choices, and fewer second choices: 1 to 2." Shapes parted at the
+    same level with the same counts share one sentence. Where shapes level on every count
+    follow, the menu sentence names the picked shape, since "it" would no longer be clear."""
     level = f" with {listing(list(tied))}" if tied else ""
     rest = f" ({_others(others)})" if others else ""
     shown = "—" if value is None else str(value)
     if chosen:
         what = {"first": "positions get the first player on their list",
-                "listed": "players are in a position their article lists first"}
+                "listed": "players are in a position their article lists"}
         if rule.startswith("most."):
             return f"You chose {picked}: its eleven hold {shown} for {criterion_label}{rest}."
         noun = what.get(rule, what["first"])
@@ -399,15 +434,17 @@ def formation_sentence(*, rule: str, picked: str, value: int | None, chosen: boo
     if rule == "first":
         head = f"{picked} gives the most positions the first player on their list: {shown} " \
                f"of {slots}{rest}."
-        if deciding is not None:
-            level, mine, theirs = deciding
-            head += (f" Level on that, it gives more positions the {nth(level)} player on "
-                     f"their list: {mine} to {theirs}.")
-        elif tie:
-            head += f" Level{level} on every count, it comes earlier in the menu."
+        groups: dict[tuple[int, int, int], list[str]] = {}
+        for shape, step, theirs, mine in parted:
+            groups.setdefault((step, theirs, mine), []).append(shape)
+        for (step, theirs, mine), shapes in groups.items():
+            head += " " + parted_sentence(shapes, step, theirs, mine)
+        if tie:
+            who = picked if groups else "it"
+            head += f" Level{level} on every count, {who} comes earlier in the menu."
         return head
     if rule == "listed":
-        head = (f"{picked} has the most players in a position their article lists first: "
+        head = (f"{picked} has the most players in a position their article lists: "
                 f"{shown} of {slots}{rest}.")
         return head + (f" Level{level} on that, it comes earlier in the menu." if tie else "")
     head = f"{picked}’s eleven hold the most for {criterion_label}: {shown}{rest}."
@@ -444,8 +481,8 @@ def phrase(criterion: str, *, value: int | bool | None, out_of: int | None = Non
     ``position`` the class letter for ``pos``; ``age`` (years, days) for ``age``; ``asked``
     the N a "last N" criterion asks for, where fewer matches (``window``) were played."""
     if criterion == "pos":
-        return {"A": "his Wikipedia article lists this position first",
-                "B": "his Wikipedia article lists this position, not first",
+        return {"A": "his Wikipedia article lists this position",
+                "B": "his Wikipedia article lists a position next to this one",
                 "C": "from the same line in the squad list",
                 "D": "from another line, which you allowed"}.get(position or "")
     if value is None:
@@ -622,16 +659,18 @@ def versus_noun(criterion: str, *, window: int | None = None, floor: int | None 
     return f"your floor of {floor} on {noun}" if floor is not None else noun
 
 
-CLASS_WORDS = {"A": "whose Wikipedia article lists this position first",
-               "B": "whose Wikipedia article lists this position, not first",
+CLASS_WORDS = {"A": "whose Wikipedia article lists this position",
+               "B": "whose Wikipedia article lists a position next to this one",
                "C": "who is from the same line in the squad list",
                "D": "who is from another line"}
-"""Where the next player stands on listed position, as "ahead of <him>, …" says it."""
+"""Where the next player stands on listed position, as "ahead of <him>, …" says it: the
+product reading's classes (``criteria.PRODUCT_READING``, D02), the article's list read in any
+order."""
 
 
 def versus_position(*, other: str, theirs: str) -> str:
     """What decided it where listed position did: "ahead of Carril, whose Wikipedia article
-    lists this position, not first"."""
+    lists a position next to this one"."""
     return f"ahead of {other}, {CLASS_WORDS[theirs]}"
 
 

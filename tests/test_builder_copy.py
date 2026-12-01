@@ -50,7 +50,8 @@ def clean(text: str) -> None:
 
 def test_every_fixed_line_passes_the_copy_guard():
     for line in (*say.LINES, *card.LINES, *builder.LINES, *say.CLASS_WORDS.values(),
-                 *say.VERSUS_NOUNS.values()):
+                 *say.VERSUS_NOUNS.values(), *c.CLASS_LABELS.values(),
+                 *(text for pair in builder._CLASS_BEHIND.values() for text in pair)):
         clean(line)
     for item in c.CATALOGUE.values():
         clean(item.label)
@@ -97,12 +98,15 @@ def test_every_shape_of_every_sentence_function_passes_the_copy_guard():
                    say.rule_sentence(rule, "Appearances, all competitions")]
         for chosen in (False, True):
             for tie in (False, True):
-                shapes.append(say.formation_sentence(
-                    rule="first" if rule == "keep" else rule, picked="4-3-3", value=10,
-                    chosen=chosen, others=[("4-2-3-1", 9), ("4-4-2", None)], tie=tie,
-                    tied=("4-2-3-1",) if tie else (),
-                    deciding=(2, 1, 0) if rule == "first" and not tie else None,
-                    criterion_label="Goals, all competitions"))
+                for parted in ((), (("4-2-3-1", 2, 1, 2),),
+                               (("4-2-3-1", 2, 0, 1), ("4-4-2", 2, 0, 1), ("3-5-2", 3, 0, 1)),
+                               (("4-4-2", 5, 0, 2),)):
+                    shapes.append(say.formation_sentence(
+                        rule="first" if rule == "keep" else rule, picked="4-3-3", value=10,
+                        chosen=chosen, others=[("4-2-3-1", 9), ("4-4-2", None)], tie=tie,
+                        tied=("4-2-3-1",) if tie else (),
+                        parted=parted if rule == "first" else (),
+                        criterion_label="Goals, all competitions"))
     shapes.append(say.lock_absent("4-2-3-1", ["RCM", "LW"]))
     shapes += [say.formation_unpicked("4-3-3", locked=locked) for locked in (False, True)]
     for item in c.CATALOGUE.values():
@@ -400,6 +404,72 @@ def test_a_floor_that_decides_reads_as_a_yes_or_no():
     # The count form is unchanged where no floor decides.
     assert say.versus_sentence(other="Medio", noun="goals in all competitions", mine="3",
                                theirs="1") == "ahead of Medio on goals in all competitions: 3 to 1"
+
+
+def _strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _strings(item)
+
+
+def test_every_sentence_that_names_a_class_reads_the_product_reading(replies):
+    """Phase W decision D02: listed position reads every position an article lists, so no
+    reply names a class by "first" or "not first"; every Why that holds listed position says
+    the product's words for the class the board shows, and every label is the served one."""
+    first = re.compile(r"\blists? (this|a) position\b[^.;]*\bfirst\b|\bnot first\b", re.I)
+    named = 0
+    for path, reply in replies.items():
+        for text in _strings(reply):
+            assert not first.search(text), (path, text)
+        for entry in reply.get("xi") or ():
+            cls = entry.get("position_class")
+            if not cls or "class_label" not in entry:
+                continue
+            assert entry["class_label"] == c.CLASS_LABELS[cls], (path, entry["slot"])
+            why = entry.get("why") or {}
+            if any(row["criterion"] == "pos" for row in why.get("facts", ())):
+                assert say.phrase("pos", value=None, position=cls) in why["sentence"]
+                named += 1
+    assert named >= 100
+
+
+def test_the_formation_line_says_what_parts_each_shape_level_on_first_choices():
+    """V4-06's sentence (N-G20): the shapes as level on first choices are named, with the
+    level that parts each from the picked shape (theirs to the pick's), grouped where both
+    agree; level on every count keeps today's words, naming the pick where another sentence
+    stands between."""
+    head = ("4-3-3 gives the most positions the first player on their list: 9 of 11 "
+            "(4-2-3-1: 9, 4-4-2: 9, 3-5-2: 9).")
+
+    def line(parted=(), tied=()):
+        return say.formation_sentence(
+            rule="first", picked="4-3-3", value=9, chosen=False,
+            others=[("4-2-3-1", 9), ("4-4-2", 9), ("3-5-2", 9)], tie=bool(tied),
+            tied=tied, parted=parted)
+
+    assert line(tied=("4-4-2", "3-5-2")) == (
+        head + " Level with 4-4-2 and 3-5-2 on every count, it comes earlier in the menu.")
+    assert line(parted=(("4-2-3-1", 2, 1, 2),), tied=("4-4-2", "3-5-2")) == (
+        head + " 4-2-3-1 has as many first choices, and fewer second choices: 1 to 2. "
+        "Level with 4-4-2 and 3-5-2 on every count, 4-3-3 comes earlier in the menu.")
+    assert line(parted=(("4-2-3-1", 3, 0, 1), ("4-4-2", 3, 0, 1), ("3-5-2", 2, 1, 2))) == (
+        head + " 4-2-3-1 and 4-4-2 have as many first and second choices, and fewer third "
+        "choices: 0 to 1. 3-5-2 has as many first choices, and fewer second choices: 1 to 2.")
+    assert line(parted=(("4-2-3-1", 4, 0, 1),)).endswith(
+        " 4-2-3-1 has as many first, second and third choices, and fewer fourth choices: "
+        "0 to 1.")
+    assert line(parted=(("4-2-3-1", 6, 0, 1),)).endswith(
+        " 4-2-3-1 has as many choices at each level from the first to the fifth, and fewer "
+        "sixth choices: 0 to 1.")
+    with pytest.raises(ValueError):
+        line(parted=(("4-2-3-1", 2, 2, 1),))      # the picked shape is never behind
+    for text in (line(parted=(("4-2-3-1", 2, 1, 2),)), line(tied=("4-4-2",))):
+        clean(text)
 
 
 def test_an_off_line_holds_one_colon():

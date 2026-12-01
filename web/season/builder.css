@@ -126,6 +126,20 @@
     min-width: 0;
   }
 
+  /* V4-05: each step sits in a fold (details.bd-fold) whose summary says what is chosen. From
+     641 px the summary is not drawn and the step shows as it always has (the HTML holds it
+     open); on a phone the folds come under the board (the phone's block, below). */
+  .bd-fold {
+    min-width: 0;
+  }
+
+  @media (min-width: 641px) {
+    .bd-fold > .bd-fold-summary,
+    .bd-controls > .bd-fold-note {
+      display: none;
+    }
+  }
+
   /* From 1100 px the two steps share one surface, each step's name in a column of its own
      beside its controls, so the board starts higher on a laptop screen. */
   @media (min-width: 1100px) {
@@ -142,7 +156,7 @@
       box-shadow: var(--shadow-1);
     }
 
-    .bd-controls > .bd-control {
+    .bd-controls > .bd-fold > .bd-control {
       grid-template-columns: 132px minmax(0, 1fr);
       column-gap: var(--space-5);
       align-items: start;
@@ -153,11 +167,11 @@
       box-shadow: none;
     }
 
-    .bd-controls > .bd-control + .bd-control {
+    .bd-controls > .bd-fold + .bd-fold > .bd-control {
       border-top: 1px solid var(--border);
     }
 
-    .bd-controls > .bd-control > .bd-step {
+    .bd-controls > .bd-fold > .bd-control > .bd-step {
       min-height: 44px;
     }
 
@@ -420,7 +434,8 @@
     box-shadow: 0 0 0 calc(var(--focus-width) * 2) var(--focus-outer);
   }
 
-  .bd-note-hypothetical {
+  .bd-note-hypothetical,
+  .bd-fold-note {
     padding: var(--space-2) var(--space-3);
     border-left: 3px solid var(--accent);
     border-radius: var(--radius-control);
@@ -880,6 +895,26 @@
     color: var(--pitch-text);
     font: var(--weight-bold) var(--text-2xl) / 1 var(--font-display);
     letter-spacing: 0.02em;
+  }
+
+  .bd-status-short {
+    display: none;
+  }
+
+  /* A narrow phone shows the rule's short name (the long one stays for a screen reader). */
+  @media (max-width: 360px) {
+    .bd-status-long {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .bd-status-short {
+      display: inline;
+    }
   }
 
   .bd-status {
@@ -3218,7 +3253,185 @@
 
   /* ------------------------------------------------------------ phones */
 
+  /* V4-05: on a phone the first screen is the answer, its buttons and the board with its
+     pitch; the opponent and the criteria come under the board as two summaries that open in
+     place. The header, the layout and the primary column give their parts to the page's own
+     column, so the steps can follow the board; builder.js moves them there in the page too, so
+     the keyboard meets them in the order they are drawn. */
   @media (max-width: 640px) {
+    .bd-page {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .bd-page > .bd-header,
+    .bd-page > .bd-layout,
+    .bd-layout > .bd-primary,
+    .bd-header > .bd-page-controls {
+      display: contents;
+    }
+
+    .bd-header > *,
+    .bd-page-controls > * {
+      margin: 0 0 var(--space-3);
+    }
+
+    .bd-header > .page-scope {
+      margin-bottom: var(--space-2);
+    }
+
+    .bd-header > .bd-actions {
+      margin-bottom: var(--space-5);
+    }
+
+    .bd-page .bd-controls {
+      order: 1;
+      margin: var(--space-4) 0 0;
+    }
+
+    .bd-primary > :not(.bd-stage):not(.bd-controls),
+    .bd-page .bd-more-list,
+    .bd-page > .season-freshness,
+    .bd-page > .page-about {
+      order: 2;
+    }
+
+    .bd-primary > :not(.bd-stage):not(.bd-controls),
+    .bd-page .bd-more-list {
+      margin-top: var(--space-6);
+    }
+
+    .bd-page .bd-controls:has(> .bd-fold) {
+      gap: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      background: var(--surface-1);
+      box-shadow: var(--shadow-1);
+    }
+
+    .bd-fold + .bd-fold {
+      border-top: 1px solid var(--border);
+    }
+
+    .bd-fold .bd-note-hypothetical {
+      display: none;
+    }
+
+    .bd-controls > .bd-fold-note {
+      margin: 0 var(--space-3) var(--space-3);
+    }
+
+    .bd-fold-summary {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--space-3);
+      min-height: 64px;
+      padding: var(--space-3) var(--space-4);
+      border-radius: var(--radius-card);
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .bd-fold-summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .bd-fold-text {
+      display: grid;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .bd-fold-name {
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
+      letter-spacing: var(--tracking-eyebrow);
+    }
+
+    .bd-fold-value {
+      overflow: hidden;
+      color: var(--text);
+      font-size: var(--text-md);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-tight);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bd-fold-icon-box {
+      display: inline-grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-chip);
+      background: var(--surface-2);
+      color: var(--text-muted);
+    }
+
+    .bd-fold-icon-box .bd-icon {
+      width: 18px;
+      height: 18px;
+    }
+
+    .bd-fold-act {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      color: var(--link);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-semibold);
+    }
+
+    .bd-fold-sep {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .bd-fold-chevron {
+      width: 18px;
+      height: 18px;
+      transition: transform var(--duration-base) var(--ease);
+    }
+
+    .bd-fold[open] > .bd-fold-summary .bd-fold-chevron {
+      transform: rotate(180deg);
+    }
+
+    .bd-fold:not([open]) .bd-fold-close,
+    .bd-fold[open] .bd-fold-change {
+      display: none;
+    }
+
+    .bd-fold > .bd-control {
+      padding: 0 var(--space-4) var(--space-4);
+      border: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+
+    /* The summary names the step: its numbered heading stays for a screen reader. */
+    .bd-fold > .bd-control > .bd-step {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The board comes first on a phone: its bar names it without the step's number. */
+    .bd-board .bd-step-n {
+      display: none;
+    }
+
     .bd-actions > .ui-btn {
       flex: 1 1 0;
       min-width: 0;
@@ -3293,17 +3506,55 @@
       padding-left: 0;
     }
 
+    /* The board's bar in two rows, so the pitch starts higher: the shape and its menu, then
+       the rule that chose it. The step's name stays for a screen reader. */
     .bd-board-bar {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-2) var(--space-3);
       padding: var(--space-3);
     }
 
-    .bd-shape-form,
+    .bd-board-bar > .ln-board-title {
+      display: contents;
+    }
+
+    .bd-board-bar .bd-step {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .bd-board-bar .bd-shape-name {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .bd-board-bar > .bd-shape-form {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: end;
+      max-width: 100%;
+    }
+
+    .bd-board-bar .bd-status {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-self: start;
+    }
+
     .bd-shape-field {
-      width: 100%;
+      max-width: 100%;
     }
 
     .bd-shape-field select {
       flex: 1;
+      min-width: 0;
+      max-width: 100%;
       min-height: var(--target-touch);
     }
 

@@ -365,6 +365,14 @@ async function enter(page, control) {
   return focusNow(page);
 }
 
+// V4-05: a step folded under the board on a phone (#bd-fold-opponent, #bd-fold-criteria),
+// opened as a reader opens it; from 641 px it is always open and its summary is not drawn.
+async function openFold(page, key) {
+  const fold = page.locator(`#bd-fold-${key}`);
+  if (!(await fold.evaluate(box => box.open))) await fold.locator(':scope > summary').click();
+  await expect(fold).toHaveAttribute('open', '');
+}
+
 async function openAdjust(page) {
   const adjust = page.locator('#bd-adjust');
   if (!(await adjust.evaluate(box => box.open))) await adjust.locator(':scope > summary').click();
@@ -458,8 +466,9 @@ test('on a phone the list, another club and a replay pass the gates, nothing ove
   for (const path of [PATH + '?list=LB', PATH + '?match=200003']) await warm(page, path);
   const states = {
     list: async p => { await p.goto(PATH + '?list=LB#bd-lists'); },
-    another: async p => { await p.goto(PATH); await p.locator('details.bd-another > summary').click(); },
-    past: async p => { await p.goto(PATH); await p.locator('details.bd-past > summary').click(); },
+    // V4-05: on a phone the opponent's step is folded under the board; it opens first.
+    another: async p => { await p.goto(PATH); await openFold(p, 'opponent'); await p.locator('details.bd-another > summary').click(); },
+    past: async p => { await p.goto(PATH); await openFold(p, 'opponent'); await p.locator('details.bd-past > summary').click(); },
     replay: async p => { await p.goto(PATH + '?match=200003'); },
   };
   for (const [name, open] of Object.entries(states)) {
@@ -532,4 +541,97 @@ test('a disclosure sent empty is asked for once when it opens, and filled', asyn
   await page.locator('#bd-probe-2 > summary').click();
   await expect(page.locator('#bd-probe-2 .probe-body-2 .probe-part')).toHaveText('The part.');
   expect(asked).toBe(2);
+});
+
+// V4-05 (Phase W): on a phone (640 px and below) the first screen is the answer, its buttons
+// and then the board with its pitch; the opponent and the criteria come under the board as two
+// closed summaries ("Opponent: Norte, home · Change", "Criteria: Season use · Change") that
+// open in place, in the keyboard's and a screen reader's order too. Desktop is unchanged.
+test('V4-05: on a phone the board follows the answer; the opponent and the criteria fold under it', async ({ page }) => {
+  const errors = watch(page);
+  await warm(page, PATH);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(PATH);
+  await gates.settle(page);
+  // The pitch starts within the first screen, above the phone's tab bar.
+  const pitch = await page.locator('.bd-slots').boundingBox();
+  const bar = await page.locator('.site-nav').boundingBox();
+  expect(pitch.y).toBeLessThan(Math.min(844, bar.y) - 160);
+  const opponent = page.locator('#bd-fold-opponent');
+  const criteria = page.locator('#bd-fold-criteria');
+  await expect(opponent.locator(':scope > summary')).toHaveAccessibleName('Opponent: Norte, home · Change');
+  await expect(criteria.locator(':scope > summary')).toHaveAccessibleName('Criteria: Season use · Change');
+  for (const fold of [opponent, criteria]) {
+    expect(await fold.evaluate(box => box.open)).toBe(false);
+    await expect(fold.locator(':scope > summary')).toBeVisible();
+  }
+  await expect(page.locator('.bd-fixtures')).toBeHidden();
+  await expect(page.locator('.bd-presets')).toBeHidden();
+  // Under the board, in the page's order (what a keyboard and a screen reader follow).
+  const order = await page.evaluate(() => {
+    const board = document.querySelector('.bd-board');
+    const fold = document.querySelector('#bd-fold-opponent');
+    const after = Boolean(board.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return { after, gap: Math.round(fold.getBoundingClientRect().top - board.getBoundingClientRect().bottom) };
+  });
+  expect(order.after).toBe(true);
+  expect(order.gap).toBeGreaterThanOrEqual(0);
+  // The keyboard reaches the board before the summaries.
+  await page.locator('[data-bd-save]').focus();
+  const reached = [];
+  for (let step = 0; step < 40 && !reached.includes('fold'); step++) {
+    await page.keyboard.press('Tab');
+    reached.push(await page.evaluate(() => {
+      const el = document.activeElement;
+      if (el.closest('.bd-board')) return 'board';
+      if (el.closest('.bd-fold')) return 'fold';
+      return 'other';
+    }));
+  }
+  expect(reached.indexOf('board')).toBeGreaterThanOrEqual(0);
+  expect(reached.indexOf('board')).toBeLessThan(reached.indexOf('fold'));
+  // A summary opens in place with the keyboard, says so, and a choice in it is the server's.
+  await opponent.locator(':scope > summary').focus();
+  await page.keyboard.press('Enter');
+  expect(await opponent.evaluate(box => box.open)).toBe(true);
+  await expect(page.locator('.bd-fixtures')).toBeVisible();
+  await expect(opponent.locator(':scope > summary')).toHaveAccessibleName('Opponent: Norte, home · Close');
+  await page.locator('.bd-fixtures .bd-fixture').nth(1).click();
+  await expect(page.locator('main .page-answer')).toContainText('Against Norte away on Sun 6 Dec');
+  await expect(page.locator('#bd-fold-opponent > summary')).toHaveAccessibleName(/^Opponent: Norte, away · /);
+  await expect(page.locator('#bd-fold-criteria')).not.toHaveAttribute('open', '');
+  await page.locator('#bd-fold-criteria > summary').click();
+  await page.locator('.bd-preset', { hasText: 'Goals' }).click();
+  await expect(page.locator('#bd-fold-criteria > summary')).toHaveAccessibleName(/^Criteria: Goals · /);
+  // Desktop is unchanged: the two steps open above the board, no summary drawn.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(PATH);
+  await gates.settle(page);
+  await expect(page.locator('#bd-fold-opponent > summary')).toBeHidden();
+  await expect(page.locator('.bd-fixtures')).toBeVisible();
+  await expect(page.locator('.bd-presets')).toBeVisible();
+  const top = await page.evaluate(() => ({
+    controls: document.querySelector('.bd-controls').getBoundingClientRect().bottom,
+    board: document.querySelector('.bd-board').getBoundingClientRect().top,
+  }));
+  expect(top.controls).toBeLessThan(top.board);
+  expect(errors).toEqual([]);
+});
+
+test('V4-05: with script off a phone still has the board first and both steps under it', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(PATH);
+  const pitch = await page.locator('.bd-slots').boundingBox();
+  expect(pitch.y).toBeLessThan(844 - 160);
+  const board = await page.locator('.bd-board').boundingBox();
+  const fold = await page.locator('#bd-fold-opponent > summary').boundingBox();
+  expect(fold.y).toBeGreaterThan(board.y + board.height - 1);
+  // Each step works without script: its summary opens it, a choice is an ordinary link.
+  const criteria = page.locator('#bd-fold-criteria');
+  if (!(await criteria.evaluate(box => box.open))) await criteria.locator(':scope > summary').click();
+  await page.locator('.bd-preset', { hasText: 'Goals' }).click();
+  await expect(page).toHaveURL(/\/lineup\/builder\?preset=goals$/);
+  await expect(page.locator('main .page-answer')).toContainText('the criteria of “Goals” pick');
+  await context.close();
 });

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import inspect
 
+import httpx
 import pytest
 import test_builder_api as api
 from fastapi.testclient import TestClient
@@ -209,7 +210,7 @@ def body(client, path):
 
 
 def test_every_product_path_reads_the_product_reading(site, spied):
-    for path in ("/pick", "/pick?formation=4-4-2&rule=listed", "/list?slot=RCM",
+    for path in ("/pick", "/pick?rule=listed", "/list?slot=RCM",
                  "/ties", "/check?xi=1-2-3-4-5-6-8-14-7-9-19", "/pick?allow=line"):
         spied.clear()
         body(site, path)
@@ -229,7 +230,7 @@ def test_a_player_whose_exact_fit_is_listed_second_reads_lists_this_position(sit
                if p["short"] == "Volante")
     assert (row["class"], row["class_label"]) == ("A", "Lists this position")
     check = body(site, "/check?xi=1-2-3-4-5-6-8-14-7-9-19")
-    assert next(r for r in check["xi"] if r["slot"] == "RCM")["position_class"] == "A"
+    assert next(r for r in check["slots"] if r["slot"] == "RCM")["position_class"] == "A"
 
 
 def test_no_served_class_word_says_first_where_the_order_no_longer_decides(site):
@@ -251,25 +252,22 @@ def test_no_served_class_word_says_first_where_the_order_no_longer_decides(site)
     assert scan_labels(words) == []
     for path in ("/pick", "/pick?rule=listed", "/list?slot=LW", "/ties", "/options",
                  "/facts"):
-        reply = body(site, path)
-        found = []
+        for text in strings(body(site, path)):
+            assert "lists this position first" not in text.lower(), (path, text)
+            assert "not first" not in text.lower(), (path, text)
+            assert "article lists first" not in text.lower(), (path, text)
 
-        def walk(node):
-            if isinstance(node, dict):
-                for key, value in node.items():
-                    if key in ("class_label", "label", "sentence", "text", "direction",
-                               "rule_label", "rule_sentence", "definition"):
-                        found.append(value)
-                    walk(value)
-            elif isinstance(node, list):
-                for item in node:
-                    walk(item)
-        walk(reply)
-        for text in found:
-            if isinstance(text, str):
-                assert "lists this position first" not in text.lower(), (path, text)
-                assert "not first" not in text.lower(), (path, text)
-                assert "article lists first" not in text.lower(), (path, text)
+
+def strings(node):
+    """Every string a reply holds, keys aside."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from strings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from strings(item)
 
 
 def test_the_criterion_the_presets_and_about_say_the_list_is_read_in_any_order():
@@ -280,6 +278,43 @@ def test_the_criterion_the_presets_and_about_say_the_list_is_read_in_any_order()
     assert c.AMENDED_LINE.endswith("the figures above are for the presets as registered.")
     assert c.AMENDED_LINE in say.AGREEMENT_SHOWN
     assert scan_labels([definition, c.PRESET_RULE, c.AMENDED_LINE]) == []
+
+
+class NoArticles(api.Wiki):
+    """Wikipedia answers the season article but asks this site to wait for the players'
+    articles (their infoboxes hold the listed positions), as it did on 1 December."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("rvprop") == "content":
+            self.requests += 1
+            return httpx.Response(429, headers={"retry-after": "30"})
+        return super().__call__(request)
+
+
+def test_with_the_players_articles_unread_the_reply_says_no_position_is_known(monkeypatch):
+    """Found on the real-data walk (1 December): while Wikipedia refused the players'
+    articles, no squad player had a listed position, every list went by the squad group, and
+    the pick put a left-back at right centre-back with no line saying why; it was served for
+    the builder's hour. The reply now says listed positions can't be read, and is partial: half
+    a minute at the CDN and never kept."""
+    offline(monkeypatch)
+    with TestClient(app_for(world(), mediawiki=NoArticles())) as client:
+        reply = client.get(B + "/pick", follow_redirects=False)
+        assert reply.status_code == 200, reply.text
+        found = reply.json()
+        assert {x["position_class"] for x in found["xi"]} == {"C"}
+        assert found["freshness"]["partial"] is True
+        assert say.LISTED_UNREAD in found["freshness"]["lines"]
+        assert reply.headers["vercel-cdn-cache-control"].startswith("s-maxage=30")
+        listing = client.get(B + "/list?slot=LCM").json()
+        assert listing["levels"] and all(p["class"] == "C" for level in listing["levels"]
+                                         for p in level["players"])
+    assert scan_labels([say.LISTED_UNREAD]) == []
+    offline(monkeypatch)
+    with TestClient(app_for(world())) as client:
+        found = client.get(B + "/pick").json()
+        assert say.LISTED_UNREAD not in found["freshness"]["lines"]
+        assert found["freshness"]["partial"] is False
 
 
 # ------------------------------------------------------------------ E-14 keeps its reading
