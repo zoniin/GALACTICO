@@ -73,6 +73,7 @@ from ..keys import fold as _fold
 from ..model import Freshness, GoalEvent, Match, Table, TeamRef, View, to_json
 from . import Season, season
 from . import matches_copy as copy
+from .match import NO_BUILDER, BuilderLinks, builder_action, builder_links
 
 __all__ = [
     "router", "PAGE", "PATHS", "CAP", "BEFORE", "AFTER", "POLL_MS", "FILTERS", "Asked",
@@ -586,8 +587,9 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
     state = http.settled(reads.day, http.day_state(rows, now))
     if reads.partial:
         state = "degraded"
-    about = [*copy.sources_line(credits), copy.IN_PLAY_LINE, copy.DAYS_LINE, copy.DOT_LINE,
-             copy.ORDER, copy.IN_PLAY_ORDER, copy.FOLLOWING_LINE, copy.LACKS]
+    # The answer first, whole: a phone draws it in two lines (X-07).
+    about = [answer.sentence, *copy.sources_line(credits), copy.IN_PLAY_LINE, copy.DAYS_LINE,
+             copy.DOT_LINE, copy.ORDER, copy.IN_PLAY_ORDER, copy.FOLLOWING_LINE, copy.LACKS]
     first, last_day = _season_bounds(today)
     announce = _announce(rows, asked.seen, events_by_match or {}) if asked.seen else ""
     return Composed(
@@ -616,6 +618,9 @@ _CALENDAR = ('<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rec
 _LINK = ('<svg class="page-copy-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false">'
          '<path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1 1"/>'
          '<path d="M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1"/></svg>')
+_PITCH = ('<svg class="mh-action-icon" viewBox="0 0 20 20" aria-hidden="true" '
+          'focusable="false"><rect x="3" y="2.5" width="14" height="15" rx="1.5"/>'
+          '<path d="M3 10h14"/><circle cx="10" cy="10" r="2.4"/></svg>')
 _STAR = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.6l2.6 '
          '5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>')
 _CHEVRON = ('<svg class="mh-group-chevron" viewBox="0 0 20 20" aria-hidden="true" '
@@ -694,6 +699,14 @@ def following_body(c: Composed, *, edit: str | None = None) -> str:
     """The Following section's inside: its heading row and its rows, or its empty line (the
     panel the browser swaps in for a reader's own list)."""
     extra = (f'<a class="mh-section-link" href="{ui.e(edit)}">Edit</a>' if edit else "")
+    if not c.following and not c.following_next:
+        # X-07 (craft-02): an empty Following is one line (its name, its line, Edit), not a
+        # heading over a box: on a phone the day's rows come into the first screen.
+        return (f'<div class="mh-following-line">{_STAR}<h2 class="sr-only" '
+                f'id="mh-following-title">{ui.e(copy.FOLLOWING)}</h2><span '
+                f'class="mh-following-label" aria-hidden="true">{ui.e(copy.FOLLOWING)}</span>'
+                f'<p class="mh-following-empty">{ui.e(c.following_empty or "")}</p>'
+                f"{extra}</div>")
     head = _head("mh-following-title", copy.FOLLOWING,
                  len(c.following) if c.following else None, extra=extra)
     if c.following:
@@ -815,7 +828,9 @@ def _groups(c: Composed) -> str:
             f'<details class="mh-group-box" open data-kit-persist="matches-group:'
             f'{ui.e(group.slug)}"{fold}><summary class="mh-group-head">'
             f'<span class="mh-group-name">{ui.e(group.name)}</span>{round_}'
-            f'<span class="mh-group-count">{ui.e(copy.count_line(len(group.matches)))}</span>'
+            f'<span class="mh-group-count">{len(group.matches)}<span class="mh-group-count-word">'
+            f' {ui.e(copy.count_word(len(group.matches)))}</span><span class="sr-only '
+            f'mh-group-count-sr"> {ui.e(copy.count_word(len(group.matches)))}</span></span>'
             f"{_CHEVRON}</summary>{note}{rows}</details>{link}</section>")
     return "".join(out)
 
@@ -854,7 +869,7 @@ def board(c: Composed, *, edit: str | None = None) -> str:
     return f'<div class="mh-board" id="mh-board"{live}>{said}{lists}{order}</div>'
 
 
-def _rail(c: Composed) -> str:
+def _rail(c: Composed, builder: BuilderLinks = NO_BUILDER) -> str:
     parts = []
     if c.rail_match is not None:
         madrid = next((side for side in (c.rail_match.home, c.rail_match.away)
@@ -865,6 +880,12 @@ def _rail(c: Composed) -> str:
         else:
             card = ui.next_match(c.rail_match, team=madrid, links=c.links)
             title = copy.RAIL_NEXT
+            # X-03 (PR 7.1, 6.5): Real Madrid's next match leads into the builder, against
+            # that fixture, where the app serves it.
+            action = builder_action(c.rail_match, today=c.today, served=builder)
+            if action is not None:
+                card += (f'<a class="ui-btn mh-rail-builder" href="{ui.e(action[1])}">{_PITCH}'
+                         f"{ui.e(action[0])}</a>")
         parts.append(f'<section class="season-section mh-rail-next" '
                      f'aria-labelledby="mh-rail-next-title"><div class="season-section-head">'
                      f'<h2 id="mh-rail-next-title">{ui.e(title)}</h2></div>{card}</section>')
@@ -885,14 +906,20 @@ def _scope(c: Composed) -> str:
     if c.asked.day == c.today:
         words = f"Today · {words}"
     elif c.asked.day.year != c.today.year:
-        words = f"{words} {c.asked.day.year}"
+        # Another year's day: its year is said nowhere else, so a phone keeps this line
+        # (X-07 drops it there otherwise: the strip says the day).
+        return f'<p class="page-scope" data-year>{ui.e(f"{words} {c.asked.day.year}")}</p>'
     return f'<p class="page-scope">{ui.e(words)}</p>'
 
 
-def slots(c: Composed, *, edit: str | None = None) -> dict[str, str]:
+def slots(c: Composed, *, edit: str | None = None,
+          builder: BuilderLinks = NO_BUILDER) -> dict[str, str]:
     """The template's slots (P0-B R3), in its order."""
-    copy_link = ('<button type="button" class="ui-btn page-copy" data-kit-copy hidden>'
-                 f"{_LINK}Copy link</button>")
+    # Drawn from the first frame (X-07, perf-01: shown by the script, it moved the page), and
+    # not drawn without the script (``:root:not(.js)``, ``scripting: none``); on a phone it
+    # is the icon on the H1's line, its words its name.
+    copy_link = ('<button type="button" class="ui-btn page-copy" data-kit-copy>'
+                 f'{_LINK}<span class="page-copy-text">Copy link</span></button>')
     return {
         "scope": _scope(c),
         "title": copy.TITLE,
@@ -901,7 +928,7 @@ def slots(c: Composed, *, edit: str | None = None) -> dict[str, str]:
         "controls": _date_strip(c) + _filter_strip(c),
         "primary": board(c, edit=edit),
         "tabs": "",
-        "rail": _rail(c),
+        "rail": _rail(c, builder),
         "freshness": ui.freshness_line(c.freshness),
         "about": ui.about(c.about),
     }
@@ -1057,7 +1084,8 @@ async def page(request: Request, context: Season) -> Response:
         return _unavailable_page(request, context, _source_name(context))
     if composed is None:
         return _missing_page(request, context, missing or "", asked.day)
-    html = render(request, slots(composed, edit=_edit(request)),
+    html = render(request, slots(composed, edit=_edit(request),
+                                 builder=builder_links(request.app)),
                   description=composed.answer.sentence, sources=_sources(composed.credits),
                   canonical=_href("/", wanted))
     return http.html(html, composed.state, private=context.private)

@@ -276,7 +276,6 @@
     all(main, '[data-bd-save], [data-bd-swap], [data-bd-close]').forEach(function (node) {
       node.hidden = false;
     });
-    chosenInView(main);
     // Undo shows once there is a change to undo (the history of this visit).
     var undo = main.querySelector('[data-bd-undo]');
     if (undo) {
@@ -306,60 +305,22 @@
     shortNames(main);
   }
 
-  // The chosen opponent in view in its row (a phone scrolls the row sideways; a replay's card
-  // is last). A row in a closed fold has no size yet: it is brought into view when it opens.
-  function chosenInView(root) {
-    all(root, '.bd-fixtures').forEach(function (row) {
-      var current = row.querySelector('[aria-current="true"]');
-      if (!current) return;
-      var box = row.getBoundingClientRect();
-      if (!box.width) return;
-      var card = (current.closest('.bd-fixture-item') || current).getBoundingClientRect();
-      if (card.right > box.right) row.scrollLeft += card.right - box.right + 8;
-      else if (card.left < box.left) row.scrollLeft -= box.left - card.left + 8;
-    });
-  }
+  // ---------------------------------------------------------------- the two steps (V4-05, X-02)
 
-  // ---------------------------------------------------------------- the phone's order (V4-05)
-
-  // On a phone (640 px and below) the board comes straight after the answer and its buttons,
-  // and the opponent and the criteria come under it, each closed behind the server's summary
-  // line ("Opponent: Norte, home · Change"). The style sheet draws that order whatever the
-  // script does; this puts the two steps there in the page as well, so the keyboard and a
-  // screen reader meet them in the order they are seen, and closes them, keeping open the ones
-  // the reader had open before a view was swapped in (`open`, their ids) or that hold focus.
-  // From 641 px the steps go back to the header, open, as they always were.
-  var FOLDED = '(max-width: 640px)';
-
-  function folded() {
-    return Boolean(window.matchMedia && window.matchMedia(FOLDED).matches);
-  }
-
+  // The opponent and the criteria sit with the board, each closed behind the server's summary
+  // line ("Opponent: Norte, home · Change"): beside it from 1100 px, above Why, and under it
+  // below (the server writes them there, so the keyboard and a screen reader meet them in the
+  // order they are drawn, with script or without). A view swapped in keeps open the ones the
+  // reader had open (`open`, their ids), or that hold focus or the address's target.
   function arrange(open) {
     var controls = main.querySelector('[data-bd-controls]');
     if (!controls) return;
-    var stage = main.querySelector('.bd-stage');
-    var home = main.querySelector('.bd-page-controls');
-    var folds = all(controls, 'details[data-bd-fold]');
-    if (folded() && stage) {
-      if (stage.nextElementSibling !== controls) stage.after(controls);
-      var target = window.location.hash.length > 1
-        ? document.getElementById(window.location.hash.slice(1)) : null;
-      folds.forEach(function (box) {
-        box.open = (open || []).indexOf(box.id) >= 0 || box.contains(document.activeElement) ||
-          Boolean(target && box.contains(target) && !(open && open.length));
-      });
-    } else {
-      if (home && controls.parentNode !== home) home.appendChild(controls);
-      folds.forEach(function (box) { box.open = true; });
-    }
-  }
-
-  if (window.matchMedia) {
-    var foldQuery = window.matchMedia(FOLDED);
-    var refold = function () { arrange([]); chosenInView(main); };
-    if (foldQuery.addEventListener) foldQuery.addEventListener('change', refold);
-    else if (foldQuery.addListener) foldQuery.addListener(refold);
+    var target = window.location.hash.length > 1
+      ? document.getElementById(window.location.hash.slice(1)) : null;
+    all(controls, 'details[data-bd-fold]').forEach(function (box) {
+      box.open = (open || []).indexOf(box.id) >= 0 || box.contains(document.activeElement) ||
+        Boolean(target && box.contains(target) && !(open && open.length));
+    });
   }
 
   // ---------------------------------------------------------------- selecting a plate
@@ -807,7 +768,6 @@
     if (!box.matches || !box.open) return;
     if (box.matches('details#bd-lists, details#bd-ties')) lazy(box);
     if (box.matches('details')) lazyPart(box);
-    if (box.matches('details[data-bd-fold]')) chosenInView(box);
   }, true);
 
   // A click outside an open popover closes it.

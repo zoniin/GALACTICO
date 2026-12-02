@@ -56,7 +56,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Literal
 
@@ -81,7 +81,7 @@ __all__ = [
     "Form", "FormResult", "Record", "H2H", "Place", "MatchdayPlaces", "TeamPlace",
     "TeamGoal", "Period", "GoalPeriods", "Margin", "Largest", "DaysSince",
     "cutoff", "day_of", "counted", "outcome", "same_club", "dedupe",
-    "table", "form", "h2h", "record", "positions_by_matchday", "team_places",
+    "table", "unsettled", "form", "h2h", "record", "positions_by_matchday", "team_places",
     "team_goals", "goal_periods", "largest", "days_since",
 ]
 
@@ -583,13 +583,38 @@ def table(matches: Iterable[Match], *, view: TableView,
                  order=DERIVED_ORDER, derived=True, sources=_sources(used))
 
 
+def unsettled(source: Table, settled: Table,
+              clubs: Iterable[str | TeamRef] = ()) -> tuple[TeamRef, ...]:
+    """The clubs whose row in ``source`` (a source's own table) differs from their row in
+    ``settled`` (``table`` worked out from the counted results) in matches played, goals for
+    or goals against: the source's table counts a result the rows don't hold as finished (a
+    match in play, X-01), or not yet one they do (the minutes after a finish). Only the
+    clubs in ``clubs`` are compared where it names any; a club ``settled`` doesn't hold is
+    not compared. Points are not compared: a deduction the source applies is not a
+    difference in results."""
+    watch = [_club(club) for club in clubs]
+    found = []
+    for row in source.rows:
+        if watch and not any(_same(row.team, club) for club in watch):
+            continue
+        mine = next((r for r in settled.rows if _same(r.team, row.team)), None)
+        if mine is None:
+            continue
+        if (row.played, row.goals_for, row.goals_against) != (
+                mine.played, mine.goals_for, mine.goals_against):
+            found.append(row.team)
+    return tuple(found)
+
+
 def positions_by_matchday(slug: str, matches: Iterable[Match], *,
                           stage: str | None = None) -> tuple[MatchdayPlaces, ...]:
     """Each club's position after each matchday (PR 6.5), by matchday.
 
     A matchday's point is the derived table (``table``, view ``"after"``) on the day of its
     last counted result, over every counted result of the competition (``stage`` keeps one
-    stage) on or before that day. A matchday with no counted result has no point. Only a
+    stage) on or before that day. A matchday with no counted result has no point, and nor
+    does one with fewer than half its matches counted (X-04: two matches of matchday 23
+    brought forward to 2 December would chart "after matchday 23" in December). Only a
     league or a league phase has matchdays to chart; any other competition is refused."""
     config = BY_SLUG.get(slug)
     if config is None or config.kind not in ("league", "league_phase"):
@@ -597,12 +622,18 @@ def positions_by_matchday(slug: str, matches: Iterable[Match], *,
     rows = dedupe(m for m in matches if m.competition == slug
                   and (stage is None or m.stage == stage))
     last: dict[int, date] = {}
+    listed: dict[int, int] = {}
+    played: dict[int, int] = {}
     for match in rows:
+        if match.matchday is None:
+            continue
+        listed[match.matchday] = listed.get(match.matchday, 0) + 1
         day = day_of(match)
-        if counted(match) and match.matchday is not None and day is not None:
+        if counted(match) and day is not None:
+            played[match.matchday] = played.get(match.matchday, 0) + 1
             last[match.matchday] = max(last.get(match.matchday, day), day)
     found = []
-    for matchday in sorted(last):
+    for matchday in sorted(m for m in last if 2 * played[m] >= listed[m]):
         after = table(rows, view="after", after=last[matchday], competition=slug)
         found.append(MatchdayPlaces(
             matchday=matchday, after=last[matchday].isoformat(),
@@ -762,12 +793,31 @@ def _span(team: TeamRef, opponent: TeamRef,
     return line, label, tuple(providers)
 
 
+def _one_ref(club: TeamRef, given: str | TeamRef, rows: Sequence[Match]) -> TeamRef | None:
+    """The one reference a list draws ``club`` by (X-19): the caller's where it is a
+    football-data.org club's; else the club's football-data.org reference in a
+    football-data.org row; else the caller's ``TeamRef``; else none (a bare key names no
+    club's name)."""
+    if isinstance(given, TeamRef) and given.fd_id is not None:
+        return given
+    for match in rows:
+        if not _is_fd(match):
+            continue
+        for side in (match.home, match.away):
+            if side.fd_id is not None and _same(club, side):
+                return side
+    return given if isinstance(given, TeamRef) else None
+
+
 def h2h(a: str | TeamRef, b: str | TeamRef, matches: Iterable[Match], before: Before) -> H2H:
     """The meetings of ``a`` and ``b`` on days before ``before``'s day (R9), from the match
     lists only: football-data.org's ``aggregates`` are never read (DC 1.2 found them wrong),
     and the model carries none. Rows of one meeting from two sources are one meeting, the
     football-data.org row first (``dedupe``). ``wins`` and ``losses`` are ``a``'s; a match
-    decided on penalties is a draw.
+    decided on penalties is a draw. Each meeting draws each club by one reference
+    (``_one_ref``: its football-data.org one where known), so a list mixing OpenFootball's
+    rows ("Athletic Club", AC) with football-data.org's ("Athletic", ATH) names a club once;
+    a row keeps its key and its sources.
 
     ``span`` says where meetings were looked for: each source and competition whose rows
     hold both clubs, from its earliest season ("Meetings in La Liga since 2010/11
@@ -787,6 +837,14 @@ def h2h(a: str | TeamRef, b: str | TeamRef, matches: Iterable[Match], before: Be
             continue
         meetings.append((_order(day, match), match, _letter(*_goals(match, venue))))
     meetings.sort(key=lambda item: item[0], reverse=True)
+    named = [(club, ref) for club, given in ((team, a), (opponent, b))
+             if (ref := _one_ref(club, given, rows)) is not None]
+
+    def drawn(side: TeamRef) -> TeamRef:
+        return next((ref for club, ref in named if _same(club, side)), side)
+
+    meetings = [(order, replace(match, home=drawn(match.home), away=drawn(match.away)), letter)
+                for order, match, letter in meetings]
     span, earliest, providers = _span(team, opponent, rows)
     letters = [letter for *_, letter in meetings]
     empty = None

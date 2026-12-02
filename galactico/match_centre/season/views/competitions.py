@@ -50,11 +50,12 @@ from ...openfootball import NoSeason
 from .. import canon, crosswalk, derive, http, zones
 from .. import markup as ui
 from ..budget import DEFERRED_LINE, Deferred, RequestBudget
-from ..catalog import CATALOG_GATES, CREDIT_ORDER, SCORERS_ORDER, Catalog
+from ..catalog import CATALOG_GATES, CREDIT_ORDER, SCORERS_ORDER, Catalog, in_play_line
+from ..catalog import table_note as _catalog_note
 from ..competitions import BY_SLUG, COMPETITIONS, CompetitionConfig, season_year
 from ..competitions import competition as competition_object
+from ..football_data import AFTER_FINISH, KICKOFF_LEAD, PLAY, Unknown, madrid_day
 from ..football_data import OFF_LINE as REFUSED_LINE
-from ..football_data import Unknown, madrid_day
 from ..keys import MADRID_KEY, fold
 from ..model import (
     Competition,
@@ -111,6 +112,10 @@ ABOUT_FD_TABLE = ("All matches: football-data.org’s table, positions as the so
                   "them.")
 ABOUT_DERIVED = ("Home, Away and the table after a date are worked out here from the "
                  "season’s reported results.")
+ABOUT_SETTLED = ("While a match is in play, or has just finished and the source’s table "
+                 "doesn’t have its result yet, All matches is worked out here from finished "
+                 "results too, and a line names the match.")
+"""X-01: the settled table, said in About (root decision U3)."""
 ABOUT_FORM = ("Form: each club’s last five results in this competition, oldest first, worked "
               "out here from the season’s matches. A match in play counts only once the "
               "source reports it finished.")
@@ -124,21 +129,25 @@ ABOUT_MATCHES = ("Matches: the season’s fixtures and results as the source lis
 ABOUT_LACKS = ("The free sources carry no appearances, minutes, cards or clean sheets across a "
                "competition, so this page lists goals and assists only.")
 ABOUT_CUP = ("Real Madrid’s ties come from Wikipedia’s season article, its match boxes read "
-             "through MediaWiki; no free source carries the competition’s other ties.")
+             "through MediaWiki.")
+ABOUT_CUP_GOALS = ("Goals: as Wikipedia’s match boxes name them. This site reads no "
+                   "appearances, minutes or cards for these ties.")
+"""Shown only where the page lists a goal (X-18, X0-real-15)."""
 ABOUT_MADRID_ROW = "Real Madrid’s row is marked in bold; a club the address selects, in gold."
 ABOUT_LEAGUES = ("Positions and points: each competition’s table as last read, the source’s "
                  "own where football-data.org is read, else worked out here from reported "
                  "results. A table not read yet shows no leader.")
-ABOUT_MATCHDAYS = ("The current matchday is football-data.org’s; the number of matchdays is "
-                   "counted here from the season’s matches.")
-ABOUT_MATCHDAY_RULE = ("Where football-data.org’s current matchday isn’t read, the matchday "
-                       "shown is worked out from the season’s dates: the first with a match "
-                       "still to be played whose matches mostly fall from three days ago on.")
+ABOUT_MATCHDAYS = ("The number of matchdays is counted here from the season’s matches; where "
+                   "they aren’t read yet, the current matchday is football-data.org’s.")
+ABOUT_MATCHDAY_RULE = ("The current matchday is worked out from the season’s dates: the first "
+                       "with a match still to be played whose matches mostly fall from three "
+                       "days ago on, so a match brought forward from a later matchday doesn’t "
+                       "move it on.")
 ABOUT_NOT_REACHED = ("The free sources this site reads don’t reach the Conference League, the "
                      "FA Cup, the Coppa Italia, the Coupe de France or the DFB-Pokal, so they "
                      "aren’t listed. The Copa del Rey and the Supercopa de España appear "
-                     "through Real Madrid’s own ties, from Wikipedia; no free source carries "
-                     "the other ties. The Europa League isn’t listed on this page yet.")
+                     "through Real Madrid’s own ties, from Wikipedia; this site doesn’t read "
+                     "their other ties yet. The Europa League isn’t listed on this page yet.")
 ABOUT_NO_FD = ("football-data.org can’t be read right now, so the list holds the competitions "
                "the free feeds carry.")
 NO_TABLE = "This competition has no table in the sources this site reads."
@@ -146,12 +155,14 @@ NO_MATCHES = "No match of this selection is in the sources this site reads."
 NO_SCORERS_YET = "No goal is listed for this competition yet."
 NO_CLUBS = "The sources this site reads list no clubs for this competition yet."
 COPY_LINK = "Copy link"
+ON_A_DATE = "On a date"
+"""The chip that opens the table-on-a-date form (X-16: closed, on the table's head line)."""
 
 LINES: tuple[str, ...] = (
-    ABOUT_FD_TABLE, ABOUT_DERIVED, ABOUT_FORM, ABOUT_GOALS, ABOUT_CLUBS, ABOUT_MATCHES,
-    ABOUT_LACKS, ABOUT_CUP, ABOUT_MADRID_ROW, ABOUT_LEAGUES, ABOUT_MATCHDAYS, ABOUT_MATCHDAY_RULE,
-    ABOUT_NOT_REACHED,
-    ABOUT_NO_FD, NO_TABLE, NO_MATCHES, NO_SCORERS_YET, NO_CLUBS, COPY_LINK,
+    ABOUT_FD_TABLE, ABOUT_DERIVED, ABOUT_SETTLED, ABOUT_FORM, ABOUT_GOALS, ABOUT_CLUBS,
+    ABOUT_MATCHES, ABOUT_LACKS, ABOUT_CUP, ABOUT_CUP_GOALS, ABOUT_MADRID_ROW, ABOUT_LEAGUES,
+    ABOUT_MATCHDAYS, ABOUT_MATCHDAY_RULE, ABOUT_NOT_REACHED,
+    ABOUT_NO_FD, NO_TABLE, NO_MATCHES, NO_SCORERS_YET, NO_CLUBS, COPY_LINK, ON_A_DATE,
     *TAB_NAMES.values(), *VIEW_NAMES.values(), *LIST_NAMES.values(), *STRIP_LABELS.values(),
 )
 """Every fixed string this module serves, for the copy-guard test."""
@@ -313,6 +324,20 @@ async def _held(reads: Reads, call) -> View | None:
     return None if found.freshness.partial else reads.keep(found)
 
 
+async def _spare(reads: Reads, call) -> View | None:
+    """A catalogue call read again within what the view's cap has left (a finish seen since
+    its first read moves a season's version): its view is kept only where whole, so a
+    request the cap has no room for leaves the page as it was, never partial."""
+    budget = RequestBudget.current()
+    if budget is not None and budget.spent >= budget.max_calls:
+        return await _held(reads, call)
+    try:
+        found = await call()
+    except FeedError:
+        return None
+    return None if found.freshness.partial else reads.keep(found)
+
+
 def _merged(reads: Reads, today: date, now: datetime) -> Freshness:
     """One freshness for the page: the latest through-date, the earliest "as of", every
     view's own lines once, and the partial line where a needed read was deferred."""
@@ -395,14 +420,20 @@ def _current_stage(matches: Sequence[Match]) -> str | None:
 
 def _current_matchday(competition: Competition | None, matches: Sequence[Match],
                       now: datetime | None = None) -> int | None:
-    """football-data.org's current matchday; where its list is not held (or names more
-    matchdays than the season's matches list), the matchday worked out from the matches
-    (``_derived_matchday``), where ``now`` is given."""
+    """The matchday a page calls current (X-04): worked out from the season's matches where
+    they are held (``_derived_matchday``, the declared rule, with ``now``), so two matches
+    brought forward don't move it on for months (football-data.org read 23 on 2 December
+    2026 while matchday 15 was the weekend's); football-data.org's only where they aren't
+    (and only where it names no more matchdays than the season lists)."""
+    if now is not None and _matchdays(matches) is not None:
+        found = _derived_matchday(matches, now)
+        if found is not None:
+            return found
     current = competition.current_matchday if competition is not None else None
     of = _matchdays(matches)
     if current is not None and (of is None or current <= of):
         return current
-    return _derived_matchday(matches, now) if now is not None else None
+    return None
 
 
 def _derived_matchday(matches: Sequence[Match], now: datetime) -> int | None:
@@ -445,6 +476,36 @@ def _default_matchday(current: int | None, matches: Sequence[Match]) -> tuple[in
 def _first_day(matches: Sequence[Match]) -> date | None:
     days = [d for d in (derive.day_of(m) for m in matches) if d is not None]
     return min(days) if days else None
+
+
+def _lively(matches: Sequence[Match], now: datetime) -> bool:
+    """Whether a match is in play, or kicks off or finished near ``now`` (football-data.org's
+    "near" window: thirty minutes before a kick-off to four hours after it)."""
+    for match in matches:
+        if match.status in _LIVE:
+            return True
+        if match.status in ("POSTPONED", "CANCELLED", "SUSPENDED") or not match.kickoff_utc:
+            continue
+        try:
+            kickoff = datetime.fromisoformat(match.kickoff_utc.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if now - (PLAY + AFTER_FINISH) <= kickoff <= now + KICKOFF_LEAD:
+            return True
+    return False
+
+
+def _asof(matches: Sequence[Match], fallback: str) -> str:
+    """When the in-play rows shown were read: the newest stamp of their own football-data.org
+    source (the today resource's, where it was laid over the season's), as Matches gives it;
+    else ``fallback``."""
+    stamps = [ref.checked for m in matches if m.status in _LIVE for ref in m.sources
+              if ref.provider == _FD and ref.checked]
+    return max(stamps) if stamps else fallback
+
+
+def _table_stage(match: Match) -> bool:
+    return match.stage is None or match.stage in _TABLE_STAGES or match.stage == "GROUP_STAGE"
 
 
 # ------------------------------------------------------------------ the table
@@ -587,8 +648,9 @@ def _link(href: str | None, body: str, cls: str) -> str:
 
 
 def _copy_button() -> str:
+    # The words in their own span: on a phone the button is its icon, its name kept (X-16).
     return (f'<button type="button" class="ui-btn page-copy" data-kit-copy>{_COPY_ICON}'
-            f"{COPY_LINK}</button>")
+            f'<span class="page-copy-text">{COPY_LINK}</span></button>')
 
 
 def _scope(parts: Iterable[str | None]) -> str:
@@ -666,6 +728,11 @@ async def _league_row(catalog: Catalog, reads: Reads, config: CompetitionConfig,
             else:
                 season_view = await _held(reads, lambda: catalog.season_matches(config.slug))
             row.matches = list(season_view.value) if season_view else []
+            if row.table is not None and _lively(row.matches, now):
+                # The season's rows are held now: the table again, settled (X-01).
+                again = await _held(reads, lambda: catalog.table(config.slug))
+                if again is not None:
+                    row.table = again.value
     except (Unknown, NoSeason):
         return None
     if (row.table is None and not row.matches and not config.madrid_only
@@ -692,6 +759,7 @@ async def _league_row(catalog: Catalog, reads: Reads, config: CompetitionConfig,
             row.line = copy.stage_label(stage) if stage else None
         else:
             current = _current_matchday(comp, row.matches, now)
+            row.competition = replace(comp, current_matchday=current)
             row.line = (copy.matchday_line(current, of, stage) if current is not None
                         else copy.stage_label(stage) if stage and stage not in _TABLE_STAGES
                         else copy.of_line(of))
@@ -924,6 +992,8 @@ class Facts:
     teams: View | None = None
     season_read: bool = False
     table_read: bool = False
+    table_lines: tuple[str, ...] = ()
+    """The "all" tables view's own lines (the settled table's line among them, X-01)."""
 
 
 def _missing(slug: str, *, api: bool, private: bool) -> http.Missing:
@@ -950,10 +1020,26 @@ async def _facts(request: Request, slug: str, ask: Ask, reads: Reads, today: dat
             view = await _try(reads, lambda: catalog.tables(slug))
             if view is not None:
                 facts.tables, facts.table_read = list(view.value), True
+                facts.table_lines = view.freshness.lines
         if header or ask.tab in ("table", "matches"):
             view = await _try(reads, lambda: catalog.season_matches(slug))
             if view is not None:
                 facts.season, facts.season_read = list(view.value), True
+        if facts.season_read and _lively(facts.season, facts.now):
+            # A match in play, due or just finished (X-01, real-11): today's resource read
+            # where the cap has a request to spare (never a lazy tab's), its rows laid over the
+            # season's, and the table read again now the season's rows are held.
+            await catalog.refresh_today(within=COMPETITION_CAP)
+            again = await _spare(reads, lambda: catalog.season_matches(slug))
+            if again is not None:
+                facts.season = list(again.value)
+            if facts.table_read:
+                view = await _spare(reads, lambda: catalog.tables(slug))
+                if view is not None:
+                    facts.tables, facts.table_lines = list(view.value), view.freshness.lines
+        if facts.season_read and config.kind != "tournament":
+            facts.competition = replace(facts.competition, current_matchday=_current_matchday(
+                facts.competition, facts.season, facts.now))
         if ask.tab == "table" and (ask.view != "all" or ask.after is not None) and \
                 config.zones is not None:
             asked = "after" if ask.view == "all" else ask.view
@@ -974,7 +1060,7 @@ def _scope_line(facts: Facts, today: date) -> list[str | None]:
     config, comp = facts.config, facts.competition
     parts: list[str | None] = [config.area, comp.season]
     if config.madrid_only:
-        return [*parts, f"{copy.TIES_ONLY}. {copy.TIES_ONLY_LINE}"]
+        return [*parts, copy.TIES_ONLY]
     if comp.winner is not None or (facts.season_read and _finished(facts.season)):
         return [*parts, "Finished"]
     stage = _current_stage(facts.season)
@@ -1050,19 +1136,49 @@ def _tablist(slug: str, config: CompetitionConfig, ask: Ask) -> str:
 
 def _segmented(label: str, items: Sequence[tuple[str, str, bool]]) -> str:
     links = "".join(
-        f'<a href="{e(href)}"' + (' aria-current="true"' if on else "") + f">{e(text)}</a>"
+        f'<a href="{e(href)}"' + (' aria-current="true"' if on else "") + f">{_seg_label(text)}</a>"
         for text, href, on in items)
     return f'<nav class="cp-seg" aria-label="{e(label)}">{links}</nav>'
 
 
-def _table_panel(slug: str, facts: Facts, ask: Ask, links: ui.Links, today: date) -> tuple[str,
-                                                                                        dict]:
+def _seg_label(text: str) -> str:
+    """A segment's words; "All matches" reads "All" on a narrow phone, its name kept whole
+    (" matches" is hidden from sight only, X-16)."""
+    if text == VIEW_NAMES["all"]:
+        # A no-break space: a flex item's leading space would be dropped ("Allmatches").
+        return 'All<span class="cp-seg-more">&nbsp;matches</span>'
+    return e(text)
+
+
+def _table_note(facts: Facts) -> str | None:
+    """X-01: the one line about a match in play or just finished, under the table's head.
+    The catalogue's, where it served the settled table; else, while a match is in play, the
+    line naming it (the table shown counts finished matches only), or, where the source's
+    table counts it and couldn't be settled, the line that says so. Never "aren't in the
+    table" beside a table that counts one."""
+    if facts.config.zones is None:
+        return None
+    own = next((line for line in facts.table_lines if _catalog_note(line)), None)
+    if own is not None:
+        return own
+    live = [m for m in facts.season if m.status in _LIVE and _table_stage(m)]
+    if not live:
+        return None
+    source = facts.tables[0] if len(facts.tables) == 1 and not facts.tables[0].derived \
+        else None
+    if source is not None:
+        counted = [m for m in facts.season if m.stage is None or m.stage in _TABLE_STAGES]
+        if counted and derive.unsettled(
+                source, derive.table(counted, view="all", competition=facts.config.slug),
+                [club for m in live for club in (m.home, m.away)]):
+            return copy.counted_live_line(live)
+    return in_play_line(live)
+
+
+def _on_a_date(slug: str, facts: Facts, ask: Ask, today: date) -> str:
+    """The table-on-a-date form behind a closed chip (X-16: the table comes first on a phone);
+    open where the address names a date, with the way back to the latest table."""
     config = facts.config
-    if config.zones is None:
-        return ui.empty(NO_TABLE), {"tables": []}
-    seg = _segmented("Which matches count", [
-        (VIEW_NAMES[v], _href(slug, replace(ask, view=v), config), v == ask.view)
-        for v in VIEWS])
     first = _first_day(facts.season)
     low = max(_season_start(config, today), first) if first else _season_start(config, today)
     high = today - timedelta(days=1)
@@ -1070,22 +1186,61 @@ def _table_panel(slug: str, facts: Facts, ask: Ask, links: ui.Links, today: date
                      for n, v in replace(ask, after=None).pairs(_default_tab(config)))
     value = f' value="{ask.after.isoformat()}"' if ask.after else ""
     back = e(_href(slug, replace(ask, after=None), config))
-    latest = (f'<a class="ui-btn ui-btn-ghost" href="{back}">Latest table</a>'
+    latest = (f'<a class="ui-btn ui-btn-ghost cp-latest" href="{back}">Latest table</a>'
               if ask.after else "")
-    picker = (f'<form class="cp-date" method="get" action="/competitions/{e(slug)}">{hidden}'
-              f'<label for="cp-after">Choose a date</label><input class="ui-input" '
-              f'type="date" id="cp-after" name="after" min="{low.isoformat()}" '
-              f'max="{high.isoformat()}"{value} required>'
-              f'<button type="submit" class="ui-btn">Show table</button>{latest}</form>')
-    tools = (f'<div class="cp-tools">{seg}{picker}</div>'
-             if config.kind in ("league", "league_phase") else "")
-    notes = ""
-    if any(m.status in _LIVE for m in facts.season):
-        notes = f'<p class="cp-note" data-tone="live">{e(copy.IN_PLAY_LINE)}</p>'
+    form = (f'<form class="cp-date" method="get" action="/competitions/{e(slug)}">{hidden}'
+            f'<label for="cp-after">Choose a date</label><input class="ui-input" '
+            f'type="date" id="cp-after" name="after" min="{low.isoformat()}" '
+            f'max="{high.isoformat()}"{value} required>'
+            f'<button type="submit" class="ui-btn">Show table</button></form>')
+    return (f'<details class="cp-ondate"><summary class="ui-chip">{e(ON_A_DATE)}</summary>'
+            f"{form}</details>{latest}")
+
+
+def _note_html(note: str | None, facts: Facts) -> str:
+    """The note under the table's head: one line. Its sentence whole, and on a phone, where
+    the line names the matches in play, its short form in sight (the whole sentence kept for
+    a screen reader, X-16)."""
+    if not note:
+        return ""
+    live = [m for m in facts.season if m.status in _LIVE and _table_stage(m)]
+    short = copy.in_play_short(live) if live and _catalog_note(note) and \
+        "in play" in note else None
+    tail = (f'<span class="cp-note-short" aria-hidden="true">{e(short)}</span>'
+            if short else "")
+    return (f'<p class="cp-note" data-tone="live"{" data-short" if short else ""}>'
+            f'<span class="cp-note-long">{e(note)}</span>{tail}</p>')
+
+
+def _table_card(title: str, meta: str, body: str, *, tools: str = "", note: str = "") -> str:
+    """One table's card: its head line (the title, and for a league the view links and the
+    date chip), the in-play line under it, then the table (X-16)."""
+    tooled = " data-tools" if tools else ""
+    count = f' <span class="season-card-meta">{e(meta)}</span>' if meta else ""
+    return (f'<section class="season-card cp-table-card"><div class="season-card-head '
+            f'cp-table-head"{tooled}><h2 class="cp-table-title">{e(title)}{count}</h2>{tools}'
+            f"</div>{note}{body}</section>")
+
+
+def _table_panel(slug: str, facts: Facts, ask: Ask, links: ui.Links, today: date) -> tuple[str,
+                                                                                        dict]:
+    config = facts.config
+    if config.zones is None:
+        return ui.empty(NO_TABLE), {"tables": []}
+    tools = ""
+    if config.kind in ("league", "league_phase"):
+        seg = _segmented("Which matches count", [
+            (VIEW_NAMES[v], _href(slug, replace(ask, view=v), config), v == ask.view)
+            for v in VIEWS])
+        tools = seg + _on_a_date(slug, facts, ask, today)
+    # The in-play line is about the latest table: a table on a date stops before today.
+    note = _table_note(facts) if ask.after is None else None
+    notes = _note_html(note, facts)
     if not facts.shown:
         body = ui.empty(NO_TABLE) if facts.table_read or not facts.season_read else ui.empty(
             DEFERRED_LINE)
-        return tools + notes + body, {"tables": []}
+        head = f'<div class="cp-table-head cp-tools" data-tools>{tools}</div>' if tools else ""
+        return head + notes + body, {"tables": [], "note": note}
     rule = zones.rule(slug, facts.competition.season)
     cards, payload = [], []
     final = next((m for m in facts.season if m.stage == "FINAL"), None)
@@ -1094,7 +1249,8 @@ def _table_panel(slug: str, facts: Facts, ask: Ask, links: ui.Links, today: date
                            meta=_day_heading(derive.day_of(final), today)
                            if derive.day_of(final) else "", cls="cp-final"))
     title = "All matches" if ask.view == "all" else f"{VIEW_NAMES[ask.view]} matches"
-    for table in facts.shown:
+    one = len(facts.shown) == 1
+    for n, table in enumerate(facts.shown):
         zero = all(r.played == 0 for r in table.rows)
         marked = ({} if zero or ask.view != "all" else zones.places(rule, table.rows))
         forms = _forms(table, facts.season, today) if facts.season else {}
@@ -1103,9 +1259,10 @@ def _table_panel(slug: str, facts: Facts, ask: Ask, links: ui.Links, today: date
                 f"{len(table.rows)} clubs")
         heading = table.group or title
         caption = f"{config.name} table" + (f", {table.group}" if table.group else "")
-        cards.append(_card(heading, table_markup(
+        cards.append(_table_card(heading, meta, table_markup(
             table, links=links, marked=marked, forms=forms, selected=ask.club,
-            caption=caption, zero=zero, order=order), meta=meta, cls="cp-table-card"))
+            caption=caption, zero=zero, order=order),
+            tools=tools if n == 0 else "", note=notes if one else ""))
         payload.append({**to_json(table), "order": order,
                         "zones": {str(table.rows[n].position): z.id for n, z in marked.items()},
                         "legend": [z.label for z in zones.legend(marked)],
@@ -1116,8 +1273,8 @@ def _table_panel(slug: str, facts: Facts, ask: Ask, links: ui.Links, today: date
     tables_html = "".join(groups)
     if len(facts.shown) > 1:
         tables_html = f'<div class="cp-groups">{tables_html}</div>'
-    tables_html = lead + tables_html
-    return tools + notes + tables_html, {"tables": payload}
+    tables_html = lead + ("" if one else notes) + tables_html
+    return tables_html, {"tables": payload, "note": note}
 
 
 def _strip(slug: str, facts: Facts, ask: Ask, chosen: tuple[int | None, str | None],
@@ -1169,8 +1326,8 @@ def _match_days(matches: Sequence[Match], links: ui.Links, checked: str, today: 
                 if moved and matchday is not None else "")
         title = _day_heading(day, today) if day else "Date to be confirmed"
         count = f"{len(listed)} {'match' if len(listed) == 1 else 'matches'}"
-        rows = ui.match_list(listed, checked=checked, links=links, followed=(MADRID_KEY,),
-                             label=title)
+        rows = ui.match_list(listed, checked=_asof(listed, checked), links=links,
+                             followed=(MADRID_KEY,), label=title)
         cards.append(_card(title, note + rows, meta=count, level=level, cls="cp-day"))
         payload.append({"day": day.isoformat() if day else None, "moved": moved,
                         "matches": [to_json(m) for m in listed]})
@@ -1390,7 +1547,7 @@ def _rail(slug: str, facts: Facts, links: ui.Links, today: date, checked: str) -
         by_day.setdefault(derive.day_of(match), []).append(match)
     rows = "".join(
         f'<p class="cp-rail-day">{e(copy.long_day(day, today) if day else "Date to be confirmed")}'
-        "</p>" + ui.match_list(day_matches, checked=checked, links=links,
+        "</p>" + ui.match_list(day_matches, checked=_asof(day_matches, checked), links=links,
                                followed=(MADRID_KEY,),
                                label=copy.long_day(day, today) if day else title)
         for day, day_matches in by_day.items())
@@ -1437,18 +1594,21 @@ def _no_table(facts: Facts) -> bool:
         not facts.tables and not facts.shown and (facts.table_read or not facts.season_read))
 
 
-def _about(facts: Facts, ask: Ask, credits: Sequence[str]) -> list[str | None]:
+def _about(facts: Facts, ask: Ask, credits: Sequence[str], *,
+           goals: bool = False) -> list[str | None]:
     config = facts.config
     if config.madrid_only:
-        return [ABOUT_CUP, copy.TIES_ONLY_LINE, "By kick-off.", ABOUT_LACKS,
-                _about_credits(credits)]
+        # The limit said once (X-18); the goals line only where the page lists a goal.
+        return [ABOUT_CUP, copy.TIES_ONLY_LINE, "By kick-off.",
+                ABOUT_CUP_GOALS if goals else None, _about_credits(credits)]
     fd_table = any(not t.derived for t in facts.tables)
     rule = zones.rule(config.slug, facts.competition.season)
     # V4-08: where the Table tab says NO_TABLE, About keeps no note on a table it doesn't show.
     table = ([] if _no_table(facts) else
              [ABOUT_FD_TABLE if fd_table else None,
               facts.tables[0].order if facts.tables and facts.tables[0].derived else None,
-              ABOUT_DERIVED, ABOUT_FORM, *zones.about_lines(rule), ABOUT_MADRID_ROW])
+              ABOUT_DERIVED, ABOUT_SETTLED if config.kind in ("league", "league_phase")
+              else None, ABOUT_FORM, *zones.about_lines(rule), ABOUT_MADRID_ROW])
     return [*table, ABOUT_MATCHDAYS, ABOUT_MATCHDAY_RULE, ABOUT_MATCHES, copy.MATCHES_ORDER,
             ABOUT_GOALS, SCORERS_ORDER, copy.ASSISTS_ORDER,
             ABOUT_CLUBS, copy.CLUBS_ORDER, ABOUT_LACKS, _about_credits(credits)]
@@ -1468,6 +1628,11 @@ async def compose_competition(request: Request, slug: str, ask: Ask) -> Composed
                                               checked)
     config = facts.config
     freshness = _merged(reads, today, now)
+    note = panel_json.get("note") if ask.tab == "table" else None
+    if note:
+        # The note is said once, under the table's head (X-01, X-16).
+        freshness = replace(freshness, lines=tuple(line for line in freshness.lines
+                                                   if line != note))
     credits = _credits(reads)
     answer = _answer(facts, today)
     scope = _scope_line(facts, today)
@@ -1494,7 +1659,9 @@ async def compose_competition(request: Request, slug: str, ask: Ask) -> Composed
         "scope": _scope(scope), "title": e(config.name), "answer": e(answer),
         "actions": _copy_button(), "controls": _tablist(slug, config, ask), "primary": "",
         "tabs": panels, "rail": rail, "freshness": ui.freshness_line(freshness),
-        "about": ui.about([line for line in _about(facts, ask, credits) if line]),
+        "about": ui.about([line for line in _about(
+            facts, ask, credits, goals=any(t.get("goals") for t in panel_json.get("ties", ())))
+            if line]),
     }
     return Composed(slots=slots, payload=payload, state=state, credits=credits,
                     name=config.name, canonical=_href(slug, ask, config))

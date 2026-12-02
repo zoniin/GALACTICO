@@ -24,7 +24,7 @@ __all__ = [
     "TITLE", "ORDER", "IN_PLAY_ORDER", "DAYS_LINE", "DOT_LINE", "FOLLOWING_LINE", "LACKS",
     "IN_PLAY", "FOLLOWING", "ALL", "FOLLOWING_DEFAULT_EMPTY", "FOLLOWING_EMPTY",
     "FOLLOWING_NOTHING", "MADRID_ONLY", "RAIL_NEXT", "RAIL_LIVE", "RAIL_TABLE", "RAIL_CAPTION",
-    "FULL_TABLE",
+    "FULL_TABLE", "builder_action", "count_word",
     "GO_TO_DATE", "Answer", "long_day", "short_day", "season_of", "round_label", "count_line",
     "answer", "empty_day", "next_matches", "filter_empty", "future_season", "past_season",
     "sources_line", "in_play_tab", "announce_result", "announce_goal", "result_phrase",
@@ -61,6 +61,13 @@ MADRID_ONLY = {
 }
 """The line a Real Madrid-only competition's group carries (PR 6.1, item 5)."""
 RAIL_NEXT = "Real Madrid next"
+
+
+def builder_action(opponent: str) -> str:
+    """X-03 (PR 5.1, 7.1): the way into the lineup builder for Real Madrid's match to come,
+    on its match page and on the next-match card, named by the other club as every page
+    names it."""
+    return f"Build an XI against {opponent}"
 RAIL_LIVE = "Real Madrid in play"
 RAIL_TABLE = "La Liga"
 RAIL_CAPTION = "La Liga table: Real Madrid and the two places either side"
@@ -134,8 +141,13 @@ def round_label(match: Match) -> str | None:
     return " · ".join(parts) or None
 
 
+def count_word(n: int) -> str:
+    """The word after a count of matches ("1 match", "3 matches")."""
+    return "match" if n == 1 else "matches"
+
+
 def count_line(n: int) -> str:
-    return f"{n} {'match' if n == 1 else 'matches'}"
+    return f"{n} {count_word(n)}"
 
 
 def in_play_tab(n: int) -> str:

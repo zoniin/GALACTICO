@@ -83,7 +83,7 @@ from ..catalog import (
     Catalog,
     MadridFacts,
 )
-from ..competitions import BY_SLUG
+from ..competitions import BY_SLUG, COMPETITIONS
 from ..football_data import Unknown, madrid_day
 from ..keys import MADRID_FD_ID, MADRID_KEY, fold, parse
 from ..model import (
@@ -340,6 +340,9 @@ class Facts:
     events: list[GoalEvent] = field(default_factory=list)
     events_read: bool = False
     builder: bool = False
+    unread: list[str] = field(default_factory=list)
+    """The club's competitions whose season this view couldn't read (deferred or down), in
+    the fixed order: the last results say so (X-05(b))."""
 
     @property
     def ref(self) -> TeamRef:
@@ -412,9 +415,11 @@ async def _read(request: Request, key: str, ask: Ask, reads: Reads, *, api: bool
                                      and not BY_SLUG[s].madrid_only),
                        key=lambda s: (BY_SLUG[s].kind != "league", BY_SLUG[s].order)):
         try:
-            await _try(reads, lambda s=slug: catalog.season_matches(s))
+            got = await _try(reads, lambda s=slug: catalog.season_matches(s))
         except (Unknown, NoSeason):
             continue
+        if got is None or got.freshness.partial:
+            facts.unread.append(slug)
     try:
         matches = await _try(reads, lambda: catalog.team_matches(team.ref.key))
     except (Unknown, NoSeason):
@@ -435,6 +440,10 @@ async def _read(request: Request, key: str, ask: Ask, reads: Reads, *, api: bool
         mine = await _try(reads, catalog.madrid, required=False)
         if mine is not None:
             facts.facts, facts.facts_missing = mine.value, mine.missing
+        else:
+            # The cups' ties are the season article's: unread with it.
+            facts.unread += [c.slug for c in COMPETITIONS if c.madrid_only
+                             and _listed(catalog, c.slug)]
     elif ask.tab == "overview":
         for slug in facts.leagues:
             try:
@@ -720,16 +729,24 @@ def _next_card(facts: Facts, links: ui.Links, checked: str) -> str:
 def _form_card(facts: Facts, links: ui.Links, checked: str) -> tuple[str, dict]:
     form = derive.form(facts.ref, facts.matches, facts.today + timedelta(days=1))
     caption = copy.form_caption(form)
+    title = copy.form_title(len(form.results))
+    # X-05(b) (craft-10, real-04): the heading is the true count, and a competition whose
+    # results this view hasn't read is named, so a list read from part of the season says so.
+    unread = (copy.form_unread([BY_SLUG[s].name for s in facts.unread])
+              if facts.unread else None)
+    note = f'<p class="tm-note tm-form-unread">{e(unread)}</p>' if unread else ""
     if not form.results:
         line = DEFERRED_LINE if not facts.matches_read else caption
-        return _card("Last five results", f'<p class="tm-note">{e(line)}</p>',
-                     cls="tm-form"), {"results": [], "caption": line}
+        return _card(title, f'<p class="tm-note">{e(line)}</p>{note}', cls="tm-form"), {
+            "results": [], "caption": line, "title": title, "unread": unread}
     rows = _rows([r.match for r in form.results], facts.ref, links, checked,
                  label="Last results, newest first")
-    head = f'<div class="tm-form-head"><p class="tm-form-caption">{e(caption)}</p></div>'
-    payload = {"caption": caption, "outcomes": list(form.outcomes),
-               "results": [r.match.key for r in form.results], "order": "Newest first."}
-    return _card("Last five results", head + rows, cls="tm-form"), payload
+    head = (f'<div class="tm-form-head"><p class="tm-form-caption">{e(caption)}</p>'
+            f"{note}</div>")
+    payload = {"caption": caption, "outcomes": list(form.outcomes), "title": title,
+               "unread": unread, "results": [r.match.key for r in form.results],
+               "order": "Newest first."}
+    return _card(title, head + rows, cls="tm-form"), payload
 
 
 def _snippet(facts: Facts, slug: str, links: ui.Links, *, around: int = 2,
@@ -878,6 +895,13 @@ def _other_leaders(facts: Facts, links: ui.Links) -> tuple[str, dict]:
         lines: list[ScorerLine] = [line for line in view.value
                                    if _same(facts.ref, line.team)]
         notes = [c.line for c in view.coverage if c.what == "cut"] + list(view.missing)
+        if not lines and view.freshness.partial:
+            # X-05(b) (real-04): the list's request was deferred; its scorers are still
+            # loading, which is not the source listing none.
+            parts.append(f'<p class="tm-note">{e(config.name)}: {e(copy.SCORERS_LOADING)}</p>')
+            payload.append({"competition": slug, "lines": [], "loading": True,
+                            "line": copy.SCORERS_LOADING})
+            continue
         if not lines:
             said = view.missing[0] if view.missing else copy.NO_GOALS_LISTED
             parts.append(f'<p class="tm-note">{e(config.name)}: {e(said)}</p>')

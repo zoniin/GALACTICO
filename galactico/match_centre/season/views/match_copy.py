@@ -28,7 +28,7 @@ from datetime import UTC, date, datetime
 from ...kickoff import from_utc
 from ..competitions import BY_SLUG
 from ..model import GoalEvent, Match, StandingRow
-from .matches_copy import long_day, result_phrase, round_label, short_day
+from .matches_copy import builder_action, long_day, result_phrase, round_label, short_day
 
 __all__ = [
     "LACKS", "STRIP_ORDER", "BEFORE_KICKOFF", "DELAY_NOTE", "TAB_NAMES", "SEGMENTS",
@@ -39,7 +39,7 @@ __all__ = [
     "minute", "no_goal_source", "APPEARED_HEAD", "appeared_label", "revision_day",
     "appeared_count", "movement", "fixture_day",
     "form_caption", "form_from", "h2h_summary", "h2h_side", "sources_lines", "about_lines",
-    "announce_goal", "announce_result", "title", "LINES",
+    "announce_goal", "announce_result", "title", "LINES", "BUILDER_REPLAY", "builder_action",
 ]
 
 LACKS = ("Line-ups, cards, substitutions and match statistics aren’t in the free sources this "
@@ -61,6 +61,10 @@ FORM = "Form"
 H2H = "Head-to-head"
 TABLE = "Table"
 FULL_TABLE = "Full table"
+
+BUILDER_REPLAY = "What the criteria picked before this match"
+"""X-03: a played Real Madrid match's way into the lineup builder's replay (``?match=``)."""
+
 
 TIMELINE_ORDER = "Goals by minute; a goal the source gives no minute goes last."
 APPEARED_ORDER = "By position, then shirt number."
@@ -398,16 +402,19 @@ def form_from(slugs: Sequence[str]) -> str:
 
 
 def h2h_summary(meetings: int, home: str, away: str, wins: int, draws: int,
-                losses: int) -> str:
+                losses: int, *, read: bool = True) -> str:
     """The head-to-head's sentence: the count and how each side came out (``wins`` and
-    ``losses`` are the home club's)."""
+    ``losses`` are the home club's). While a season it looks in isn't read yet (``read``
+    false), the count is "in the seasons read" (X-05(b), the builder's opponent card's
+    rule), never a settled total."""
     if meetings == 0:
         return ""
+    before = "before this match" if read else "before this match in the seasons read"
     if meetings == 1:
         who = home if wins else away if losses else None
-        return (f"1 meeting before this match, which {who} won." if who
-                else "1 meeting before this match, which was drawn.")
-    return (f"{meetings} meetings before this match: {home} won {wins}, {away} won {losses}, "
+        return (f"1 meeting {before}, which {who} won." if who
+                else f"1 meeting {before}, which was drawn.")
+    return (f"{meetings} meetings {before}: {home} won {wins}, {away} won {losses}, "
             f"{draws} drawn.")
 
 

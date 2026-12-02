@@ -34,6 +34,33 @@
     font-size: var(--text-2xl);
   }
 
+  /* X-03 (PR 5.1): Real Madrid's match leads into the lineup builder, first of the actions:
+     before a match to come, the page's one primary action; after a played one, a plain
+     button. It wraps inside the row, never past it; on a phone it takes the row. */
+  .mp-builder {
+    max-width: 100%;
+    white-space: normal;
+    text-align: start;
+  }
+
+  .mp-action-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  @media (max-width: 600px) {
+    .season-page[data-season-page="match"] .page-actions > .mp-builder {
+      flex: 1 1 100%;
+      text-align: center;
+    }
+  }
+
   /* Copy link needs the script; without it the button would do nothing. */
   @media (scripting: none) {
     .season-page[data-season-page="match"] .page-copy {
@@ -1232,7 +1259,8 @@
     text-align: center;
   }
 
-  .ui-h2h-span {
+  .ui-h2h-span,
+  .ui-h2h-unread {
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-sm);

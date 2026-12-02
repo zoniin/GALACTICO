@@ -38,12 +38,15 @@ __all__ = [
     "STAGE_LABELS", "LINES", "ordinal", "place", "long_day", "named", "stage_label",
     "league_answer", "not_started", "tournament_answer", "cup_answer", "leagues_answer",
     "listing", "points", "matches_word", "moved_line", "matchday_line", "of_line",
-    "no_tie", "leader_line", "next_line", "zero_line",
+    "no_tie", "leader_line", "next_line", "zero_line", "counted_live_line", "in_play_short",
 ]
 
 LEAGUES_ORDER = ORDER_LINE
 TIES_ONLY = "Real Madrid’s ties only"
-TIES_ONLY_LINE = "Only Real Madrid’s ties are in the free sources."
+TIES_ONLY_LINE = "This site reads only Real Madrid’s ties."
+"""Said once, in About (X-18): the competitions' Wikipedia articles hold the other ties (the
+2026-27 Copa del Rey's every tie so far), so the limit is this site's reading, not the
+sources'."""
 IN_PLAY_LINE = "Results in play aren’t in the table until full time."
 ASSISTS_LINE = ("The source records assists only for players who have scored, so a player "
                 "with assists and no goal isn’t listed.")
@@ -394,6 +397,31 @@ def moved_line(matchday: int) -> str:
 
 def zero_line() -> str:
     return NOT_STARTED_ORDER
+
+
+def in_play_short(matches: Sequence[Match]) -> str | None:
+    """The in-play note's short form for a phone (X-16), the whole sentence kept for a screen
+    reader: "In play: Ribera v A FC, not counted yet"."""
+    names = [f"{_club(m.home)} v {_club(m.away)}" for m in matches]
+    if not names:
+        return None
+    if len(names) > 2:
+        return f"{len(names)} matches in play, not counted yet"
+    return f"In play: {listing(names)}, not counted yet"
+
+
+def counted_live_line(matches: Sequence[Match]) -> str | None:
+    """X-01, the rare case where the source's table counts a match in play and the season's
+    rows weren't held to work out the settled one: the line says what the table shows,
+    naming the matches it counts (never "aren't in the table")."""
+    names = [f"{_club(m.home)} v {_club(m.away)}" for m in matches]
+    if not names:
+        return None
+    if len(names) > 3:
+        return (f"This table, the source’s, already counts {len(names)} matches in play at "
+                "their results when it was read.")
+    return (f"This table, the source’s, already counts {listing(names)}, in play, at "
+            f"{'its result' if len(names) == 1 else 'their results'} when it was read.")
 
 
 LINES: tuple[str, ...] = (

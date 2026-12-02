@@ -347,23 +347,23 @@ def _no_free_feeds(monkeypatch) -> None:
     monkeypatch.setattr(OpenLigaDB, "season", ol_season)
 
 
-def app_for(world: v4.World | None, *, budget: int = 1000):
+def app_for(world: v4.World | None, *, budget: int = 1000, now: datetime = NOW):
     """The hosted app on ``world`` (``None``: no key), Wikipedia's invented season article,
-    the free feeds answering empty, at the worlds' clock."""
+    the free feeds answering empty, at the worlds' clock (``now``)."""
     football = None
     if world is not None:
-        football = FootballData("test-only", transport=world.transport(), now=lambda: NOW,
+        football = FootballData("test-only", transport=world.transport(), now=lambda: now,
                                 recheck=0, budget=Budget(per_minute=budget, reserve=0))
     app = create_centre("Test", football=football)
     transport = httpx.MockTransport(_wiki)
     app.state.catalog.__init__(
         football=football, openfootball=app.state.catalog.openfootball,
         studio=app.state.catalog.studio,
-        madrid=MadridSeason(transport=transport, clock=lambda: NOW),
+        madrid=MadridSeason(transport=transport, clock=lambda: now),
         wikidata=Wikidata(transport=httpx.MockTransport(lambda r: httpx.Response(404)),
-                          clock=lambda: NOW),
+                          clock=lambda: now),
         infoboxes=Infoboxes(transport=httpx.MockTransport(lambda r: httpx.Response(404))),
-        gates=PASSED_GATES, clock=lambda: NOW)
+        gates=PASSED_GATES, clock=lambda: now)
     return app
 
 
@@ -445,7 +445,10 @@ def test_the_leagues_answer_gives_madrids_places_as_the_standings_reply_has_them
     assert madrid["la-liga"]["madrid"]["position"] == pos["position"]
     assert madrid["la-liga"]["madrid"]["points"] == pos["points"]
     assert madrid["la-liga"]["line"] == "Matchday 16 of 38"
-    assert madrid["champions-league"]["line"] == "League phase · Matchday 6 of 8"
+    # X-04: the current matchday is worked out from the season's dates wherever they are
+    # read: the league phase's matchday 6 was played on 24 and 25 November, so the matchday
+    # in course on the 27th is the next one to be played (football-data.org says 6).
+    assert madrid["champions-league"]["line"] == "League phase · Matchday 7 of 8"
 
 
 def test_leagues_makes_at_most_two_requests_cold_and_says_what_is_still_loading():
@@ -588,8 +591,12 @@ def test_no_in_play_result_moves_a_table(rich):
     finished = [m for m in rich.world.matches["PD"] if m["status"] == "FINISHED"
                 and m["homeTeam"]["id"] == home]
     assert row["played"] == len(finished)
-    text = page(rich, "/competitions/la-liga")
-    assert "Results in play aren’t in the table until full time." in html.unescape(text)
+    text = html.unescape(page(rich, "/competitions/la-liga"))
+    # X-01: the line names the match in play (the source's table here doesn't count it);
+    # never "aren't in the table" beside a table that might.
+    named = (f"{live[0]['homeTeam']['shortName']} v {live[0]['awayTeam']['shortName']} is in "
+             "play: the table counts finished matches only until full time.")
+    assert text.count(named) == 1 and copy.IN_PLAY_LINE not in text
 
 
 def test_zones_are_drawn_from_the_rule_with_words_in_the_row_and_the_legend(rich):
@@ -733,8 +740,9 @@ def test_clubs_are_a_to_z_with_ground_and_coach(rich):
 def test_the_cup_page_holds_real_madrids_ties_only_and_says_so(rich):
     text = page(rich, "/competitions/copa-del-rey")
     said = html.unescape(text)
-    # CP-9: every tie is Real Madrid's; the scope line carries both lines.
-    assert "Real Madrid’s ties only. Only Real Madrid’s ties are in the free sources." in said
+    # CP-9: every tie is Real Madrid's; the scope line says so, About says why, once (X-18).
+    assert '<p class="page-scope">Spain · 2026/27 · Real Madrid’s ties only</p>' in said
+    assert said.count("This site reads only Real Madrid’s ties.") == 1
     rows = re.findall(r'<li class="ui-match-row"[^>]*data-home="([^"]+)" data-away="([^"]+)"',
                       text)
     assert rows and all("real-madrid" in h or "real-madrid" in a for h, a in rows)
@@ -780,6 +788,13 @@ def test_a_cold_view_makes_at_most_two_requests_and_a_lazy_tab_one_more():
         before = len(world.calls)
         client.get("/api/season/competitions/la-liga/panel?tab=goals")
         assert len(world.calls) - before <= view.LAZY_CAP
+        # A match is in play: the page reads today's resource where it has a request to
+        # spare (X-01, real-11), within its cap; once held (its minute not passed), a warm
+        # view makes none.
+        before = len(world.calls)
+        client.get("/api/season/competitions/la-liga/panel?tab=matches")
+        assert len(world.calls) - before <= view.COMPETITION_CAP
+        assert any(c.startswith("/v4/matches?") for c in world.calls[before:])
         before = len(world.calls)
         client.get("/api/season/competitions/la-liga/panel?tab=matches")
         client.get("/competitions/la-liga")
@@ -1075,3 +1090,113 @@ def test_a_competition_with_no_table_keeps_no_table_notes_in_about():
     assert view.ABOUT_MATCHES in cup
     assert view.NO_TABLE not in league
     assert view.ABOUT_FORM in league and view.ABOUT_MADRID_ROW in league
+
+
+# ------------------------------------------------------------------ the matchday (X-04)
+
+
+WEDNESDAY = datetime(2026, 12, 2, 21, 16, tzinfo=UTC)
+"""Wednesday 2 December 2026, 22:16 in Madrid."""
+
+
+def brought_forward_world() -> RichWorld:
+    """La Liga shaped as on 2 December 2026 (X0-real-02): matchday 14 played from Friday 27 to
+    Monday 30 November, matchday 15 to come from 4 to 7 December, and two matchday-23 matches
+    brought forward to 2 December (one finished, one in play) while its other eight are on 7
+    February. football-data.org's current matchday reads 23."""
+    world = rich_world()
+    clubs = {club.id: club for club in LIGA}
+    by_md: dict[int, list[dict]] = {}
+    for m in world.matches["PD"]:
+        by_md.setdefault(m["matchday"], []).append(m)
+    rebuilt = []
+    for md, listed in sorted(by_md.items()):
+        for n, m in enumerate(sorted(listed, key=lambda m: m["id"])):
+            home, away = clubs[m["homeTeam"]["id"]], clubs[m["awayTeam"]["id"]]
+            common = dict(matchday=md, current_matchday=23)
+            if md == 23 and n < 2:
+                utc = "2026-12-02T18:00:00Z" if n == 0 else "2026-12-02T20:30:00Z"
+                status, result = ("FINISHED", _result(home, away, md)) if n == 0 else (
+                    "IN_PLAY", (1, 0))
+            elif md == 23:
+                utc, status, result = "2027-02-07T15:00:00Z", "TIMED", None
+            else:
+                day = date(2026, 11, 27) + timedelta(days=7 * (md - 14) + n % 4)
+                utc = f"{day.isoformat()}T19:00:00Z"
+                status, result = (("FINISHED", _result(home, away, md)) if md <= 14
+                                  else ("TIMED", None))
+            rebuilt.append(v4.match(m["id"], utc, home, away, status=status, result=result,
+                                    half_time=(0, 0) if result else None, **common))
+    world.matches["PD"] = rebuilt
+    world.matchdays = {**world.matchdays, "PD": 23}
+    return world
+
+
+def test_a_match_brought_forward_does_not_move_the_matchday_on():
+    world = brought_forward_world()
+    with TestClient(app_for(world, now=WEDNESDAY)) as client:
+        for _ in range(4):  # Leagues first: football-data.org's competitions list is held
+            page(client, "/competitions")
+        text = html.unescape(page(client, "/competitions/la-liga"))
+        assert '<p class="page-scope">Spain · 2026/27 · Matchday 15 of 38</p>' in text
+        data = client.get("/api/season/competitions/la-liga").json()
+        assert data["competition"]["current_matchday"] == 15
+        assert data["scope"] == "Spain · 2026/27 · Matchday 15 of 38"
+        # The matchday card (the rail) and the Matches tab open on matchday 15.
+        assert re.search(r'<div class="season-card-head"><h2>Matchday 15 <span '
+                         r'class="season-card-meta">10 matches</span>', text)
+        assert client.get("/api/season/competitions/la-liga?tab=matches").json()[
+            "matchday"] == 15
+        for _ in range(4):
+            leagues = client.get("/api/season/competitions").json()
+        liga = next(c for c in leagues["madrid"] if c["slug"] == "la-liga")
+        assert liga["line"] == "Matchday 15 of 38" and liga["current_matchday"] == 15
+        assert "Matchday 23" not in html.unescape(page(client, "/competitions"))
+
+
+def test_a_matchday_mostly_unplayed_gives_the_position_chart_no_point():
+    from galactico.match_centre.season import derive
+    from galactico.match_centre.season.football_data import normalise_matches
+    from galactico.match_centre.season.model import Match, from_json
+
+    world = brought_forward_world()
+    matches = [from_json(Match, m) for m in normalise_matches(
+        v4.season_matches("PD", world.matches["PD"]), WEDNESDAY.isoformat())]
+    points = derive.positions_by_matchday("la-liga", matches)
+    assert [p.matchday for p in points] == list(range(1, 15))
+    with TestClient(app_for(world, now=WEDNESDAY)) as client:
+        for _ in range(3):
+            text = html.unescape(page(client, "/teams/86-real-madrid?tab=season"))
+        assert "After matchday 14:" in text and "After matchday 23" not in text
+
+
+def test_the_matchday_rule_is_said_in_about():
+    for line in (view.ABOUT_MATCHDAYS, view.ABOUT_MATCHDAY_RULE):
+        assert scan_labels([line]) == []
+    assert "brought forward" in view.ABOUT_MATCHDAY_RULE
+
+
+# ------------------------------------------------------------------ the cups' lines (X-18)
+
+
+def test_the_cup_pages_say_once_that_this_site_reads_only_real_madrids_ties(rich):
+    # X0-gap-06, X0-real-15: the 2026-27 Copa del Rey article holds every tie so far, so "Only
+    # Real Madrid's ties are in the free sources" was false; and it was said twice.
+    for path in ("/competitions/copa-del-rey", "/competitions/supercopa"):
+        text = html.unescape(page(rich, path))
+        said = re.sub(r"<[^>]+>", " ", text)
+        assert "are in the free sources" not in said
+        assert "no free source carries" not in said
+        assert said.count(copy.TIES_ONLY_LINE) == 1, path
+        assert copy.TIES_ONLY_LINE == "This site reads only Real Madrid’s ties."
+        scope = re.search(r'<p class="page-scope">(.*?)</p>', text).group(1)
+        assert scope.endswith(copy.TIES_ONLY) and copy.TIES_ONLY_LINE not in scope
+        goals = json.loads(rich.get(f"/api/season/competitions{path[13:]}").text)
+        listed = any(tie["goals"] for tie in goals.get("ties", []))
+        # The goals line shows only where the page lists a goal (X0-real-15).
+        assert (view.ABOUT_CUP_GOALS in said) == listed, path
+        assert "goals and assists" not in said
+    leagues = html.unescape(page(rich, "/competitions"))
+    assert "no free source carries" not in re.sub(r"<[^>]+>", " ", leagues)
+    assert scan_labels([copy.TIES_ONLY_LINE, view.ABOUT_CUP, view.ABOUT_CUP_GOALS,
+                        view.ABOUT_NOT_REACHED]) == []

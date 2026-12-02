@@ -44,6 +44,16 @@ it, and is ``Unknown`` otherwise.
   birth and surname), in its order. A joined player keeps football-data.org's key, date of birth
   and nationality, and the list's name, shirt number and group (ADR-0035 D3).
 
+**The settled table (X-01, root decision U3).** football-data.org's current standings count a
+match in play at its running result. While the season's rows held (the today overlay laid over
+them) show a match of the competition in play, or finished today, and the source's table
+differs from the finished results in a club's matches played, goals for or goals against
+(``derive.unsettled``: it counts the match in play, or hasn't the finish yet), the "all" table
+is the one worked out here from finished results (``derive.table``, its order printed), with a
+line that names the match (``in_play_line``, ``settling_line``); once the source's table agrees
+with the finished results, it is served again. A table of one group of a group stage is the
+source's (the derived view is one table).
+
 **Budgets (PLAN 3.6).** No call makes more football-data.org requests cold than its view's
 cap: the day view one (the day resource), a match one (its day's resource), a head-to-head at
 most one, a team two, a player two, the search none. A resource a call does not need cold is
@@ -111,7 +121,8 @@ __all__ = [
     "Catalog", "Unknown", "NotListed", "MadridFacts", "Entry", "CREDIT_ORDER",
     "DAY_ORDER", "SCHEDULE_ORDER", "SCORERS_ORDER", "SQUAD_ORDER", "SEARCH_ORDER",
     "CATALOG_GATES", "PASSED_GATES", "STANDINGS_DEBOUNCE", "H2H_PAST_SEASONS",
-    "H2H_OPENFOOTBALL_SINCE", "LINES", "listed_line", "cut_line",
+    "H2H_OPENFOOTBALL_SINCE", "LINES", "listed_line", "cut_line", "in_play_line",
+    "settling_line", "table_note",
 ]
 
 T = TypeVar("T")
@@ -144,6 +155,8 @@ H2H_OPENFOOTBALL_SINCE = 2010
 
 _FD = "football_data_org"
 _TABLE_STAGES = frozenset({"REGULAR_SEASON", "LEAGUE_STAGE"})
+_LIVE = frozenset({"IN_PLAY", "PAUSED"})
+_RESULT = frozenset({"FINISHED", "AWARDED"})
 _SLUG_DAY = re.compile(
     r"^(?P<home>[a-z0-9-]+?)-v-(?P<away>[a-z0-9-]+)-(?P<day>\d{4}-\d{2}-\d{2})$")
 
@@ -157,6 +170,8 @@ NOT_JOINED = ("football-data.org’s record of this player couldn’t be joined 
 NO_APPEARANCES = "Appearances by match aren’t read here."
 GROUP_TABLES = "This competition has more than one table; the first is shown."
 WIKI_DOWN = "Wikipedia can’t be read right now, so Real Madrid’s cup ties are left out."
+WIKI_MATCH = ("Wikipedia can’t be read right now, so this match’s ground, attendance and "
+              "report link are left out.")
 WIKI_STALE = "Wikipedia: the last version read is shown."
 FD_DOWN = "football-data.org can’t be read right now."
 OL_DOWN = "OpenLigaDB can’t be read right now."
@@ -177,8 +192,8 @@ H2H_UNREAD = "Meetings in {competition} in {seasons} aren’t read yet."
 
 
 _http.degrade_on(
-    DEFERRED_LINE, WIKI_DOWN, WIKI_STALE, REVISIONS_DOWN, SCHEDULE_DOWN, FD_FALLBACK,
-    FD_FALLBACK_MADRID,
+    DEFERRED_LINE, WIKI_DOWN, WIKI_MATCH, WIKI_STALE, REVISIONS_DOWN, SCHEDULE_DOWN,
+    FD_FALLBACK, FD_FALLBACK_MADRID, goal_rules.WIKI_UNREAD,
     # The readers' own failure lines, as a page prints them (V1-A2-05).
     "Feed unavailable.", "No league schedules could be loaded for this season.",
     "Season file unavailable.", "Invalid season file.",
@@ -211,7 +226,8 @@ NOT_LISTED = "The sources this site reads list no such entry."
 
 LINES: tuple[str, ...] = (
     DAY_ORDER, SCHEDULE_ORDER, SCORERS_ORDER, SQUAD_ORDER, SEARCH_ORDER, NO_SQUADS,
-    NO_SCORERS, NO_NAMED, NOT_JOINED, NO_APPEARANCES, GROUP_TABLES, WIKI_DOWN, WIKI_STALE,
+    NO_SCORERS, NO_NAMED, NOT_JOINED, NO_APPEARANCES, GROUP_TABLES, WIKI_DOWN, WIKI_MATCH,
+    WIKI_STALE,
     FD_DOWN, OL_DOWN, REVISIONS_DOWN, SEARCH_PARTIAL, NOT_LISTED,
 )
 """Every fixed sentence the catalogue serves, for the copy-guard test."""
@@ -240,6 +256,45 @@ def cut_line(count: int) -> str:
     """B2: the line added where the list reached its limit."""
     return (f"The source’s list stops at {count} players, so a player with fewer goals may be "
             "missing.")
+
+
+_IN_PLAY_TAIL = "in play: the table counts finished matches only until full time."
+_SETTLING_TAIL = "this table is worked out here from finished results."
+
+
+def table_note(line: str) -> bool:
+    """Whether ``line`` is one the settled table carries (``in_play_line``,
+    ``settling_line``): the page that shows the table says it under the table's head."""
+    return line.endswith(_IN_PLAY_TAIL) or line.endswith(_SETTLING_TAIL)
+
+
+def _match_names(matches: Sequence[Match]) -> list[str]:
+    return [f"{m.home.short or m.home.name} v {m.away.short or m.away.name}" for m in matches]
+
+
+def in_play_line(matches: Sequence[Match]) -> str | None:
+    """X-01: the line for a table that counts finished matches while ``matches`` are in play,
+    naming them ("Norte v A FC is in play: …"); ``None`` for none."""
+    names = _match_names(matches)
+    if not names:
+        return None
+    if len(names) > 3:
+        return f"{len(names)} matches are {_IN_PLAY_TAIL}"
+    return f"{_and(names)} {'is' if len(names) == 1 else 'are'} {_IN_PLAY_TAIL}"
+
+
+def settling_line(matches: Sequence[Match]) -> str | None:
+    """X-01: the line for the minutes after a finish while the source's table hasn't the
+    result yet, naming the matches; ``None`` for none."""
+    names = _match_names(matches)
+    if not names:
+        return None
+    if len(names) > 3:
+        return (f"{len(names)} matches have finished: until the source’s table has their "
+                f"results, {_SETTLING_TAIL}")
+    one = len(names) == 1
+    return (f"{_and(names)} {'has' if one else 'have'} finished: until the source’s table has "
+            f"{'its result' if one else 'their results'}, {_SETTLING_TAIL}")
 
 
 # ------------------------------------------------------------------ what some calls return
@@ -584,17 +639,17 @@ class Catalog:
 
     # -- Real Madrid's season article
 
-    async def _facts(self, trace: _Trace, *, required: bool = False
-                     ) -> MadridSeasonFacts | None:
-        """The season article's facts for today's season; ``None`` (with a line) where it
-        can't be read, unless ``required``."""
+    async def _facts(self, trace: _Trace, *, required: bool = False,
+                     line: str | None = WIKI_DOWN) -> MadridSeasonFacts | None:
+        """The season article's facts for today's season; ``None`` (with ``line``, the one
+        that says what the caller leaves out) where it can't be read, unless ``required``."""
         await self._recheck_madrid()
         try:
             facts = await self.madrid_season.facts(trace.today)
         except FeedError:
             if required:
                 raise
-            trace.line(WIKI_DOWN)
+            trace.line(line)
             return None
         trace.read(facts.sources)
         if facts.warning:
@@ -978,7 +1033,7 @@ class Catalog:
         """The Madrid fill (module)."""
         if goal_rules.madrid_side(match) is None or BY_SLUG[match.competition].madrid_only:
             return match
-        facts = await self._facts(trace)
+        facts = await self._facts(trace, line=WIKI_MATCH)
         if facts is None:
             return match
         joined = crosswalk.join_madrid_matches([match], list(facts.matches))
@@ -1007,7 +1062,8 @@ class Catalog:
         if match.status == "AWARDED" or match.status not in goal_rules.STARTED:
             return goal_rules.assess([], match)
         madrid = goal_rules.madrid_side(match) is not None
-        facts = await self._facts(trace) if madrid else None
+        # The goals' own coverage line says what an unread article leaves out (X-05a).
+        facts = await self._facts(trace, line=None) if madrid else None
         book, squad, by_wp = await self._names(trace) if facts is not None else (
             NameBook(()), {}, {})
         if match.competition in adapters.OL_SHORTCUT:
@@ -1031,6 +1087,11 @@ class Catalog:
                                          unread=unread)
             if not madrid:
                 return [], (Coverage("scorers", 0, _goals_in(match), goal_rules.NO_REPORT),)
+        if madrid and facts is None:
+            # The season article names Real Madrid's scorers and can't be read right now
+            # (X-05a): the view is partial, never "no source names them".
+            trace.partial = True
+            return [], (Coverage("scorers", 0, _goals_in(match), goal_rules.WIKI_UNREAD),)
         if madrid and facts is not None:
             joined = crosswalk.join_madrid_matches([match], list(facts.matches))
             box = next((m for m in facts.matches if m.key in joined or m.key == match.key),
@@ -1090,9 +1151,77 @@ class Catalog:
                 trace.line(FD_FALLBACK)
                 tables = None
             if tables:
-                return list(tables)
+                return await self._settled(trace, config, list(tables))
         matches = await self._season(trace, slug)
         return [_derived_table(slug, matches, view, after)]
+
+    async def _settled(self, trace: _Trace, config: CompetitionConfig,
+                       tables: list[Table]) -> list[Table]:
+        """The settled table (module): the source's ``tables``, or the one worked out from
+        finished results where the source's counts a result the rows held don't show
+        finished, or not yet one they do, for a club with a match in play or finished today.
+        The season's rows are read where held; where they aren't, and today's resource held
+        shows such a match, they are read (one request, within the view's cap)."""
+        if len(tables) != 1 or tables[0].group is not None:
+            return tables
+        slug, today = config.slug, trace.today.isoformat()
+        year = season_year(config, trace.today)
+
+        def playing(match: Match) -> bool:
+            return match.competition == slug and (
+                match.status in _LIVE or (match.status in _RESULT
+                                          and _match_day(match) == today))
+
+        rows = await self._season(trace, slug, cold=False)
+        if (slug, year) in trace.unheld:
+            trace.unheld.discard((slug, year))
+            held = await self._peek(lambda fd: fd.day(self._today()))
+            if not any(playing(m) for m in held or ()):
+                return tables
+            try:
+                rows = await self._season(trace, slug)
+            except FeedError:
+                return tables
+        live = [m for m in rows if m.status in _LIVE and playing(m)]
+        done = [m for m in rows if m.status in _RESULT and playing(m)]
+        if not live and not done:
+            return tables
+        settled = _derived_table(slug, rows, "all", None)
+        off = derive.unsettled(tables[0], settled,
+                               [club for m in live + done for club in (m.home, m.away)])
+        if not off:
+            return tables
+        if live:
+            trace.line(in_play_line(live))
+        else:
+            trace.line(settling_line([m for m in done if any(
+                crosswalk.same_club(club, m.home) or crosswalk.same_club(club, m.away)
+                for club in off)]))
+        return [settled]
+
+    async def refresh_today(self, *, within: int | None = None) -> None:
+        """Read today's day resource where the page being built has a request to spare (its
+        lifetime is a minute while a match is in play), so the today overlay of a season's
+        rows is as fresh as Matches' (real-11). No request where the page has spent
+        ``within`` requests (its cap where not given) or its deadline has passed; a refusal is
+        not the page's (the rows held keep their own "as of")."""
+        if not self._fd_on():
+            return
+        budget = RequestBudget.current()
+        if budget is not None:
+            room = budget.max_calls if within is None else min(within, budget.max_calls)
+            if budget.spent >= room or budget.time_left() <= 0:
+                return
+        before = budget.deferred if budget is not None else 0
+        try:
+            rows = await self.football.day(self._today())
+        except FeedError:
+            rows = None
+        if budget is not None:
+            budget.deferred = before
+        if rows:
+            self._index(rows)
+            self._observe(rows)
 
     async def scorers(self, slug: str) -> View[list[ScorerLine]]:
         """``slug``'s scorers: FD's list, with B2's lines; else counted from OpenLigaDB's

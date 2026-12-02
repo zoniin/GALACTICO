@@ -28,6 +28,7 @@ import asyncio
 import html
 import random
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -1030,3 +1031,73 @@ def test_two_followed_clubs_that_meet_next_share_one_line(monkeypatch, invented)
     ], lines
     assert "more on Following" not in text
     assert scan_labels(lines) == []
+
+
+# ------------------------------------------------------------------ X-03: into the builder
+
+
+def test_real_madrids_next_match_card_leads_into_the_builder(monkeypatch, invented):
+    """X-03 (PR 7.1, 6.5: the next-match card "for Madrid … also links to the builder"): the
+    rail's card carries the builder's own fixture link, which answers 200 with no 308; with
+    Real Madrid in play the card is the match card and carries none; an app without the
+    builder links none."""
+    with app_for(monkeypatch, invented.world) as client:
+        warm(client)
+        page = client.get("/", headers=BROWSER).text
+        start = page.index('class="season-section mh-rail-next"')
+        rail = page[start:page.index("</section>", start)]
+        hrefs = [html.unescape(h) for h in re.findall(r'href="(/lineup/builder[^"]*)"', rail)]
+        assert hrefs == ["/lineup/builder?fixture=100008"]
+        assert copy.builder_action("Norte") in html.unescape(rail)
+        warm(client, hrefs[0])
+        reply = client.get(hrefs[0], headers=BROWSER, follow_redirects=False)
+        assert reply.status_code == 200
+        assert "This link names" not in html.unescape(reply.text)
+    assert scan_labels(copy.builder_action("Norte")) == []
+    catalog = catalog_for(invented.world)
+    for _ in range(5):
+        reads = run(matches.read(catalog, TODAY))
+    composed = matches.compose(reads, matches.Asked(day=TODAY), now=NOW, links=ui.EVERY_LINK)
+    assert "/lineup/builder" not in matches.slots(composed)["rail"]
+    assert "/lineup/builder?fixture=100008" in matches.slots(
+        composed, builder=matches.BuilderLinks(fixture=True))["rail"]
+    live = replace(composed, rail_live=True)
+    assert "/lineup/builder" not in matches.slots(
+        live, builder=matches.BuilderLinks(fixture=True))["rail"]
+
+
+# ------------------------------------------------------------------ X-07: a phone's first screen
+
+
+def test_the_first_frame_is_the_scripted_layout_and_an_empty_following_is_one_line(
+        monkeypatch, invented):
+    """X-07 (perf-01, craft-02, craft-16): Copy link is in the HTML as drawn (not shown later
+    by the script), its words its name; an empty Following is one line (its heading kept for
+    a screen reader, Edit in it); the answer is first in About, whole (a phone draws it in two
+    lines); a group's count is its number and its word, the word kept for a screen reader
+    where a phone draws the number alone; another year's day keeps its scope line."""
+    with app_for(monkeypatch, invented.world) as client:
+        warm(client)
+        page = client.get("/", headers=BROWSER).text
+        panel = client.get("/api/season/day/panel?day=2026-11-27&teams=").text
+        old_year = client.get("/?day=2025-11-28", headers=BROWSER).text
+    actions = page[page.index('<div class="page-actions">'):]
+    actions = actions[:actions.index("</div>")]
+    assert "data-kit-copy" in actions and " hidden" not in actions
+    assert '<span class="page-copy-text">Copy link</span>' in actions
+    main = main_of(page)
+    line = main[main.index('<div class="mh-following-line">'):]
+    line = line[:line.index("</div>")]
+    assert '<h2 class="sr-only" id="mh-following-title">Following</h2>' in line
+    assert copy.FOLLOWING_DEFAULT_EMPTY in html.unescape(line)
+    assert 'class="mh-section-link" href="/following">Edit</a>' in line
+    assert "mh-following-line" in panel and copy.FOLLOWING_NOTHING in html.unescape(panel)
+    about = main[main.index('<details class="ui-disclosure page-about">'):]
+    first = re.search(r'<div class="ui-disclosure-body"><p>(.*?)</p>', about).group(1)
+    answer = re.search(r'<p class="page-answer">(.*?)</p>', main).group(1)
+    assert first == answer
+    assert re.search(r'<span class="mh-group-count">1<span class="mh-group-count-word"> match'
+                     r'</span><span class="sr-only mh-group-count-sr"> match</span></span>', main)
+    assert '<p class="page-scope" data-year>' in old_year
+    assert '<p class="page-scope">Today · ' in page
+    assert scan_labels([visible_text(line), copy.count_word(1), copy.count_word(3)]) == []

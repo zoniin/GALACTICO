@@ -8,6 +8,7 @@
   'use strict';
   var KEY = 'galactico-theme';
   var root = document.documentElement;
+  root.classList.add('js'); // X-07: a page lays out for its script from the first paint.
   var system = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
   function stored() {

@@ -670,3 +670,107 @@ test('V4-05: with script off a phone still has the board first and both steps un
   await expect(page.locator('main .page-answer')).toContainText('the criteria of “Goals” pick');
   await context.close();
 });
+
+// X-02 (Phase X; X0-builder-01, -09 and -11): on a laptop the XI was below the first screen
+// (0 of 11 plates at 1280 by 720, 1440 by 900 and 1536 by 864) and the answer named nobody. Now,
+// on every width: the answer, its buttons, then the board, with the opponent and the criteria
+// as two summaries beside it (under it below 1100 px) above Why; the answer names the eleven.
+async function platesInView(page) {
+  return page.evaluate(() => [...document.querySelectorAll('.bd-slots .bd-slot')].filter(plate => {
+    const box = plate.getBoundingClientRect();
+    return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+  }).length);
+}
+
+test('X-02: the XI is on a laptop’s first screen with script on and off, and the answer names the eleven', async ({ browser, page }) => {
+  test.setTimeout(120000);
+  await warm(page, PATH);
+  const reply = await (await page.request.get('/api/season/lineup/builder/pick')).json();
+  const shorts = reply.xi.map(entry => entry.player.short);
+  expect(shorts).toHaveLength(11);
+  for (const js of [true, false]) {
+    for (const [width, height, least] of [[1440, 900, 9], [1536, 864, 9], [1280, 720, 5]]) {
+      const context = await browser.newContext({ javaScriptEnabled: js, viewport: { width, height } });
+      const view = await context.newPage();
+      await view.goto(PATH);
+      if (js) await gates.settle(view);
+      expect(await platesInView(view), `${width}x${height}, script ${js ? 'on' : 'off'}`).toBeGreaterThanOrEqual(least);
+      const words = await view.locator('main .page-answer').textContent();
+      for (const name of shorts) expect(words, name).toContain(name);
+      // The two summaries are on the first screen, beside the board from 1100 px.
+      for (const key of ['opponent', 'criteria']) {
+        const summary = await view.locator(`#bd-fold-${key} > summary`).boundingBox();
+        expect(summary, key).not.toBeNull();
+        expect(summary.y + summary.height, key).toBeLessThanOrEqual(height);
+      }
+      await context.close();
+    }
+  }
+  // The phone is unchanged (V4-05): 6 of 11 plates above 844 px, the board's top at 437.
+  for (const js of [true, false]) {
+    const context = await browser.newContext({ javaScriptEnabled: js, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const view = await context.newPage();
+    await view.goto(PATH);
+    if (js) await gates.settle(view);
+    expect(await platesInView(view), `390, script ${js ? 'on' : 'off'}`).toBeGreaterThanOrEqual(6);
+    const board = await view.locator('.bd-board').boundingBox();
+    expect(Math.abs(board.y - 437), `board top ${board.y}`).toBeLessThanOrEqual(10);
+    await context.close();
+  }
+});
+
+test('X-02: the keyboard reaches the first plate in at most 8 presses after Skip to content; Skip to the XI', async ({ page }) => {
+  await warm(page, PATH);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(PATH);
+  await gates.settle(page);
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skip-link')).toBeFocused();
+  await page.keyboard.press('Enter');
+  let presses = 0;
+  while (presses < 40) {
+    await page.keyboard.press('Tab');
+    presses++;
+    if (await page.evaluate(() => document.activeElement.matches('.bd-slots .bd-slot'))) break;
+  }
+  expect(presses).toBeLessThanOrEqual(8);
+  // "Skip to the XI": the first stop in the page; from it, the next press is the first plate.
+  await page.goto(PATH);
+  await gates.settle(page);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const skip = page.locator('main a.bd-skip');
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveText('Skip to the XI');
+  await expect(skip).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement.matches('.bd-slots .bd-slot'))).toBe(true);
+});
+
+test('X-02: at 1440 the opponent step shows every card, Past matches included, inside the screen', async ({ page }) => {
+  const errors = watch(page);
+  await warm(page, PATH);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(PATH);
+  await gates.settle(page);
+  await openFold(page, 'opponent');
+  // The row no longer scrolls sideways: every card is in it, none cut.
+  const row = await page.locator('.bd-fixtures').evaluate(node => node.scrollWidth - node.clientWidth);
+  expect(row).toBeLessThanOrEqual(0);
+  for (const selector of ['details.bd-another > summary', 'details.bd-past > summary']) {
+    const box = await page.locator(selector).boundingBox();
+    expect(box.x, selector).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, selector).toBeLessThanOrEqual(1440);
+    expect(box.y, selector).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height, selector).toBeLessThanOrEqual(900);
+  }
+  // A choice in it is the server's, and the board stays where it was.
+  const before = await page.locator('.bd-board').boundingBox();
+  await page.locator('.bd-fixtures .bd-fixture').nth(1).click();
+  await expect(page.locator('main .page-answer')).toContainText('Against Norte away on Sun 6 Dec');
+  const after = await page.locator('.bd-board').boundingBox();
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(30);
+  expect(errors).toEqual([]);
+});

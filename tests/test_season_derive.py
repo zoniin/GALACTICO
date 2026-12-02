@@ -809,3 +809,35 @@ def test_the_h2h_span_names_each_held_range_so_a_gap_shows():
     assert derive.h2h(MADRID_KEY, "90001-a-fc", old + current + more, BEFORE).span == (
         "Meetings in La Liga from 2012/13 to 2022/23 (OpenFootball), and in La Liga since "
         "2025/26 (football-data.org).")
+
+
+def test_an_h2h_list_mixing_sources_names_each_club_once_with_one_plate():
+    """X-19 (X0-real-12): football-data.org writes "Athletic" (ATH) where OpenFootball writes
+    "Athletic Club" (initials AC); one head-to-head list showed both. Each meeting now carries
+    each club's football-data.org reference, so the list names each club once."""
+    bilbao = v4.Club(90077, "Athletic Club", "Athletic", "ATH")
+    of_name = TeamRef(key="athletic-club", fd_id=None, name="Athletic Club",
+                      short="Athletic Club", plate="AC")
+    of_madrid = TeamRef(key="real-madrid-cf", fd_id=None, name="Real Madrid CF",
+                        short="Real Madrid CF", plate="RMC")
+    fd_rows = fd(v4.match(9201, "2025-10-04T19:00:00Z", MADRID, bilbao, status="FINISHED",
+                          result=(2, 1)), season=2025)
+    of_rows = [moved(m, "openfootball", home=of_name, away=of_madrid) for m in fd(
+        v4.match(9202, "2019-02-09T18:00:00Z", bilbao, MADRID, status="FINISHED",
+                 result=(0, 3)), season=2018)]
+    assert derive.same_club(of_name, fd_rows[0].away)
+    found = derive.h2h(MADRID_KEY, "90077-athletic", of_rows + fd_rows, BEFORE)
+    assert found.meetings == 2
+    shown: dict[str, set[tuple[str, str]]] = {}
+    for match in found.matches:
+        for side in (match.home, match.away):
+            club = "madrid" if derive.same_club(MADRID_KEY, side) else "athletic"
+            shown.setdefault(club, set()).add((side.short, side.plate))
+    assert shown == {"madrid": {("Real Madrid", "RMA")}, "athletic": {("Athletic", "ATH")}}
+    # The rows keep their keys and sources: only the names drawn are one club's.
+    assert {m.key for m in found.matches} == {fd_rows[0].key, of_rows[0].key}
+    assert any(m.sources[0].provider == "openfootball" for m in found.matches)
+    # Given a club's reference, the list draws it, as the catalogue passes its index's.
+    given = derive.h2h(fd_rows[0].home, fd_rows[0].away, of_rows + fd_rows, BEFORE)
+    assert {m.away.plate for m in given.matches} | {m.home.plate for m in given.matches} == {
+        "RMA", "ATH"}

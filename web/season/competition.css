@@ -461,6 +461,111 @@
     font-weight: var(--weight-semibold);
   }
 
+  /* The in-play line (X-01) is one slim line under the table's head (X-16): the live dot,
+     then the words; the short form is for a phone (below). */
+  .cp-note[data-tone="live"] {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .cp-note[data-tone="live"]::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    transform: translateY(-1px);
+  }
+
+  .cp-note-short {
+    display: none;
+  }
+
+  .cp-table-card > .cp-note {
+    padding: 6px var(--space-4);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  /* ------------------------------------------------------------ the table's head line (X-16)
+
+     The card's head is one line: the title (with its count), then Overall/Home/Away and the
+     "On a date" chip, whose form opens over the card as a small panel, so opening it moves
+     nothing. A date chosen adds "Latest table" to the line. */
+
+  .cp-table-head[data-tools] {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .cp-table-head > .cp-table-title {
+    margin-right: auto;
+  }
+
+  .cp-table-head > .cp-seg {
+    flex: 0 1 auto;
+  }
+
+  .cp-ondate {
+    position: relative;
+    flex: none;
+  }
+
+  .cp-ondate > summary {
+    min-height: 36px;
+    padding-inline: 12px 10px;
+    list-style: none;
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+
+  .cp-ondate > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .cp-ondate > summary::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-left: 2px;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform var(--duration-fast, 120ms) var(--ease, ease);
+  }
+
+  .cp-ondate[open] > summary {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .cp-ondate[open] > summary::after {
+    transform: translateY(1px) rotate(-135deg);
+  }
+
+  .cp-ondate > .cp-date {
+    position: absolute;
+    z-index: 3;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--space-5));
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    box-shadow: var(--shadow-2, var(--shadow-1));
+  }
+
+  .cp-latest {
+    min-height: 36px;
+  }
+
   .cp-groups {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
@@ -734,6 +839,19 @@
     border-top: 1px solid var(--border);
   }
 
+  /* A narrow phone: "All matches" reads "All" on the table's head line (its name whole). */
+  @media (max-width: 400px) {
+    .cp-seg-more {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
   /* On a phone: the player's column takes the room; penalties step out under 400 px. */
   @media (max-width: 400px) {
     .cp-leaders [data-col="penalties"] {
@@ -803,8 +921,124 @@
     .cp-seg > a,
     .cp-md,
     .cp-date > .ui-input,
-    .cp-date > .ui-btn {
+    .cp-date > .ui-btn,
+    .cp-ondate > summary,
+    .cp-latest {
       min-height: var(--target-touch);
+    }
+
+    /* X-16: the table first. The Copy link is its icon beside the H1 (its name kept); the
+       table's head line drops its title from sight (the view links name the view); the
+       in-play line is its short form. */
+    .season-page[data-season-page="competition"] {
+      padding-top: var(--space-4);
+    }
+
+    .season-page[data-season-page="competition"] .season-header {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2) var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+
+    .season-page[data-season-page="competition"] .season-header > .page-controls {
+      margin-top: 0;
+    }
+
+    .season-page[data-season-page="competition"] .season-header > * {
+      grid-column: 1 / -1;
+    }
+
+    .season-page[data-season-page="competition"] .season-header > h1 {
+      grid-column: 1;
+    }
+
+    .season-page[data-season-page="competition"] .season-header > .page-actions {
+      grid-row: 1;
+      grid-column: 2;
+      align-self: center;
+    }
+
+    .season-page[data-season-page="competition"] .season-header:has(> .page-scope)
+        > .page-actions {
+      grid-row: 2;
+    }
+
+    .season-page[data-season-page="competition"] .page-copy {
+      width: var(--target-touch);
+      min-width: var(--target-touch);
+      height: var(--target-touch);
+      padding: 0;
+      justify-content: center;
+    }
+
+    .season-page[data-season-page="competition"] .page-copy-text,
+    .cp-table-head[data-tools] > .cp-table-title,
+    .cp-note[data-short] > .cp-note-long {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .cp-note[data-short] > .cp-note-short {
+      display: inline;
+    }
+
+    .cp-table-head[data-tools] {
+      flex-wrap: nowrap;
+      min-height: 0;
+      padding-block: var(--space-1);
+    }
+
+    .cp-table-head > .cp-seg {
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0;
+    }
+
+    .cp-table-head > .cp-seg > a {
+      padding-inline: 10px;
+      border-radius: calc(var(--radius-chip) - 1px);
+    }
+
+    .cp-table-card > .cp-note {
+      padding-block: 4px;
+    }
+
+    .cp-ondate > .cp-date {
+      width: min(320px, calc(100vw - 2 * var(--space-5)));
+    }
+
+    /* A date chosen: the view links take the line, the chip and "Latest table" the next. */
+    .cp-table-head[data-tools]:has(> .cp-latest) {
+      flex-wrap: wrap;
+    }
+
+    .cp-table-head[data-tools]:has(> .cp-latest) > .cp-seg {
+      flex-basis: 100%;
+    }
+
+    /* The chip as tall as the view links beside it (their frame's border included). */
+    .cp-table-head > .cp-ondate > summary {
+      min-height: calc(var(--target-touch) + 2px);
+    }
+  }
+
+  /* The narrowest phones: the view links and the chip share 256 px of the head line. */
+  @media (max-width: 360px) {
+    .cp-table-head[data-tools] {
+      gap: var(--space-2);
+    }
+
+    .cp-table-head > .cp-seg > a {
+      padding-inline: 7px;
+    }
+
+    .cp-table-head > .cp-ondate > summary {
+      padding-inline: 10px 8px;
     }
 
     .cp-md {

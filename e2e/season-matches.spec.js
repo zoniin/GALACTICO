@@ -231,3 +231,151 @@ test('Copy link is offered once script runs, and Go to a date goes on the choice
   });
   await expect(page).toHaveURL(/\?day=2026-11-24$/);
 });
+
+// X-03 (PR 7.1, 6.5): Real Madrid's next-match card leads into the lineup builder against that
+// fixture, at 1440 (the rail) and 390 (under the list); the address answers 200 itself.
+test('X-03: the next-match card links the builder for that fixture, at 1440 and 390', async ({ page, request }) => {
+  await page.clock.install({ time: NOW });
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    const link = page.locator('.mh-rail-next a[href^="/lineup/builder"]');
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute('href', '/lineup/builder?fixture=100008');
+    await expect(link).toHaveText('Build an XI against Norte');
+    await link.scrollIntoViewIfNeeded();
+    const box = await link.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(width < 641 ? 44 : 40);
+  }
+  for (let i = 0; i < 4; i++) await request.get('/lineup/builder?fixture=100008');
+  const reply = await request.get('/lineup/builder?fixture=100008', { maxRedirects: 0 });
+  expect(reply.status()).toBe(200);
+});
+
+// X-07 (Phase X; perf-01, craft-02, craft-06, craft-16): on a phone the page does not jump when
+// its script runs, the day's rows are in the first screen, the competition headers stay in
+// view while their rows scroll, and without script the page lays out whole.
+const BAR = 779; // the tab bar's top at 390 by 844
+
+test('X-07: no jump when the script runs (CLS under 0.05 at 390 and 640, 4x CPU, slow network)', async ({ browser }) => {
+  test.setTimeout(90000);
+  for (const width of [390, 640]) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.__cls = 0;
+      new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__cls += entry.value;
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: 180000, uploadThroughput: 84000 });
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.goto('/', { waitUntil: 'load' });
+    await page.waitForTimeout(2500);
+    const cls = await page.evaluate(() => window.__cls);
+    expect(cls, `CLS at ${width}`).toBeLessThan(0.05);
+    await context.close();
+  }
+});
+
+test('X-07: at 390 by 844 the day’s rows are in the first screen, live day and quiet', async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const box = async selector => page.locator(selector).first().boundingBox();
+  // The stub's day has matches in play: "In play now" and the first row both above the bar.
+  expect((await box('.mh-live')).y).toBeLessThan(BAR);
+  const first = await box('.mh-group .ui-match-row');
+  expect(first.y + first.height, 'first row').toBeLessThanOrEqual(BAR);
+  // A day with no match in play is the same page without "In play now" (the server writes
+  // no strip): three rows fully above the bar, here each in a competition of its own.
+  await page.locator('.mh-live').evaluate(strip => strip.remove());
+  const rows = page.locator('.mh-group .ui-match-row');
+  expect(await rows.count()).toBeGreaterThanOrEqual(3);
+  for (let i = 0; i < 3; i++) {
+    const row = await rows.nth(i).boundingBox();
+    expect(row.y + row.height, `row ${i + 1}`).toBeLessThanOrEqual(BAR);
+  }
+  // The scope line repeats the strip's "Today 27" on a phone: it is not drawn there.
+  await expect(page.locator('main .page-scope')).toBeHidden();
+  // The answer takes at most two lines; its whole sentence stays in the page.
+  const answer = page.locator('main .page-answer');
+  const lines = await answer.evaluate(el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+  expect(lines).toBeLessThanOrEqual(2);
+  await expect(answer).toHaveText(/at 21:00 Madrid time\.$/);
+  // The empty Following box is one line.
+  expect((await box('#mh-following')).height).toBeLessThanOrEqual(52);
+});
+
+test('X-07: on a phone the competition headers stay in view while their rows scroll', async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  for (const [width, height] of [[390, 844], [320, 640]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    const head = page.locator('.mh-group-head').first();
+    expect(await head.evaluate(el => getComputedStyle(el).position)).toBe('sticky');
+    const offset = await head.evaluate(el => parseFloat(getComputedStyle(el).top));
+    // Scroll the first group to just under the top: its header keeps its offset.
+    await page.locator('.mh-group').first().evaluate(group => {
+      window.scrollTo(0, group.getBoundingClientRect().top + window.scrollY + 30);
+    });
+    await page.waitForTimeout(100);
+    expect(Math.round((await head.boundingBox()).y)).toBe(Math.round(offset));
+    // And after a 600 px scroll, a group crossing the top has its header at the offset.
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await page.waitForTimeout(100);
+    const stuck = await page.evaluate(top => [...document.querySelectorAll('.mh-group-box')].filter(box => {
+      const r = box.getBoundingClientRect(), h = box.querySelector('.mh-group-head').getBoundingClientRect();
+      return r.top < top && r.bottom > top + h.height;
+    }).map(box => Math.round(box.querySelector('.mh-group-head').getBoundingClientRect().top)), offset);
+    for (const y of stuck) expect(y).toBe(Math.round(offset));
+    // The count stays on the header's line (craft-16).
+    await page.evaluate(() => window.scrollTo(0, 0));
+    for (const group of await page.locator('.mh-group-head').all()) {
+      const [name, count] = [await group.locator('.mh-group-name').boundingBox(), await group.locator('.mh-group-count').boundingBox()];
+      expect(Math.abs((count.y + count.height / 2) - (name.y + name.height / 2)), `count at ${width}`).toBeLessThan(8);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  expect(await page.locator('.mh-group-head').first().evaluate(el => getComputedStyle(el).position)).toBe('static');
+});
+
+test('X-07: without script the layout holds at 390 and 320: nothing overlaps, nothing overflows', async ({ browser }) => {
+  for (const [width, height] of [[390, 844], [320, 640]]) {
+    const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width, height } });
+    const page = await context.newPage();
+    await page.goto('/');
+    expect(await gates.overflow(page), `overflow at ${width}`).toEqual([]);
+    // No text runs into other text in the list, the answer, the form or the filters (a day
+    // tile's name and number sit in one box: the strip is held to the boxes below)...
+    expect(await gates.overlap(page, '.mh-board, main .page-answer, .mh-goto, .mh-tabs'), `overlap at ${width}`).toEqual([]);
+    // ...and no block of the header runs into another.
+    const crossed = await page.evaluate(() => {
+      const parts = ['main h1', 'main .page-answer', '.mh-step[rel="prev"]', '.mh-days', '.mh-step[rel="next"]',
+        '.mh-goto-label', '.mh-goto-input', '.mh-goto-submit', '.mh-tabs', '.mh-board']
+        .map(sel => [sel, document.querySelector(sel)]).filter(([, el]) => el && el.getClientRects().length
+          && getComputedStyle(el).display !== 'none');
+      const found = [];
+      for (let i = 0; i < parts.length; i++) {
+        for (let j = i + 1; j < parts.length; j++) {
+          const a = parts[i][1].getBoundingClientRect(), b = parts[j][1].getBoundingClientRect();
+          if (parts[i][1].contains(parts[j][1]) || parts[j][1].contains(parts[i][1])) continue;
+          const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (x > 1 && y > 1) found.push(`${parts[i][0]} × ${parts[j][0]}`);
+        }
+      }
+      return found;
+    });
+    expect(crossed, `blocks crossing at ${width}`).toEqual([]);
+    // Copy link needs the script: it is not drawn; "Go to a date" is its field and button.
+    await expect(page.locator('.page-actions .page-copy')).toBeHidden();
+    await expect(page.locator('.mh-goto-submit')).toBeVisible();
+    await expect(page.locator('.mh-goto-input')).toBeVisible();
+    expect(await page.locator('.mh-group-head').first().evaluate(el => getComputedStyle(el).position)).toBe('sticky');
+    await context.close();
+  }
+});

@@ -83,8 +83,9 @@ class Wiki:
     """MediaWiki and Wikidata for the season article, the squad's infoboxes and their items;
     every Wikidata request is kept, to show none looks a person up by a label."""
 
-    def __init__(self) -> None:
+    def __init__(self, positions: dict[str, str] | None = None) -> None:
         self.wikidata: list[httpx.URL] = []
+        self.positions = positions or {}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         params = request.url.params
@@ -110,7 +111,8 @@ class Wiki:
             for title in params["titles"].split("|"):
                 player = _player(title)
                 found[title] = None if player is None else wiki.infobox(
-                    name=player.wp_name, position=INFOBOX_POSITIONS[player.group or "FW"],
+                    name=player.wp_name, position=self.positions.get(
+                        player.name, INFOBOX_POSITIONS[player.group or "FW"]),
                     born=tuple(int(x) for x in player.born.split("-")))
             return httpx.Response(200, json=wiki.articles_reply(found))
         return httpx.Response(404)
@@ -249,6 +251,62 @@ def test_the_first_view_holds_the_head_the_answer_and_the_season_table(site):
     assert 'id="pl-tab-goals"' not in other and 'id="pl-tab-matches"' in other
     moved = site.get(f"{STRIKER}?tab=goals", headers=BROWSER, follow_redirects=False)
     assert moved.status_code == 308 and moved.headers["location"] == STRIKER
+
+
+# ------------------------------------------------------------------ X-17: one header
+
+
+def header_of(text: str) -> str:
+    return re.search(r'<header class="page-header season-header[^"]*".*?</header>', text,
+                     re.S).group(0)
+
+
+@pytest.mark.parametrize("path, name", [(KAI, "Kai Delantero"), (STRIKER, "Ciro Arco")])
+def test_his_card_is_the_page_header_and_names_him_once(site, path, name):
+    # X-17 (craft-04): the person head is the page header; it carries the H1, straight after
+    # it the server's answer (G-1), and no second display line repeats his name.
+    text = page(site, path)
+    main = main_of(text)
+    header = header_of(text)
+    opening = header[:header.index(">")]
+    assert "season-hero" in opening and "ui-person-head" in opening
+    assert re.findall(r"<h1[^>]*>(.*?)</h1>", main) == [name]
+    assert re.search(rf'<h1>{re.escape(name)}</h1>\s*<p class="page-answer">', header)
+    assert "season-hero-name" not in main and 'class="page-scope"' not in main
+    # His mark, his position, his club, his facts, his actions and his figures, all in it.
+    for part in ('class="pl-mark"', 'class="season-eyebrow"', 'class="pl-club"',
+                 'class="ui-fact-list"', "data-follow=", "data-kit-copy"):
+        assert part in header, part
+    assert '<div class="season-primary"></div>' in main
+    assert scan_labels(visible_text(header)) == []
+
+
+def test_his_eyebrow_lists_every_position_his_article_lists_as_the_builder_reads_them():
+    # X-17 (gap-03): the builder reads every listed position (ADR-0038, Phase W); the page
+    # names them all, in the article's order, and the JSON gives the list.
+    positions = {"Ali Carril": "[[Defender (association football)#Full-back|Left-back]], "
+                               "Centre-back"}
+    with TestClient(app_for(sample(), mediawiki=Wiki(positions))) as client:
+        text = page(client, "/players/70007-ali-carril")
+        assert '<p class="season-eyebrow">Left-back · Centre-back</p>' in header_of(text)
+        player = data(client, "/api/season/players/70007-ali-carril")["player"]
+        assert player["positions"] == ["Left-back", "Centre-back"]
+        assert player["position"] == "Left-back"
+        assert banned_key_paths(player, parts=BANNED_KEY_PARTS) == []
+        # The builder's own reading of him: the same list, in the same order.
+        facts = client.get("/api/season/lineup/builder/facts").json()
+        carril = next(p for p in facts["players"] if p["name"] == "Ali Carril")
+        assert carril["positions"] == player["positions"]
+        listed = client.get("/api/season/lineup/builder/list?slot=LCB").json()
+        row = next(p for level in listed["levels"] for p in level["players"]
+                   if p["short"] == "Carril")
+        pos = next(f for f in row["facts"] if f["criterion"] == "pos")
+        assert pos["text"].endswith(": " + ", ".join(player["positions"]))
+        # Another club's player has no article list: his squad group's word, alone.
+        other = data(client, "/api/season/players/71012-ciro-arco")["player"]
+        assert other["positions"] == [] and other["position"] == "Forward"
+    assert scan_labels(["Left-back · Centre-back", view.ABOUT_HEAD]) == []
+    assert "first listed position" not in view.ABOUT_HEAD
 
 
 # ------------------------------------------------------------------ PP-2: the answer
@@ -792,3 +850,72 @@ def test_a_hop_between_a_football_data_key_and_a_slug_is_never_kept(site):
         assert back.status_code in (307, 503)
         if back.status_code == 307:
             assert back.headers["cache-control"] == "no-store"
+
+
+# ------------------------------------------------------------------ X-06: Goals rows
+
+
+def _x06_match(key: str, fd_id: int | None, home: TeamRef, away: TeamRef, *, matchday: int,
+               kickoff: str, competition: str = "la-liga"):
+    from galactico.match_centre.season.model import Match, Side
+    return Match(key=key, fd_id=fd_id, legacy_keys=(), competition=competition,
+                 season="2026/27", stage="REGULAR_SEASON", matchday=matchday, group=None,
+                 kickoff_utc=kickoff, kickoff_confirmed=True, status="FINISHED", home=home,
+                 away=away, result=Side(3, 1), half_time=Side(1, 0), duration="REGULAR",
+                 winner="HOME_TEAM", referee=None, ground=None, attendance=None,
+                 report_url=None, source_updated=None, sources=())
+
+
+def test_a_goals_row_takes_the_match_from_football_data_where_joined():
+    """X-06 (real-06): a Goals row of a box the crosswalk joined to football-data.org's match
+    (same key) takes the competition, the matchday, the opponent's name and plate from that
+    match; Wikipedia's box gives only his goals and their minutes. An unjoined box keeps
+    Wikipedia's words."""
+    from types import SimpleNamespace
+
+    from galactico.match_centre.season import markup as ui
+    from galactico.match_centre.season.model import GoalEvent
+    madrid = TeamRef(key="86-real-madrid", fd_id=86, name="Real Madrid CF", short="Real Madrid",
+                     plate="RMA")
+    wp_inter = TeamRef(key="inter-milan", fd_id=None, name="Inter Milan", short="Inter Milan",
+                       plate="IM")
+    fd_inter = TeamRef(key="108-inter", fd_id=108, name="FC Internazionale Milano",
+                       short="Inter", plate="INT")
+    wp_cup = TeamRef(key="atletico-prueba", fd_id=None, name="Atlético Prueba",
+                     short="Atlético Prueba", plate="AP")
+    key = "551234-real-madrid-v-inter-2026-11-24"
+    box = _x06_match(key, 551234, madrid, wp_inter, matchday=15,
+                     kickoff="2026-11-24T20:00:00Z")
+    fd = _x06_match(key, 551234, madrid, fd_inter, matchday=23,
+                    kickoff="2026-11-24T20:00:00Z")
+    cup = _x06_match("atletico-prueba-v-real-madrid-2026-10-28", None, wp_cup, madrid,
+                     matchday=None, kickoff="2026-10-28T19:00:00Z", competition="copa-del-rey")
+    kai = PersonRef(key="70017-kai-delantero", name="Kai Delantero")
+
+    def goal(match, side, minute):
+        return GoalEvent(match=match.key, side=side, minute=minute, added=None,
+                         scorer=kai.name, scorer_key=kai.key, penalty=False, own_goal=False,
+                         running=None, sources=())
+
+    person = Person(ref=kai, fd_id=70017, wp_title=None, qid=None, born=None, nationality=None,
+                    group="FW", positions=(), shirt=9, height_cm=None, birthplace=None,
+                    sources=())
+    facts = view.Facts(person=person, now=NOW, today=date(2026, 11, 27), fd=True)
+    facts.madrid = True
+    facts.club = SimpleNamespace(ref=madrid)
+    facts.mine = SimpleNamespace(article=SimpleNamespace(
+        goals=(goal(box, "home", 12), goal(box, "home", 70), goal(cup, "away", 30)),
+        matches=(box, cup), lines=()))
+    facts.goal_matches = {box.key: box, cup.key: cup}
+    facts.schedule = {box.key: fd, cup.key: cup}
+    markup, payload = view._goals_panel(facts, ui.EVERY_LINK)
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+    joined = markup[markup.index(f'data-match="{key}"'):]
+    joined = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", joined[:joined.index("</ul>")]))
+                      .split())
+    assert "La Liga · Matchday 23" in joined and "INT v Inter" in joined
+    assert "Matchday 15" not in text and "Inter Milan" not in text and ">IM<" not in markup
+    assert "12’" in joined and "70’" in joined
+    # The unjoined cup tie keeps the article's words.
+    assert "Copa del Rey" in text and "AP v Atlético Prueba" in text
+    assert [m["match"] for m in payload["matches"]] == [key, cup.key]

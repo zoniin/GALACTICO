@@ -403,14 +403,13 @@ def _actions(reply: Mapping[str, Any] | None, board: str | None = None, *,
 
 
 def _fold(key: str, said: str, body: str, mark: str) -> str:
-    """V4-05: one step (the opponent, the criteria) behind a summary line that says what is
-    chosen, "Opponent: Norte, home · Change". From 641 px the summary is not drawn and the
-    step shows as it always has; on a phone the two steps come under the board and the script
-    closes them (``builder.js``), so each opens in place. The HTML holds them open, so a phone
-    without script still has every control. A ``details`` with an id: a view swapped in keeps
-    the ones the reader had open."""
+    """V4-05, X-02: one step (the opponent, the criteria) behind a summary line that says what
+    is chosen, "Opponent: Norte, home · Change". On every width the two steps sit with the
+    board, closed, so the board is on the first screen (beside it from 1100 px, above Why;
+    under it below): each opens in place, with script or without (a ``details`` needs none). A
+    ``details`` with an id: a view swapped in keeps the ones the reader had open."""
     name, _, value = said.partition(": ")
-    return (f'<details class="bd-fold" id="bd-fold-{key}" data-bd-fold open>'
+    return (f'<details class="bd-fold" id="bd-fold-{key}" data-bd-fold>'
             f'<summary class="bd-fold-summary">{mark}'
             f'<span class="bd-fold-text"><span class="bd-fold-name">{e(name)}:</span> '
             f'<span class="bd-fold-value">{e(value)}</span></span>'
@@ -931,7 +930,8 @@ def _board(reply: Mapping[str, Any], query: api.Query, menus: Mapping[str, Any],
             f"{note}"
             f'<div class="ln-field bd-pitch">{_MARKINGS}'
             f'<span class="ln-direction" aria-hidden="true">{copy.ATTACK}</span>'
-            f'<ol class="ln-slots bd-slots" aria-label="{e(reply.get("names") or picked)}">'
+            f'<ol class="ln-slots bd-slots" id="bd-xi" tabindex="-1" '
+            f'aria-label="{e(reply.get("names") or picked)}">'
             f"{plates}</ol></div>"
             f'<div class="ln-board-foot bd-board-foot">{figure}'
             f'<details class="bd-legend"><summary>{copy.LEGEND}</summary><ul>{legend}</ul>'
@@ -2127,20 +2127,24 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
     plate = (ui.club_plate(rival, 24) if rival is not None and replay is None
              else '<span class="bd-fold-icon-box" aria-hidden="true">'
                   f"{_PAST if replay is not None else _PLUS}</span>")
-    controls = (notice + (_refusal(refusal) if refusal else "")
-                + '<div class="bd-controls" data-bd-controls>'
-                + _fold("opponent", _fold_opponent(fixture, replay, today),
-                        _opponents(menus, query, fixture, today, replay), plate)
-                + _fold("criteria", _fold_criteria(reply, menus), _presets(reply, menus, query),
-                        f'<span class="bd-fold-icon-box" aria-hidden="true">{_SLIDERS}</span>')
-                # Another club: the opponent's note stays in sight on a phone, under the two
-                # summaries (its copy in the step is the one drawn from 641 px).
-                + (f'<p class="bd-note bd-fold-note">{e(say.HYPOTHETICAL)}'
-                   "</p>" if fixture is not None and fixture.hypothetical else "")
-                + "</div>")
+    folds = ('<div class="bd-controls" data-bd-controls>'
+             + _fold("opponent", _fold_opponent(fixture, replay, today),
+                     _opponents(menus, query, fixture, today, replay), plate)
+             + _fold("criteria", _fold_criteria(reply, menus), _presets(reply, menus, query),
+                     f'<span class="bd-fold-icon-box" aria-hidden="true">{_SLIDERS}</span>')
+             # Another club: the opponent's note stays in sight under the two summaries, the
+             # step closed (its copy inside the step is hidden while the step shows it).
+             + (f'<p class="bd-note bd-fold-note">{e(say.HYPOTHETICAL)}'
+                "</p>" if fixture is not None and fixture.hypothetical else "")
+             + "</div>")
+    # X-02: the answer, its buttons, then the board, on every width; the two steps sit with
+    # the board, closed (beside it from 1100 px, above Why; under it below), so the eleven are
+    # on a laptop's first screen as on a phone's.
+    controls = notice + (_refusal(refusal) if refusal else "")
     stage = (f'<div class="bd-stage" data-bd-selected="{e(selected or "")}">'
              f"{_board(reply, query, menus, selected, edited, kit, back)}"
-             f"{_whys(reply, query, selected, edited, today)}</div>")
+             f'<div class="bd-side">{folds}'
+             f"{_whys(reply, query, selected, edited, today)}</div></div>")
     lower = (f'<div class="bd-lower">{_bench(reply, query, kit, replay=replay is not None)}'
              f"{_availability(reply, query)}</div>")
     primary = stage + _formations(reply, query, menus, mine, today, fixture) + lower
@@ -2150,10 +2154,17 @@ def _slots(request: Request, reply: Mapping[str, Any], menus: Mapping[str, Any],
         tabs = (_opponent_card(card, fixture, links, today)
                 + _lists(reply, query, chosen, listed, extras)
                 + _ties(reply, query, menus, membership, extras) + _cannot_know(reply))
+    # X-02: the page's first stop for a keyboard goes to the board's first plate, and the
+    # answer names the eleven (the reply's ``names``, line by line from the back) where the
+    # board draws the pick (an edited lineup's board is the reader's, said on the board).
+    skip = (f'<a class="bd-skip" href="#bd-xi">{copy.SKIP_XI}</a>'
+            if reply["xi"] or edited is not None else "")
+    named = (f' <span class="bd-answer-xi">{e(reply["names"])}</span>'
+             if reply.get("names") and edited is None else "")
     return {
-        "scope": f'<p class="page-scope">{e(scope)}</p>',
+        "scope": f'{skip}<p class="page-scope">{e(scope)}</p>',
         "title": e(reply["question"]),
-        "answer": _nobreak(reply["answer"]),
+        "answer": f'<span class="bd-answer-text">{_nobreak(reply["answer"])}</span>{named}',
         "actions": _actions(reply, _edited_board(edited, menus),
                             share=_share(reply, edited, extras), save=_save_path(query)),
         "controls": controls,

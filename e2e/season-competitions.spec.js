@@ -59,9 +59,60 @@ test('La Liga passes every gate, with the table first and its order printed', as
   await page.goto('/competitions/la-liga');
   await expect(page.locator('main h1')).toHaveText('La Liga');
   await expect(page.locator('#cp-panel-table')).toBeVisible();
-  await expect(page.locator('#cp-panel-table .ui-order').first()).toHaveText('Positions as the source publishes them.');
+  // X-01: the stub's football-data.org counts Ribera v A FC, in play, as the real one does;
+  // the page serves the table worked out from finished results and prints that order.
+  await expect(page.locator('#cp-panel-table .ui-order').first()).toHaveText(
+    'Worked out here from reported results: points, then goal difference, then goals scored, then name.');
   await expect(page.locator('#cp-panel-table tr[data-club="86-real-madrid"]')).toHaveAttribute('data-highlight', '');
   expect(errors).toEqual([]);
+});
+
+test('a match in play is named once, under the table head, never "aren’t in the table"', async ({ page }) => {
+  const line = 'Ribera v A FC is in play: the table counts finished matches only until full time.';
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/competitions/la-liga');
+    const card = page.locator('#cp-panel-table .cp-table-card').first();
+    const note = card.locator('.cp-note[data-tone="live"]');
+    await expect(note.locator('.cp-note-long')).toHaveText(line);
+    // On a phone the line in sight is its short form; the whole sentence is kept for a
+    // screen reader.
+    if (width <= 640) await expect(note.locator('.cp-note-short')).toHaveText('In play: Ribera v A FC, not counted yet');
+    else await expect(note.locator('.cp-note-short')).toBeHidden();
+    // Under the table's head line, above its first row.
+    const head = await card.locator('.cp-table-head').boundingBox();
+    const noted = await note.boundingBox();
+    const row = await card.locator('tbody tr').first().boundingBox();
+    expect(noted.y).toBeGreaterThanOrEqual(head.y + head.height - 1);
+    expect(noted.y + noted.height).toBeLessThanOrEqual(row.y);
+    expect(await page.locator('main').innerText()).not.toContain('aren’t in the table');
+    expect((await page.locator('main').innerText()).split(line).length - 1).toBe(1);
+    // Ribera (finished: a draw and a defeat) has 1 point: the match in play isn't counted.
+    const ribera = page.locator('#cp-panel-table tr[data-club="90003-ribera"]');
+    await expect(ribera.locator('[data-col="pts"]')).toHaveText('1');
+  }
+});
+
+test('on a phone the table comes first, Home and Away on its head line, a date behind a chip', async ({ page }) => {
+  // X-16 (X0-craft-03): the first row at 696 at 390×844, and none above the bar at 320×640.
+  for (const [width, height] of [[390, 844], [320, 640]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/competitions/la-liga');
+    const rows = page.locator('#cp-panel-table tbody tr');
+    const first = await rows.first().boundingBox();
+    const third = await rows.nth(2).boundingBox();
+    const bar = await page.locator('nav.site-nav').boundingBox();
+    if (width === 390) expect(first.y, 'first row at 390').toBeLessThanOrEqual(520);
+    expect(third.y + third.height, `third row at ${width}`).toBeLessThanOrEqual(bar.y);
+    // Overall, Home and Away sit on the table's own head line; the date form is closed.
+    const head = await page.locator('.cp-table-head').boundingBox();
+    const seg = await page.locator('.cp-table-head .cp-seg').boundingBox();
+    expect(seg.y).toBeGreaterThanOrEqual(head.y);
+    expect(seg.y + seg.height).toBeLessThanOrEqual(head.y + head.height + 1);
+    await expect(page.locator('#cp-after')).toBeHidden();
+    await expect(page.locator('.cp-ondate > summary')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  }
 });
 
 test('each tab loads its panel once, keeps its address and works from the keyboard', async ({ page }) => {
@@ -129,6 +180,7 @@ test('Home, Away and a date are worked out here, with their order and no zone', 
   await expect(page).toHaveURL(/\/competitions\/la-liga\?view=home$/);
   await expect(page.locator('#cp-panel-table .ui-order').first()).toHaveText(
     'Worked out here from reported results: points, then goal difference, then goals scored, then name.');
+  await page.locator('.cp-ondate > summary').click();
   await page.locator('#cp-after').fill('2026-10-31');
   await page.getByRole('button', { name: 'Show table' }).click();
   await expect(page).toHaveURL(/view=home&after=2026-10-31|after=2026-10-31/);
@@ -159,7 +211,10 @@ test('the Champions League and the cup pass the gates; the cup holds Real Madrid
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/competitions/copa-del-rey');
-  await expect(page.locator('main .page-scope')).toContainText('Real Madrid’s ties only. Only Real Madrid’s ties are in the free sources.');
+  // X-18: the limit is this site's reading, said once (About), never "are in the free sources".
+  await expect(page.locator('main .page-scope')).toHaveText('Spain · 2026/27 · Real Madrid’s ties only');
+  expect(await page.locator('main').textContent()).not.toContain('are in the free sources');
+  await expect(page.locator('main .page-about')).toContainText('This site reads only Real Madrid’s ties.');
   await expect(page.getByRole('tablist')).toHaveCount(0);
   const rows = page.locator('.ui-match-row');
   expect(await rows.count()).toBeGreaterThan(0);

@@ -38,6 +38,7 @@ __all__ = [
     "answer", "form_caption", "chart_point", "record_caption", "per_match",
     "transfer_credit", "grid_credit", "largest_line", "leaders_line", "squad_caption",
     "month_label", "competitions_line", "age_words", "appeared_line", "tied_rest",
+    "SCORERS_LOADING", "form_title", "form_unread",
 ]
 
 TAB_NAMES = {"overview": "Overview", "matches": "Matches", "squad": "Squad",
@@ -75,6 +76,9 @@ NO_SQUAD_LISTED = "The source lists no squad for this club."
 NO_WIN = "No win is in the sources yet."
 NO_DEFEAT = "No defeat is in the sources yet."
 NO_GOALS_LISTED = "No goal is listed for this club’s players yet."
+SCORERS_LOADING = "Scorers still loading. Reload in a minute to see them."
+"""X-05(b) (real-04): a competition's scorers list deferred, after its name; never
+``NO_GOALS_LISTED``, which says the source lists none."""
 NO_RESULTS = "No result of this club is in the sources yet."
 NO_TABLE = "No league table of this club is in the sources this site reads."
 NO_MATCHES = "No match of this club is in the sources this site reads."
@@ -88,7 +92,7 @@ LINES: tuple[str, ...] = (
     POSITION_ORDER, POSITION_ORDER_OTHER, APPS_ORDER, GOALS_ORDER, NAME_ORDER, GRID_TITLE,
     GRID_ORDER, GRID_EXTRA_ORDER, GRID_LABEL, WORKED_OUT, RECORD_ORDER, LARGEST_ORDER,
     TRANSFERS_ORDER, LEADERS_ORDER, NO_FIXTURE, NO_SQUAD_LISTED, NO_WIN, NO_DEFEAT,
-    NO_GOALS_LISTED, NO_RESULTS, NO_TABLE, NO_MATCHES, NO_TRANSFERS, NO_POSITIONS,
+    NO_GOALS_LISTED, SCORERS_LOADING, NO_RESULTS, NO_TABLE, NO_MATCHES, NO_TRANSFERS, NO_POSITIONS,
     POSITIONS_UNREAD, GRID_EMPTY, NOT_ATTRIBUTED,
     *TAB_NAMES.values(), *GROUP_NAMES.values(), *ORDER_NAMES.values(), *MARKS.values(),
 )
@@ -194,19 +198,38 @@ def answer(club: TeamRef, places: Sequence[tuple[CompetitionConfig, StandingRow,
 
 
 def form_caption(form: Form) -> str:
-    """"Won 3, drew 1 and lost 1 of the last five results in the sources this site reads." The
-    true count where fewer are held ("of the last three results")."""
+    """"Won three, drew one and lost one of the last five results in the sources this site
+    reads." The true count where fewer are held ("of the last three results"), each count in
+    words, as the count it is out of is (X-05(b), craft-10)."""
     if not form.results:
         return NO_RESULTS
     won = sum(r.outcome == "W" for r in form.results)
     drew = sum(r.outcome == "D" for r in form.results)
     lost = sum(r.outcome == "L" for r in form.results)
-    parts = [f"{verb} {n}" for verb, n in (("won", won), ("drew", drew), ("lost", lost)) if n]
+    parts = [f"{verb} {_WORDS.get(n, str(n))}" for verb, n in
+             (("won", won), ("drew", drew), ("lost", lost)) if n]
     said = listing(parts)
     said = said[:1].upper() + said[1:]
     count = len(form.results)
     of = "the last result" if count == 1 else f"the last {_WORDS.get(count, str(count))} results"
     return f"{said} of {of} in the sources this site reads."
+
+
+def form_title(count: int) -> str:
+    """The last results card's heading, its true count (X-05(b), craft-10): "Last five
+    results", "Last four results", "Last result"; "Last results" where none is held."""
+    if count <= 0:
+        return "Last results"
+    if count == 1:
+        return "Last result"
+    return f"Last {_WORDS.get(count, str(count))} results"
+
+
+def form_unread(names: Sequence[str]) -> str:
+    """The competitions whose results this view hasn't read yet, under the last results
+    (X-05(b), real-04): "Champions League results aren’t read yet, so this list may leave
+    some out." """
+    return f"{listing(list(names))} results aren’t read yet, so this list may leave some out."
 
 
 def leaders_line(count: int) -> str:

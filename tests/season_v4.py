@@ -44,7 +44,7 @@ __all__ = [
     "TEST_CITY", "TESTLAND", "TBD", "SQUAD", "COACH", "COMPETITION_META",
     "area", "competition_ref", "season_ref", "team_ref", "team_record", "match",
     "day", "season_matches", "table_rows", "standings", "squad_entry", "team", "teams",
-    "scorer", "scorers", "person", "person_matches", "competitions",
+    "scorer", "scorers", "person", "person_matches", "competitions", "LIVE_COUNTED",
     "ERRORS", "error", "rate_headers", "response", "World", "sample_world", "paths",
 ]
 
@@ -344,14 +344,21 @@ def season_matches(code: str, matches: Sequence[dict], season: int = 2026) -> di
 # ------------------------------------------------------------------ standings
 
 
-def table_rows(matches: Iterable[dict], clubs: Iterable[Club]) -> list[dict]:
-    """Standings rows tallied from the FINISHED and AWARDED matches, ordered by points, goal
-    difference, goals for, then name. Positions run 1, 2, 3 as football-data.org numbers them
-    (it never shares one)."""
+LIVE_COUNTED = ("FINISHED", "AWARDED", "IN_PLAY", "PAUSED")
+"""What football-data.org's current standings count: a match in play or paused at its running
+result too (seen on 2 December 2026, X0-real-01). ``World.live_table`` turns it on."""
+
+
+def table_rows(matches: Iterable[dict], clubs: Iterable[Club], *,
+               counting: Sequence[str] = ("FINISHED", "AWARDED")) -> list[dict]:
+    """Standings rows tallied from the matches whose status is in ``counting`` (by default the
+    FINISHED and AWARDED ones; ``LIVE_COUNTED`` adds a match in play at its running result, as
+    the source's current table does), ordered by points, goal difference, goals for, then
+    name. Positions run 1, 2, 3 as football-data.org numbers them (it never shares one)."""
     rows = {club.id: dict(club=club, played=0, won=0, draw=0, lost=0, gf=0, ga=0)
             for club in clubs}
     for m in matches:
-        if m["status"] not in ("FINISHED", "AWARDED"):
+        if m["status"] not in counting or m["score"]["fullTime"]["home"] is None:
             continue
         full = m["score"]["fullTime"]
         for side, gf, ga in (("homeTeam", full["home"], full["away"]),
@@ -561,6 +568,8 @@ class World:
     (after ``/v4``) to an error kind of ``ERRORS``, for a test that needs one resource to fail.
     ``matches`` is the 2026 season by competition code; ``past`` holds earlier seasons by
     (code, year), and a season before 2023 answers 403 as the free plan does.
+    ``live_table`` has the current standings count a match in play or paused at its running
+    result, as football-data.org's do (X-01); off by default.
     """
 
     matches: dict[str, list[dict]] = field(default_factory=dict)
@@ -574,6 +583,7 @@ class World:
     fail: dict[str, str] = field(default_factory=dict)
     available: int = 9
     reset: int = 60
+    live_table: bool = False
     calls: list[str] = field(default_factory=list)
 
     def all_matches(self) -> list[dict]:
@@ -614,7 +624,9 @@ class World:
             if what == "matches":
                 return 200, season_matches(code, listed, season)
             if what == "standings":
-                rows = table_rows(listed, self.clubs.get(code, ()))
+                rows = table_rows(listed, self.clubs.get(code, ()),
+                                  counting=LIVE_COUNTED if self.live_table and current
+                                  else ("FINISHED", "AWARDED"))
                 if not current:
                     return 200, standings(code, rows, season=season, group=None,
                                           types=("TOTAL", "HOME", "AWAY"), current_matchday=38)

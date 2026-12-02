@@ -13,7 +13,8 @@ invented data, so a browser test sees the server-rendered season pages without t
   Lineup page's squad list is the same article's;
 - the catalogue's and the client's wall clock stands at Friday 27 November 2026, 18:00 UTC
   (19:00 in Madrid), the sample world's today: a La Liga match in play, a Champions League
-  match paused, Real Madrid at home to Norte the next evening;
+  match paused, Real Madrid at home to Norte the next evening; the standings count the match
+  in play and the paused one at their running results, as football-data.org's do (X-01);
 - any other request that would leave the process is refused (``httpx.ConnectError``);
 - the sample world is made fuller here (Phase V, the rich stub: "the rich world" below): every
   competition Leagues lists has matches, every club a squad of twelve, Real Madrid's next
@@ -276,6 +277,10 @@ def _answer(world: v4.World):
 
 WORLD = v4.sample_world()
 WORLD.available = 1000
+# football-data.org's current standings count a match in play at its running result (X0-real-01):
+# the stub's do too, so its La Liga and Champions League pages show the settled table the site
+# serves while Ribera v A FC is in play and Test Porto v Test Roma is paused (X-01).
+WORLD.live_table = True
 enrich(WORLD)
 WORLD.body = _answer(WORLD)  # type: ignore[method-assign]
 

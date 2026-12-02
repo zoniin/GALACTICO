@@ -3,8 +3,12 @@ fragments (PR 6.2), built in wave P2-A.
 
 **What the page shows**, top to bottom:
 
-1. the H1 ("<Home> v <Away>"), the answer and the actions (Follow, Copy link); on a phone the
-   result card comes first and the H1 under it (``data-hero-first``, PR 6.2's wireframe);
+1. the H1 ("<Home> v <Away>"), the answer and the actions: on a Real Madrid match the lineup
+   builder's way in where the app serves it (X-03, PR 5.1: "Build an XI against <opponent>"
+   before a match to come, the one primary action; "What the criteria picked before this
+   match" after a played one the builder's Past matches lists), then Follow and Copy link; on
+   a phone the result card comes first and the H1 under it (``data-hero-first``, PR 6.2's
+   wireframe);
 2. the result card (``ui-scoreline`` on the broadcast card): the competition and round, both
    plates and names, the result or the kick-off, the status line (PR 4.4), the half-time
    result, the scorers of each side where a source names them, and the date in the reader's
@@ -106,6 +110,8 @@ __all__ = [
     "router", "PAGE", "CAP", "H2H_CAP", "POLL_MS", "TABS", "FORM_N", "AROUND", "RAIL_AROUND",
     "MADRID_SEASONS", "Asked", "Reads", "Composed", "parse_query", "has_table", "read",
     "read_h2h", "compose", "hero", "goals_section", "panel", "payload", "rail",
+    "BuilderLinks", "NO_BUILDER", "builder_links", "builder_action", "BUILDER_PATH", "REPLAY_PATH",
+    "REPLAY_SAME_DAY",
 ]
 
 router = APIRouter()
@@ -132,6 +138,17 @@ _NOT_PLAYED = _TO_COME | {"POSTPONED", "CANCELLED"}
 """A match that has not kicked off (or will not): Summary leads with both clubs' form."""
 _GROUPS = (("GK", "Goalkeepers"), ("DF", "Defenders"), ("MF", "Midfielders"),
            ("FW", "Forwards"))
+BUILDER_PATH = "/lineup/builder"
+"""The lineup builder's page (PLAN 3.7): linked only where the app serves it."""
+REPLAY_PATH = "/api/season/lineup/builder/replay"
+"""Registered only where the builder's replay is on (``builder.routes.REPLAY``, B12)."""
+REPLAY_SAME_DAY = False
+"""Whether the builder's Past matches lists a match finished today (X-14 makes it so): until
+then a played match is linked to its replay from the day after it, as ``past_matches`` lists
+it, so no link opens a refusal."""
+_PITCH_ICON = ('<svg class="mp-action-icon" viewBox="0 0 20 20" aria-hidden="true" '
+               'focusable="false"><rect x="3" y="2.5" width="14" height="15" rx="1.5"/>'
+               '<path d="M3 10h14"/><circle cx="10" cy="10" r="2.4"/></svg>')
 _COPY_ICON = ('<svg class="page-copy-icon" viewBox="0 0 20 20" aria-hidden="true" '
               'focusable="false"><path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5'
               'l-1 1"/><path d="M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1"/></svg>')
@@ -353,6 +370,9 @@ class Composed:
     asof: str | None
     about: list[str]
     announce: str = ""
+    builder: tuple[str, str, bool] | None = None
+    h2h_unread: tuple[str, ...] = ()
+    """The head-to-head's seasons not read yet, one line per competition (X-05(b))."""
 
 
 def _rows(reads: Reads) -> list[Match]:
@@ -620,6 +640,85 @@ def _freshness(reads: Reads) -> Freshness:
                      partial=reads.partial)
 
 
+# ------------------------------------------------------------------ into the lineup builder
+
+
+@dataclass(frozen=True)
+class BuilderLinks:
+    """What of the lineup builder the serving app answers (X-03): its page (a fixture's
+    link) and its replay (a played match's link). The default links nothing."""
+
+    fixture: bool = False
+    replay: bool = False
+
+
+_BUILDER_STATE = "season_match_builder_links"
+"""Where ``builder_links`` keeps its answer on ``app.state``, with the routes it read."""
+
+
+def _answers(app: object, path: str) -> bool:
+    # A GET scope for the path, matched through every route as a request is (an included
+    # router through, whatever form the framework keeps it in), as ``site_nav`` asks.
+    scope = {"type": "http", "method": "GET", "path": path, "root_path": "",
+             "query_string": b"", "headers": []}
+    for route in getattr(app, "routes", ()):
+        matches = getattr(route, "matches", None)
+        if matches is not None and getattr(matches(scope)[0], "name", None) == "FULL":
+            return True
+    return False
+
+
+NO_BUILDER = BuilderLinks()
+"""An app that serves neither the builder nor its replay: no link."""
+
+
+def builder_links(app: object) -> BuilderLinks:
+    """The builder links ``app`` serves: its page where ``site_nav`` finds it served, and the
+    replay where its route is registered (``builder.routes.REPLAY``); worked out once per
+    set of routes."""
+    routes = tuple(getattr(app, "routes", ()))
+    stamp = tuple(id(route) for route in routes)
+    state = getattr(app, "state", None)
+    known = getattr(state, _BUILDER_STATE, None) if state is not None else None
+    if known is not None and known[0] == stamp:
+        return known[1]
+    fixture = BUILDER_PATH in site_nav.served_paths(app)
+    found = BuilderLinks(fixture=fixture, replay=fixture and _answers(app, REPLAY_PATH))
+    if state is not None:
+        setattr(state, _BUILDER_STATE, (stamp, found))
+    return found
+
+
+def _builder_token(match: Match) -> str:
+    """The builder's own spelling of a match (its football-data.org id, else its key), so
+    the link opens with no 308 (``routes._token``, ``page._match_token``)."""
+    return str(match.fd_id) if match.fd_id is not None else match.key
+
+
+def builder_action(match: Match, *, today: date, served: BuilderLinks
+                   ) -> tuple[str, str, bool] | None:
+    """The lineup builder's action on a match page (X-03), as (label, address, primary), or
+    ``None``: only on Real Madrid's matches in the competitions the builder reads
+    (``MADRID_SEASONS``); before a match to come (from its own day, as the builder lists
+    fixtures), "Build an XI against <opponent>", the page's one primary action; after a
+    played one, from the day after it (``REPLAY_SAME_DAY``), the replay of what the criteria
+    picked before it. Nothing new is read: the link names the match, and the builder picks
+    from the reader's criteria (R1a)."""
+    side = goal_rules.madrid_side(match)
+    day = derive.day_of(match)
+    if side is None or day is None or match.competition not in MADRID_SEASONS:
+        return None
+    token = _builder_token(match)
+    if match.status in _TO_COME and day >= today and served.fixture:
+        other = match.away if side == "home" else match.home
+        return (copy.builder_action(other.short),
+                f"{BUILDER_PATH}?{urlencode([('fixture', token)])}", True)
+    played = day <= today if REPLAY_SAME_DAY else day < today
+    if match.status == "FINISHED" and played and served.replay:
+        return (copy.BUILDER_REPLAY, f"{BUILDER_PATH}?{urlencode([('match', token)])}", False)
+    return None
+
+
 def _announce(match: Match, seen: tuple[int, int] | None,
               events: Sequence[GoalEvent] | None) -> str:
     if seen is None or match.status not in (_LIVE | {"FINISHED"}):
@@ -637,7 +736,8 @@ def _announce(match: Match, seen: tuple[int, int] | None,
 
 
 def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
-            seen: tuple[int, int] | None = None) -> Composed:
+            seen: tuple[int, int] | None = None,
+            builder: BuilderLinks = NO_BUILDER) -> Composed:
     """The view (``Reads`` -> ``Composed``)."""
     match = reads.match.value
     day = derive.day_of(match)
@@ -692,7 +792,9 @@ def compose(reads: Reads, asked: Asked, *, now: datetime, links: ui.Links,
         facts=facts, facts_json=facts_json,
         h2h=h2h, h2h_line=reads.h2h_line, freshness=freshness, credits=credits, state=state,
         live=match.status in _LIVE, asof=asof, about=list(dict.fromkeys(about)),
-        announce=_announce(match, seen, events))
+        announce=_announce(match, seen, events),
+        builder=builder_action(match, today=derive.cutoff(now), served=builder),
+        h2h_unread=tuple(reads.h2h.missing) if reads.h2h is not None else ())
 
 
 # ------------------------------------------------------------------ markup: the result card
@@ -1232,9 +1334,13 @@ def h2h_panel(c: Composed) -> str:
     if found is None:
         return ui.empty(c.h2h_line or DEFERRED_LINE)
     home, away = c.match.home, c.match.away
+    # X-05(b) (real-04): a season not read yet is named under the span line, and the count
+    # is "in the seasons read" until every season is.
+    unread = "".join(f'<p class="ui-h2h-unread">{ui.e(line)}</p>'
+                     for line in c.h2h_unread)
     if found.meetings == 0:
         body = (f'<p class="mp-line">{ui.e(found.empty or "")}</p>'
-                f'<p class="ui-h2h-span">{ui.e(found.span)}</p>')
+                f'<p class="ui-h2h-span">{ui.e(found.span)}</p>{unread}')
         return _section("mp-h2h", copy.H2H, body, cls="ui-h2h")
     parts = (("home", found.wins, copy.h2h_side(home.short)),
              ("draw", found.draws, "Draws"),
@@ -1268,14 +1374,14 @@ def h2h_panel(c: Composed) -> str:
         meetings.append(f'<li><a class="ui-h2h-meeting" href="{ui.e(href)}">{body}</a></li>'
                         if href else f'<li><span class="ui-h2h-meeting">{body}</span></li>')
     summary_line = copy.h2h_summary(found.meetings, home.short, away.short, found.wins,
-                                    found.draws, found.losses)
+                                    found.draws, found.losses, read=not c.h2h_unread)
     body = (f'<div class="ui-h2h-board"><svg class="ui-h2h-bar" viewBox="0 0 '
             f'{found.meetings} 1" preserveAspectRatio="none" role="img" '
             f'aria-label="{ui.e(said)}" focusable="false">{bar}</svg>'
             f'<dl class="ui-h2h-counts">{counts}</dl></div>'
             f'<p class="ui-h2h-summary">{ui.e(summary_line)}</p>'
             f'<ol class="ui-h2h-list" aria-label="Meetings, newest first">{"".join(meetings)}'
-            f'</ol><p class="ui-h2h-span">{ui.e(found.span)}</p>'
+            f'</ol><p class="ui-h2h-span">{ui.e(found.span)}</p>{unread}'
             f"{ui.order_line(copy.H2H_ORDER)}")
     return _section("mp-h2h", copy.H2H, body, cls="ui-h2h")
 
@@ -1345,9 +1451,16 @@ def rail(c: Composed) -> str:
 
 
 def _actions(c: Composed) -> str:
+    """The page's actions: the builder's way in first (X-03; on a match to come the one
+    primary action, PR 5.1), then Follow and Copy link."""
     follow = ui.follow_button("match", c.match.key, copy.title(c.match))
-    return (f"{follow}<button type=\"button\" class=\"ui-btn page-copy\" data-kit-copy>"
-            f"{_COPY_ICON}Copy link</button>")
+    builder = ""
+    if c.builder is not None:
+        label, href, primary = c.builder
+        cls = "ui-btn ui-btn-primary mp-builder" if primary else "ui-btn mp-builder"
+        builder = f'<a class="{cls}" href="{ui.e(href)}">{_PITCH_ICON}{ui.e(label)}</a>'
+    return (f"{builder}{follow}<button type=\"button\" class=\"ui-btn page-copy\" "
+            f"data-kit-copy>{_COPY_ICON}Copy link</button>")
 
 
 def slots(c: Composed) -> dict[str, str]:
@@ -1436,7 +1549,10 @@ def payload(c: Composed) -> dict:
         "tables": tables,
         "form": {"order": copy.FORM_ORDER, "clubs": forms},
         "h2h": to_json(c.h2h) if c.h2h is not None else None,
+        "h2h_unread": list(c.h2h_unread),
         "lacks": copy.LACKS,
+        "builder": ({"label": c.builder[0], "href": c.builder[1]} if c.builder is not None
+                    else None),
         "live": c.live,
         "as_of": c.asof,
         "freshness": to_json(c.freshness),
@@ -1482,8 +1598,8 @@ def _seen(value: str | None) -> tuple[int, int] | None:
 
 
 async def _view(context: Season, key: str, params: Mapping[str, str] | object, *, api: bool,
-                light: bool = False, seen: tuple[int, int] | None = None
-                ) -> tuple[Composed, View[Match]]:
+                light: bool = False, seen: tuple[int, int] | None = None,
+                builder: BuilderLinks = NO_BUILDER) -> tuple[Composed, View[Match]]:
     """The composed view of match ``key`` for the query ``params``: the page's reads under
     its cap, then the head-to-head under a cap of its own (PLAN 3.6: 2, and 1 more)."""
     catalog = context.catalog
@@ -1494,7 +1610,8 @@ async def _view(context: Season, key: str, params: Mapping[str, str] | object, *
     if asked.tab == "h2h" and not light:
         with RequestBudget(H2H_CAP):
             await read_h2h(catalog, reads)
-    return compose(reads, asked, now=_now(catalog), links=context.links, seen=seen), first
+    return compose(reads, asked, now=_now(catalog), links=context.links, seen=seen,
+                   builder=builder), first
 
 
 @router.get("/matches/{key}", response_class=HTMLResponse)
@@ -1506,7 +1623,8 @@ async def match_page(request: Request, key: str) -> Response:
         return canon.permanent(f"/matches/{spelled}", list(request.query_params.multi_items()),
                                private=context.private)
     try:
-        composed, first = await _view(context, key, request.query_params, api=False)
+        composed, first = await _view(context, key, request.query_params, api=False,
+                                      builder=builder_links(request.app))
     except FeedError:
         return _unavailable(request, context)
     match = first.value
@@ -1536,7 +1654,8 @@ async def match_json(request: Request, key: str) -> JSONResponse:
     """The Match view as JSON (B16: page-shaped)."""
     context = season(request)
     try:
-        composed, _ = await _view(context, key, request.query_params, api=True)
+        composed, _ = await _view(context, key, request.query_params, api=True,
+                                  builder=builder_links(request.app))
     except FeedError:
         return http.json({"detail": ui.UNAVAILABLE.format(source=_source_name(context))},
                          "degraded", status=503, private=context.private)

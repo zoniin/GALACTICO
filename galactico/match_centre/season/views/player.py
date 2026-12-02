@@ -475,6 +475,17 @@ async def _schedule(catalog: Catalog, reads: Reads, facts: Facts, *, cold: bool)
         if view is not None:
             for match in view.value:
                 facts.schedule[match.key] = match
+    # X-06: a Goals row's box the club's schedule didn't give football-data.org's match for
+    # takes it from a season held (no request), so it is drawn as every other page draws it.
+    boxes = {k for k, m in facts.goal_matches.items()
+             if m.fd_id is not None and facts.schedule.get(k) is m}
+    for slug in LIST_COMPETITIONS if boxes else ():
+        if not _listed(catalog, BY_SLUG[slug]):
+            continue
+        held = await _held(reads, lambda s=slug: catalog.season_matches(s))
+        for match in held.value if held is not None else ():
+            if match.key in boxes:
+                facts.schedule[match.key] = match
     wanted = {n.match for n in facts.named or ()} - set(facts.schedule)
     for slug in LIST_COMPETITIONS if wanted else ():
         if not _listed(catalog, BY_SLUG[slug]):
@@ -989,11 +1000,6 @@ def _matches_panel(facts: Facts, links: ui.Links, checked: str) -> tuple[str, di
 # ------------------------------------------------------------------ the goals tab
 
 
-def _goal_side(goal: GoalEvent, match: Match) -> TeamRef:
-    """The opponent of the side he scored for."""
-    return match.away if goal.side == "home" else match.home
-
-
 def _track(goals: Sequence[GoalEvent]) -> str:
     """The match's 90 minutes, half-time marked, a dot at each of his goals (a ring for a
     penalty); hidden from assistive technology, since the list beside it says each minute.
@@ -1026,14 +1032,19 @@ def _goals_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
     by_match: dict[str, list[GoalEvent]] = {}
     for goal in mine:
         by_match.setdefault(goal.match, []).append(goal)
-    matches = [facts.goal_matches[k] for k in by_match if k in facts.goal_matches]
+    # X-06 (real-06): a box the crosswalk joined to football-data.org's match (the same key,
+    # held in the schedule) is drawn from that match: its competition, matchday, kick-off,
+    # result and the opponent's name and plate, as every other page draws it; the box gives
+    # only his goals and their minutes. A box no held match joins keeps the article's words.
+    matches = [_listed_match(facts, facts.goal_matches[k]) for k in by_match
+               if k in facts.goal_matches]
     matches.sort(key=lambda m: m.kickoff_utc or m.key[-10:], reverse=True)
     cards = []
     for match in matches:
         goals = sorted(by_match[match.key],
                        key=lambda g: (g.minute is None, g.minute or 0, g.added or 0))
-        side = goals[0].side
-        other = _goal_side(goals[0], match)
+        side = _madrid_venue(match) or goals[0].side
+        other = match.away if side == "home" else match.home
         venue = "home" if side == "home" else "away"
         if match.competition == "supercopa":
             venue = "neutral"
@@ -1072,6 +1083,24 @@ def _goals_panel(facts: Facts, links: ui.Links) -> tuple[str, dict]:
     note = f'<p class="pl-note">{e(line)}</p>' if line else ""
     return (summary + f'<ol class="pl-goal-matches">{"".join(cards)}</ol>' + note
             + ui.order_line(copy.GOALS_ORDER)), payload
+
+
+def _listed_match(facts: Facts, box: Match) -> Match:
+    """The match a Goals row is drawn from (X-06): football-data.org's, where the schedule
+    holds one under the box's key (the crosswalk re-keyed the box to it), else the box."""
+    held = facts.schedule.get(box.key)
+    if held is None or held is box or held.fd_id is None or held.fd_id != box.fd_id:
+        return box
+    return held
+
+
+def _madrid_venue(match: Match) -> str | None:
+    """Real Madrid's side of ``match`` ("home" or "away"), where one side is theirs."""
+    if crosswalk.is_madrid(match.home):
+        return "home"
+    if crosswalk.is_madrid(match.away):
+        return "away"
+    return None
 
 
 def _goal_words(goal: GoalEvent) -> str:

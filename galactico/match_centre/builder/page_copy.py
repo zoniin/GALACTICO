@@ -39,7 +39,7 @@ __all__ = [
     "mine_remove", "mine_remove_all", "mine_said_removed",
     "mine_clause_tag", "FORMATION_AUTO_SHORT", "FOLD_OPPONENT", "FOLD_CRITERIA", "FOLD_CHANGE",
     "FOLD_CLOSE",
-    "FOLD_VENUES", "FOLD_ADJUSTED", "fold_opponent", "fold_criteria",
+    "FOLD_VENUES", "FOLD_ADJUSTED", "fold_opponent", "fold_criteria", "SKIP_XI",
     "LIST_HERE", "LIST_IN_XI", "LIST_BENCH", "LIST_OUT", "LOCKED", "UNAVAILABLE",
     "level_words", "level_mark", "said_move", "said_remove", "said_add", "said_reverse",
     "said_window", "said_floor", "floor_option", "plate_words", "edited_place", "sources_line",
@@ -222,9 +222,13 @@ FOLD_CHANGE = "Change"
 FOLD_CLOSE = "Close"
 FOLD_VENUES = {"home": "home", "away": "away", "neutral": "neutral ground"}
 FOLD_ADJUSTED = "adjusted"
-"""V4-05: on a phone the two steps fold under the board, each behind one summary line that
-says what is chosen ("Opponent: Norte, home · Change"); ``fold_opponent`` and
-``fold_criteria`` write the part before the "·"."""
+"""V4-05: the two steps fold behind one summary line each that says what is chosen
+("Opponent: Norte, home · Change"); ``fold_opponent`` and ``fold_criteria`` write the part
+before the "·". X-02 (Phase X): on every width, beside the board from 1100 px (above Why) and
+under it below, closed until the reader opens one."""
+SKIP_XI = "Skip to the XI"
+"""X-02 (X0-builder-11): the page's first stop for a keyboard, to the board's first plate."""
+
 SOURCE_NAMES: dict[str, str] = {
     "wikipedia": "Wikipedia", "football_data_org": "football-data.org", "wikidata": "Wikidata",
 }
@@ -232,7 +236,7 @@ SOURCE_NAMES: dict[str, str] = {
 
 LINES: tuple[str, ...] = (
     OPEN_BOARD, COPY_LINK, SAVE, SAVED, SAVE_FAILED, OPEN_SAVED, UNDO, PICKING, COPIED_EDITED,
-    STARTED, REPLAY_STARTED, MINE_RUNS_REPLAY, RULE_WHY, STEP_OPPONENT,
+    STARTED, REPLAY_STARTED, MINE_RUNS_REPLAY, RULE_WHY, STEP_OPPONENT, SKIP_XI,
     STEP_CRITERIA, STEP_XI, OPPONENT, ANOTHER_CLUB, ANOTHER_CLUB_NOTE, PICK_AGAINST, HOME, AWAY,
     CLUB, CRITERIA, ADJUST, ADJUSTED, BACK_TO_PRESET, SAME_FOR_EVERY, ADD_CRITERION, ADD_FULL,
     NO_FLOOR, FLOOR, WINDOW, APPLY, FAMILY_NOTE, FORMATION, FORMATION_AUTO, RULE, BOARD,

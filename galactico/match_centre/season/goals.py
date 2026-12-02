@@ -39,8 +39,9 @@ from .adapters import OPENLIGADB_URL
 from .crosswalk import is_madrid
 from .model import Coverage, GoalEvent, Match, PersonRef, Side, SourceRef
 
-__all__ = ["STARTED", "NO_GOALS", "NO_SOURCE", "NO_REPORT", "DROPPED", "AWARDED", "ol_events",
-           "wp_events", "scorers_line", "disagreement_line", "assess", "madrid_side"]
+__all__ = ["STARTED", "NO_GOALS", "NO_SOURCE", "NO_REPORT", "DROPPED", "AWARDED", "WIKI_UNREAD",
+           "ol_events", "wp_events", "scorers_line", "disagreement_line", "assess",
+           "madrid_side"]
 
 STARTED = frozenset({"IN_PLAY", "PAUSED", "FINISHED", "SUSPENDED"})
 """Statuses of a match that has kicked off. An AWARDED result was given, not played."""
@@ -52,6 +53,11 @@ NO_REPORT = "The goal feed has no report of this match."
 DROPPED = ("The goal reports and the result feed give this match different results, so "
            "no scorer is shown.")
 AWARDED = "The result was awarded; the sources list no goals for it."
+WIKI_UNREAD = ("Wikipedia can’t be read right now, so Real Madrid’s scorers will show when it "
+               "can.")
+"""A Real Madrid match whose season article can't be read (X-05a): its scorers are named by
+the article, so the line says they will show, never that no source names them (``NO_SOURCE``
+is for a competition no source covers)."""
 
 
 def _whole(value: object) -> int | None:

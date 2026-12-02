@@ -952,3 +952,114 @@ def test_a_revision_is_dated_by_madrids_day_as_the_footer_dates_it():
     assert copy.revision_day("2026-11-24T22:59:00Z") == "24 November 2026"
     assert copy.revision_day("2026-07-01T22:01:00Z") == "2 July 2026"
     assert copy.appeared_label("2026-11-24T23:30:00Z").endswith("revision of 25 November 2026)")
+
+
+# ------------------------------------------------------------------ X-03: into the builder
+
+
+def actions_of(page: str) -> str:
+    start = page.index('<div class="page-actions">')
+    return page[start:page.index("</div>", start)]
+
+
+def builder_hrefs(markup: str) -> list[str]:
+    return [html.unescape(h) for h in re.findall(r'href="(/lineup/builder[^"]*)"', markup)]
+
+
+def test_real_madrids_match_pages_lead_into_the_lineup_builder(monkeypatch, invented):
+    """X-03 (Phase X, PR 5.1, gap-01, craft-01): a Real Madrid match to come carries one
+    primary action, "Build an XI against <opponent>", the builder's own fixture link, before
+    Follow; a played one the builder's Past matches lists carries the replay; any other match
+    carries none. Every linked address answers 200 with no 308 and no refusal."""
+    with app_for(monkeypatch, invented.world) as client:
+        pages = {key: get(client, key) for key in (TIMED, SCHEDULED, CL_AWAY, HOME_WIN, CUP,
+                                                   IN_PLAY, PAUSED, PREMIER, CL_PART)}
+        coming = actions_of(pages[TIMED])
+        assert coming.count("ui-btn-primary") == 1
+        assert builder_hrefs(coming) == ["/lineup/builder?fixture=100008"]
+        assert coming.index("/lineup/builder") < coming.index("data-follow")
+        assert "Build an XI against Norte" in strip_tags(coming)
+        away = actions_of(pages[SCHEDULED])
+        assert builder_hrefs(away) == ["/lineup/builder?fixture=100009"]
+        assert "Build an XI against Norte" in strip_tags(away)
+        for key, token in ((CL_AWAY, "200003"), (HOME_WIN, "100001"), (CUP, CUP)):
+            played = actions_of(pages[key])
+            assert builder_hrefs(played) == [f"/lineup/builder?match={token}"], key
+            assert copy.BUILDER_REPLAY in html.unescape(strip_tags(played))
+            assert "ui-btn-primary" not in played, key
+        for key in (IN_PLAY, PAUSED, PREMIER, CL_PART):
+            assert builder_hrefs(actions_of(pages[key])) == [], key
+        data = client.get(f"/api/season/matches/{TIMED}").json()
+        assert data["builder"] == {"label": "Build an XI against Norte",
+                                   "href": "/lineup/builder?fixture=100008"}
+        assert client.get(f"/api/season/matches/{PREMIER}").json()["builder"] is None
+        linked = [h for key in (TIMED, SCHEDULED, CL_AWAY, HOME_WIN, CUP)
+                  for h in builder_hrefs(actions_of(pages[key]))]
+        for href in linked:
+            warm(client, href)
+            reply = client.get(href, headers=BROWSER, follow_redirects=False)
+            assert reply.status_code == 200, (href, reply.status_code)
+            text = html.unescape(reply.text)
+            assert "This link names" not in text, href
+    for line in (copy.builder_action("Norte"), copy.BUILDER_REPLAY):
+        assert scan_labels(line) == [], line
+
+
+def test_no_builder_action_where_the_app_does_not_serve_the_builder():
+    """A view composed for an app without the builder (``BuilderLinks()``) links nothing."""
+    match = _match(_team("86-real-madrid", "Real Madrid", "RMA", 86),
+                   _team("90002-norte", "Norte", "NOR", 90002), "TIMED")
+    assert view.builder_action(match, today=date(2026, 11, 27),
+                               served=view.BuilderLinks()) is None
+    every = view.BuilderLinks(fixture=True, replay=True)
+    assert view.builder_action(match, today=date(2026, 11, 27), served=every) == (
+        "Build an XI against Norte", f"/lineup/builder?fixture={match.fd_id}", True)
+    played = replace(match, status="FINISHED", result=Side(2, 0))
+    after = date(2026, 12, 3)
+    assert view.builder_action(played, today=after,
+                               served=view.BuilderLinks(fixture=True)) is None
+    assert view.builder_action(played, today=after, served=every) == (
+        copy.BUILDER_REPLAY, f"/lineup/builder?match={match.fd_id}", False)
+    # The builder lists a played match from the day after it (``routes.past_matches``), and a
+    # match to come from its own day; another club's match, or a cup it doesn't read, never.
+    assert view.builder_action(played, today=date(2026, 12, 2), served=every) is None
+    other = replace(match, home=SUR, away=ESTE)
+    assert view.builder_action(other, today=date(2026, 11, 27), served=every) is None
+    elsewhere = replace(match, competition="premier-league")
+    assert view.builder_action(elsewhere, today=date(2026, 11, 27), served=every) is None
+
+
+# ------------------------------------------------------------------ X-05(b): a partial H2H
+
+
+def test_a_head_to_head_read_in_part_says_so_and_names_the_seasons_unread(monkeypatch,
+                                                                         invented):
+    """X-05(b) (real-04): while some past seasons aren't read yet, the count is "in the
+    seasons read" and the panel names the seasons unread (the builder's opponent card's
+    rule); once every season is read, the plain count and no such line."""
+    world = invented.world
+    world.past[("PD", 2025)] = [
+        v4.match(500001, "2025-10-19T19:00:00Z", v4.MADRID, v4.NORTE, status="FINISHED",
+                 result=(2, 1), half_time=(0, 1), matchday=9)]
+    world.past[("PD", 2024)] = [
+        v4.match(500003, "2024-10-19T19:00:00Z", v4.NORTE, v4.MADRID, status="FINISHED",
+                 result=(0, 3), half_time=(0, 1), matchday=9)]
+    path = f"/matches/{TIMED}?tab=h2h"
+    with app_for(monkeypatch, world) as client:
+        first = client.get(path, headers=BROWSER).text
+        for _ in range(4):
+            client.get(path, headers=BROWSER)
+        last = client.get(path, headers=BROWSER).text
+        body = client.get(f"/api/season/matches/{TIMED}?tab=h2h").json()
+    panel = " ".join(html.unescape(strip_tags(section(first, "mp-h2h"))).split())
+    assert "1 meeting before this match in the seasons read, which Real Madrid won." in panel
+    assert "Meetings in La Liga in 2023/24 and 2024/25 aren’t read yet." in panel
+    whole = " ".join(html.unescape(strip_tags(section(last, "mp-h2h"))).split())
+    assert "2 meetings before this match: Real Madrid won 2, Norte won 0, 0 drawn." in whole
+    assert "aren’t read yet" not in whole and "seasons read" not in whole
+    assert body["h2h_unread"] == []
+    lines = [copy.h2h_summary(1, "Real Madrid", "Norte", 1, 0, 0, read=False),
+             copy.h2h_summary(3, "Real Madrid", "Norte", 1, 1, 1, read=False)]
+    assert lines[1] == ("3 meetings before this match in the seasons read: Real Madrid won 1, "
+                        "Norte won 1, 1 drawn.")
+    assert scan_labels(lines) == []

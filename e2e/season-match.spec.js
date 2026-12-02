@@ -224,3 +224,41 @@ test('on a phone the Form tab names each opponent whole', async ({ page }) => {
   }
   expect(failed).toEqual([]);
 });
+
+// X-03 (Phase X, PR 5.1): a Real Madrid match leads into the lineup builder. Before a match to
+// come the one primary action names the opponent and opens the builder on that fixture; after
+// a played one the builder's replay of it; another club's match links none. Each linked
+// address answers 200 itself (no 308).
+test('X-03: Real Madrid’s match pages lead into the lineup builder, at 1440 and 390', async ({ page, request }) => {
+  const PLAYED = '/matches/200003-test-roma-v-real-madrid-2026-11-24';
+  await page.clock.install({ time: NOW });
+  const linked = [];
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(TIMED);
+    const primary = page.locator('main .page-actions .ui-btn-primary');
+    await expect(primary).toHaveCount(1);
+    await expect(primary).toHaveAttribute('href', '/lineup/builder?fixture=100008');
+    await expect(primary).toHaveText('Build an XI against Norte');
+    await expect(primary).toBeInViewport();
+    // First of the actions, before Follow.
+    await expect(page.locator('main .page-actions > *').first()).toHaveAttribute('href', '/lineup/builder?fixture=100008');
+    linked.push(await primary.getAttribute('href'));
+    await page.goto(PLAYED);
+    const replay = page.locator('main .page-actions a[href^="/lineup/builder"]');
+    await expect(replay).toHaveCount(1);
+    await expect(replay).toHaveAttribute('href', '/lineup/builder?match=200003');
+    await expect(replay).toHaveText('What the criteria picked before this match');
+    linked.push(await replay.getAttribute('href'));
+    for (const other of [PREMIER, PAUSED]) {
+      await page.goto(other);
+      await expect(page.locator('main .page-actions a[href^="/lineup/builder"]'), other).toHaveCount(0);
+    }
+  }
+  for (const href of linked) {
+    for (let i = 0; i < 4; i++) await request.get(href);
+    const reply = await request.get(href, { maxRedirects: 0 });
+    expect(reply.status(), href).toBe(200);
+    expect(await reply.text(), href).not.toContain('This link names');
+  }
+});

@@ -27,6 +27,7 @@ import asyncio
 import html
 import json
 import re
+import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -273,6 +274,37 @@ def test_the_first_view_holds_the_hero_the_answer_and_the_overview(site):
                                                'class="season-card tm-club"')]
     assert order[:2] == sorted(order[:2]) and order[3] > order[1]
     assert scan_labels(visible_text(text)) == []
+
+
+def header_of(text: str) -> str:
+    return re.search(r'<header class="page-header season-header[^"]*".*?</header>', text,
+                     re.S).group(0)
+
+
+@pytest.mark.parametrize("path, name", [(MADRID, "Real Madrid"), ("/teams/90002-norte", "Norte"),
+                                        ("/teams/90001-a-fc", "A FC")])
+def test_the_clubs_broadcast_card_is_the_page_header_and_names_it_once(site, path, name):
+    # X-17 (craft-04): one header. The broadcast card is the page header: it carries the H1,
+    # straight after it the server's answer (G-1), and no second line repeats the name.
+    text = page(site, path)
+    main = text[text.index("<main"):text.index("</main>")]
+    header = header_of(text)
+    opening = header[:header.index(">")]
+    assert "season-hero" in opening and "tm-hero" in opening
+    assert re.findall(r"<h1[^>]*>(.*?)</h1>", main) == [name]
+    assert re.search(rf'<h1>{re.escape(name)}</h1>\s*<p class="page-answer">', header)
+    assert "season-hero-name" not in main
+    # The scope line said the country and the season the card's leagues line and the header's
+    # season chip already say: it is not drawn twice.
+    assert 'class="page-scope"' not in main
+    # The card holds the plate (its club named for the page transition), the leagues line,
+    # the club's facts, its actions and its places; nothing of it is left under the header.
+    for part in ('class="ui-club ui-club-96 ui-club-hero"', 'class="season-eyebrow"',
+                 'class="season-hero-facts"', "data-follow=", "data-kit-copy"):
+        assert part in header, part
+    assert re.search(r'data-club="[^"]+"><span class="ui-club ui-club-96', header)
+    assert '<div class="season-primary"></div>' in main
+    assert scan_labels(visible_text(header)) == []
 
 
 def test_the_answer_gives_each_league_place_and_the_earliest_fixture_to_come(site):
@@ -968,3 +1000,81 @@ def test_a_page_crediting_wikipedia_links_the_article_and_its_edit_date(site):
     reply = data(site, "/api/season/teams/86-real-madrid")
     assert reply["article"]["url"].startswith("https://en.wikipedia.org/wiki/")
     assert reply["article"]["provider"] == "wikipedia" and reply["article"]["revision"]
+
+
+# ------------------------------------------------------------------ X-05(b): partial blocks
+
+
+def _text(markup: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", " ", markup))
+
+
+def _card_of(markup: str, cls: str) -> str:
+    start = markup.index(f'class="season-card {cls}"')
+    return markup[start:markup.index("</section>", start)]
+
+
+def test_a_scorers_list_still_loading_says_so_never_that_no_goal_is_listed():
+    """X-05(b) (real-04): on a cold view another club's league scorers list is deferred; the
+    block says that competition's scorers are still loading, never "No goal is listed", and
+    once read it lists them. The reply says the same."""
+    world = sample()
+    with TestClient(app_for(world)) as client:
+        cold = client.get("/teams/90001-a-fc", headers=BROWSER).text
+        warm = page(client, "/teams/90001-a-fc")
+    goals = _text(_card_of(cold, "tm-goals"))
+    assert copy.NO_GOALS_LISTED not in _text(cold)
+    assert f"La Liga: {copy.SCORERS_LOADING}" in " ".join(goals.split())
+    assert copy.NO_GOALS_LISTED not in _text(warm) and copy.SCORERS_LOADING not in _text(warm)
+    assert 'class="ui-leader-list' in _card_of(warm, "tm-goals")
+    world = sample()
+    with TestClient(app_for(world)) as client:
+        reply = client.get("/api/season/teams/90001-a-fc").json()
+    lists = reply["panel"]["goals"]["lists"]
+    assert lists == [{"competition": "la-liga", "lines": [], "loading": True,
+                      "line": copy.SCORERS_LOADING}]
+    assert scan_labels([copy.SCORERS_LOADING]) == []
+
+
+def test_the_last_results_card_says_its_true_count_and_names_what_is_unread():
+    """X-05(b) (craft-10, real-04): the card's heading is the true count ("Last three
+    results"), its caption counts in words throughout, and a competition whose results are
+    not read yet is named, so a list read from part of the season says so."""
+    world = sample()
+    with TestClient(app_for(world)) as client:
+        other = page(client, "/teams/90001-a-fc")
+    card = _card_of(other, "tm-form")
+    assert ">Last three results<" in card
+    assert ("Won one, drew one and lost one of the last three results in the sources this "
+            "site reads.") in _text(card)
+    assert copy.form_title(5) == "Last five results" and copy.form_title(1) == "Last result"
+    assert copy.form_title(0) == "Last results"
+    # Real Madrid's first view, cold: the Champions League's season isn't read yet.
+    world = sample()
+    with TestClient(app_for(world)) as client:
+        cold = client.get(MADRID, headers=BROWSER).text
+        warm = page(client, MADRID)
+    said = " ".join(_text(_card_of(cold, "tm-form")).split())
+    assert copy.form_unread(["Champions League"]) in said
+    assert copy.form_unread(["Champions League"]) == (
+        "Champions League results aren’t read yet, so this list may leave some out.")
+    assert "aren’t read yet" not in _text(_card_of(warm, "tm-form"))
+    lines = [copy.form_unread(names) for names in (["Champions League"],
+                                                    ["Copa del Rey", "Supercopa"])]
+    assert scan_labels([*lines, *(copy.form_title(n) for n in range(6))]) == []
+
+
+def test_the_last_results_card_names_the_cups_while_wikipedia_refuses(monkeypatch):
+    """X-05(b) (craft-10): with the season article refused, Real Madrid's cup ties are unread;
+    the card names them rather than passing four league results off as the last five."""
+    def refusing(request: httpx.Request) -> httpx.Response:
+        if request.url.host.endswith("wikipedia.org"):
+            return httpx.Response(429, headers={"retry-after": "60"})
+        return mediawiki(request)
+
+    monkeypatch.setattr(sys.modules[__name__], "mediawiki", refusing)
+    world = sample()
+    with TestClient(app_for(world)) as client:
+        text = page(client, MADRID)
+    said = " ".join(_text(_card_of(text, "tm-form")).split())
+    assert "Copa del Rey" in said and "aren’t read yet" in said

@@ -167,11 +167,13 @@
     min-height: 40px;
   }
 
-  .mh-goto[data-enhanced] .mh-goto-submit {
+  /* With script (``:root.js``, set by theme.js in the head, before the first paint: X-07,
+     perf-01, the page laid out without it and moved when matches.js ran). */
+  :root.js .mh-goto-submit {
     display: none;
   }
 
-  .mh-goto[data-enhanced] .mh-goto-label {
+  :root.js .mh-goto-label {
     position: relative;
     padding: 0 var(--space-4);
     border: 1px solid var(--border);
@@ -183,17 +185,17 @@
     transition: border-color var(--duration-fast) var(--ease);
   }
 
-  .mh-goto[data-enhanced] .mh-goto-label:hover {
+  :root.js .mh-goto-label:hover {
     border-color: var(--border-control);
   }
 
-  .mh-goto[data-enhanced] .mh-goto-label:focus-within {
+  :root.js .mh-goto-label:focus-within {
     outline: var(--focus-width) solid var(--focus-inner);
     outline-offset: 2px;
   }
 
   /* The field stays in the label, under its words, and still takes focus and the choice. */
-  .mh-goto[data-enhanced] .mh-goto-input {
+  :root.js .mh-goto-input {
     position: absolute;
     inset: -1px;
     width: calc(100% + 2px);
@@ -370,6 +372,47 @@
     stroke: currentColor;
     stroke-width: 1.6;
     stroke-linejoin: round;
+  }
+
+  /* X-07 (craft-02): an empty Following is one line: the star, its name, its line, Edit. */
+  .mh-following-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-height: var(--target-touch);
+    padding: 0 var(--space-1) 0 var(--space-4);
+    border: 1px dashed var(--border-control);
+    border-radius: var(--radius-card);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .mh-following-line > svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+
+  .mh-following-label {
+    margin: 0;
+    color: var(--text);
+    font: var(--weight-bold) var(--text-sm) / var(--leading-snug) var(--font-sans);
+  }
+
+  .mh-following-line > .mh-following-empty {
+    flex: 1 1 12ch;
+    min-width: 0;
+    padding: var(--space-2) 0;
+    border: 0;
+  }
+
+  .mh-following-line > .mh-section-link {
+    margin-left: auto;
   }
 
   /* No followed club plays on the day (task 5; N-04, V4): one muted empty state holds the
@@ -621,6 +664,26 @@
     box-shadow: 0 0 0 calc(var(--focus-width) * 2) var(--on-hero);
   }
 
+  /* X-03 (PR 7.1, 6.5): under Real Madrid's next match, the way into the lineup builder
+     against that fixture; a full-width secondary button (the card above is the match's link). */
+  .mh-rail-builder {
+    width: 100%;
+    margin-top: var(--space-2);
+    white-space: normal;
+    text-align: center;
+  }
+
+  .mh-action-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   /* ============================================================== a phone */
 
   @media (max-width: 640px) {
@@ -629,25 +692,32 @@
       column-gap: var(--space-1);
     }
 
-    .mh-goto:not([data-enhanced]) {
+    :root:not(.js) .mh-goto {
+      flex-wrap: wrap;
       grid-column: 1 / -1;
       justify-self: start;
+      max-width: 100%;
+    }
+
+    :root:not(.js) .mh-goto-input {
+      flex: 1 1 9rem;
+      min-width: 0;
     }
 
     /* With script, "Go to a date" is the calendar alone at the end of the row; its words
        stay its name. */
-    .mh-dates:has(.mh-goto[data-enhanced]) {
+    :root.js .mh-dates {
       grid-template-columns: auto minmax(0, 1fr) auto auto;
     }
 
-    .mh-goto[data-enhanced] .mh-goto-label {
+    :root.js .mh-goto-label {
       justify-content: center;
       width: var(--target-touch);
       padding: 0;
       border-radius: 50%;
     }
 
-    .mh-goto[data-enhanced] .mh-goto-text {
+    :root.js .mh-goto-text {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -661,15 +731,16 @@
     }
 
     .mh-day {
-      min-height: 58px;
+      min-height: 52px;
+      padding-block: var(--space-1) var(--space-3);
     }
 
     .mh-board {
-      gap: var(--space-5);
+      gap: var(--space-4);
     }
 
     .mh-board > .mh-group + .mh-group {
-      margin-top: calc(var(--space-5) * -1 + var(--space-3));
+      margin-top: calc(var(--space-4) * -1 + var(--space-2));
     }
 
     .mh-group-head {
@@ -678,7 +749,7 @@
     }
 
     .mh-group[data-linked] .mh-group-head {
-      padding-right: 92px;
+      padding-right: 72px;
     }
 
     .mh-group-table {
@@ -694,14 +765,144 @@
     }
   }
 
+  /* ============================================================== X-07: a phone's first screen */
+
+  /* Copy link needs the script: it is drawn from the first frame where the script runs (no
+     move when it starts) and not at all where it doesn't. */
+  :root:not(.js) .season-page[data-season-page="matches"] .page-copy {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    /* The header: the H1 and Copy link (an icon, its words its name) on one line; no scope
+       line (the strip's "Today 27" says the day); the answer in two lines at most, its whole
+       sentence kept for a screen reader and first in About. */
+    .season-page[data-season-page="matches"] {
+      padding-top: var(--space-4);
+    }
+
+    .season-page[data-season-page="matches"] .season-header {
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--space-3);
+      margin-bottom: var(--space-4);
+    }
+
+    .season-page[data-season-page="matches"] .season-header > * {
+      grid-column: 1 / -1;
+    }
+
+    .season-page[data-season-page="matches"] .season-header > .page-scope:not([data-year]) {
+      display: none;
+    }
+
+    .season-page[data-season-page="matches"] .season-header > h1 {
+      grid-column: 1;
+      grid-row: 1;
+      align-self: center;
+    }
+
+    .season-page[data-season-page="matches"] .season-header > .page-actions {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
+
+    .season-page[data-season-page="matches"] .page-actions > .page-copy {
+      width: var(--target-touch);
+      padding: 0;
+      border-radius: 50%;
+    }
+
+    .season-page[data-season-page="matches"] .page-copy-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .season-page[data-season-page="matches"] .season-header > .page-answer {
+      display: -webkit-box;
+      grid-row: 2;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+
+    .season-page[data-season-page="matches"] .season-header > .page-controls {
+      grid-row: 3;
+      margin-top: var(--space-1);
+    }
+
+    /* The empty Following line: the star says it (its heading stays for a screen reader). */
+    .mh-following-line > .mh-following-label {
+      display: none;
+    }
+
+    /* The competition headers stay at the top while their rows scroll under them (PR 4.5,
+       7.1: "sticky under the header"; craft-06). The group clips its corners without being
+       a scroller, so the header sticks to the page. */
+    .mh-group {
+      overflow: clip;
+    }
+
+    .mh-group-head {
+      position: sticky;
+      top: 0;
+      z-index: var(--z-sticky);
+      gap: 0 var(--space-2);
+      padding-block: var(--space-1);
+      background: var(--surface-1);
+    }
+
+    .mh-group-head:hover {
+      background: var(--surface-2);
+    }
+
+    .mh-group-table {
+      z-index: calc(var(--z-sticky) + 1);
+      padding: 0 var(--space-2);
+    }
+
+    .mh-group-name {
+      min-width: 0;
+    }
+
+    .mh-group-count {
+      flex: none;
+    }
+  }
+
+  /* At 320 the count is its number (its word stays for a screen reader), so it keeps the
+     header's line (craft-16). */
+  .mh-group-count-sr {
+    display: none;
+  }
+
+  @media (max-width: 359px) {
+    .mh-group-name {
+      font-size: var(--text-sm);
+    }
+
+    .mh-group-count-word {
+      display: none;
+    }
+
+    .mh-group-count-sr {
+      display: inline;
+    }
+  }
+
   /* A narrow phone: the strip itself is the way to the day before and after (the shown day
      sits in its middle with its neighbours either side), so it takes the arrows' room. */
   @media (max-width: 480px) {
-    .mh-dates:has(.mh-goto[data-enhanced]) {
+    :root.js .mh-dates {
       grid-template-columns: minmax(0, 1fr) auto;
     }
 
-    .mh-dates:has(.mh-goto[data-enhanced]) > .mh-step {
+    :root.js .mh-dates > .mh-step {
       display: none;
     }
   }

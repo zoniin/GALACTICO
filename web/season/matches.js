@@ -13,8 +13,11 @@
      change of list starts the poll again with the new ids.
    - Groups. On a phone, the competition groups after the fourth start closed, unless the
      reader opened or closed that group before (the kit keeps each toggle).
-   - "Go to a date" opens the browser's own calendar and goes to the day chosen.
-   - "Copy link" is shown (it needs the script).
+   - "Go to a date" opens the browser's own calendar and goes to the day chosen. Its layout
+     with script is the first paint's (``:root.js``, set by theme.js in the head: X-07), so
+     nothing moves when this script runs.
+   - "Copy link" is drawn by the server from the first frame (X-07); a page an older server
+     wrote with it hidden is shown here.
 
    It never sorts, never composes a sentence about football, and never computes a number. */
 (function () {
@@ -81,7 +84,6 @@
       var form = forms[i];
       var field = form.querySelector('input[type="date"]');
       if (!field) continue;
-      form.setAttribute('data-enhanced', '');
       field.addEventListener('click', function (event) {
         var input = event.currentTarget;
         if (typeof input.showPicker === 'function') {
