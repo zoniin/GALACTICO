@@ -100,7 +100,9 @@ def test_the_first_view_is_in_the_html_with_script_off(site):
     doc = soup(text)
     reply = pick(site)
     assert doc.h1.get_text() == reply["question"] == "Which XI do your criteria pick against Norte?"
-    assert doc.select_one(".page-answer").get_text() == reply["answer"]
+    # Re-pinned in Phase X (X-02): the answer's sentence, then the eleven the board draws.
+    assert doc.select_one(".page-answer .bd-answer-text").get_text() == reply["answer"]
+    assert doc.select_one(".page-answer .bd-answer-xi").get_text() == reply["names"]
     # The opponent bar: Real Madrid's next fixtures, the next one chosen, and another club.
     cards = doc.select(".bd-fixtures .bd-fixture")
     assert cards[0]["aria-current"] == "true" and "Norte" in cards[0].get_text()
@@ -124,10 +126,11 @@ def test_the_first_view_is_in_the_html_with_script_off(site):
     assert [w["data-slot"] for w in whys] == [x["slot"] for x in reply["xi"]]
     assert [w.get("data-shown") is not None for w in whys] == [True] + [False] * 10
     assert whys[0].select_one(".bd-why-sentence").get_text() == reply["xi"][0]["why"]["sentence"]
-    # The formations compared, the bench, availability and the disclosures follow.
+    # The board, then the two steps and the reasons beside it (re-pinned in Phase X, X-02),
+    # then the formations compared, the bench, availability and the disclosures.
     order = [text.index(marker) for marker in (
-        'class="bd-control bd-opponents"', 'class="bd-control bd-criteria"',
-        'class="ln-board bd-board"', 'class="bd-whys"', 'class="bd-formations"',
+        'class="ln-board bd-board"', 'class="bd-control bd-opponents"',
+        'class="bd-control bd-criteria"', 'class="bd-whys"', 'class="bd-formations"',
         'class="season-card bd-bench"', 'class="season-card bd-availability"',
         'id="bd-opponent"', 'id="bd-lists"', 'id="bd-ties"', 'id="bd-cannot"',
         'class="ui-disclosure page-about"')]
@@ -149,14 +152,14 @@ def _folds(text: str) -> dict[str, str]:
 
 def test_v4_05_each_step_folds_behind_a_summary_that_says_what_is_chosen(site):
     """V4-05: the opponent and the criteria each sit in a fold whose summary says what is
-    chosen; a phone draws them under the board, closed (the script closes them), and a wider
-    screen does not draw the summary. The HTML holds them open (a phone without script keeps
-    every control) and the steps keep their place before the board in the page."""
+    chosen. Re-pinned in Phase X (X-02): on every width they come after the board, beside it
+    from 1100 px above Why and under it below, closed in the HTML (a ``details`` opens without
+    script, so a reader without it keeps every control)."""
     text = page(site)
     doc = soup(text)
     folds = doc.select(".bd-controls > details.bd-fold")
     assert [f["id"] for f in folds] == ["bd-fold-opponent", "bd-fold-criteria"]
-    assert all(f.has_attr("open") and f.has_attr("data-bd-fold") for f in folds)
+    assert all(not f.has_attr("open") and f.has_attr("data-bd-fold") for f in folds)
     assert folds[0].select_one(":scope > .bd-control.bd-opponents") is not None
     assert folds[1].select_one(":scope > .bd-control.bd-criteria") is not None
     assert doc.select_one(".bd-controls").has_attr("data-bd-controls")
@@ -164,7 +167,8 @@ def test_v4_05_each_step_folds_behind_a_summary_that_says_what_is_chosen(site):
                             "bd-fold-criteria": "Criteria: Season use · Change"}
     plate = folds[0].select_one(":scope > summary .ui-club")
     assert plate is not None and plate["aria-hidden"] == "true" and plate.get_text() == "NOR"
-    assert text.index('id="bd-fold-criteria"') < text.index('class="ln-board bd-board"')
+    assert text.index('class="ln-board bd-board"') < text.index('id="bd-fold-opponent"')
+    assert text.index('id="bd-fold-criteria"') < text.index('class="bd-whys"')
     # The summary follows the view: another fixture, another preset, criteria of the reader's.
     assert _folds(page(site, PATH + "?fixture=100009"))["bd-fold-opponent"] == (
         "Opponent: Norte, away · Change")
@@ -181,6 +185,33 @@ def test_v4_05_each_step_folds_behind_a_summary_that_says_what_is_chosen(site):
         "Criteria: Season use, adjusted · Change")
     for words in [*_folds(text).values(), *other.values()]:
         assert scan_labels([words]) == [], words
+
+
+def test_x02_the_answer_names_the_eleven_and_skip_to_the_xi_is_the_first_stop(site):
+    """X-02 (Phase X; X0-builder-01 and -11): the answer names nobody and the XI was 29 Tab
+    presses away. Now the answer's second line is the reply's ``names`` (every short name of
+    the eleven on the board), and the page's first link in ``main`` is "Skip to the XI", to the
+    board's list of plates (focusable, so the next Tab is the first plate). An edited lineup's
+    answer keeps its own sentence only: its board says whose it is."""
+    for query in ("", "?preset=goals", "?fixture=100009", "?formation=4-4-2",
+                  "?opponent=90011-test-roma&venue=away"):
+        reply = pick(site, query.lstrip("?"))
+        doc = soup(page(site, PATH + query))
+        answer = doc.select_one("main .page-answer")
+        words = answer.get_text()
+        assert answer.select_one(".bd-answer-xi").get_text() == reply["names"]
+        for entry in reply["xi"]:
+            assert entry["player"]["short"] in words, (query, entry["player"]["short"])
+        assert scan_labels([words]) == [], words
+        links = doc.select("main a[href]")
+        assert links[0]["class"] == ["bd-skip"] and links[0].get_text() == copy.SKIP_XI
+        assert links[0]["href"] == "#bd-xi"
+        target = doc.select_one("#bd-xi")
+        assert target.name == "ol" and target["tabindex"] == "-1"
+        assert target.select_one(".bd-slot")["data-slot"] == reply["xi"][0]["slot"]
+    edited = soup(page(site, PATH + "?formation=4-3-3&xi=1-2-3-4-5-6-8-14-7-19-11"))
+    assert edited.select_one("main .page-answer .bd-answer-xi") is None
+    assert edited.select_one("main a.bd-skip")["href"] == "#bd-xi"
 
 
 def test_each_plate_is_marked_with_its_place_class_and_lock_and_gold_only_where_selected(site):
@@ -824,7 +855,7 @@ def test_a_played_match_replays_the_pick_from_the_facts_before_it(replayed):
     # REC 8.10's question and the replay's answer, from the server.
     assert doc.h1.get_text() == reply["question"]
     assert doc.h1.get_text().startswith("Which XI did these criteria pick before ")
-    assert doc.select_one(".page-answer").get_text() == reply["answer"]
+    assert doc.select_one(".page-answer .bd-answer-text").get_text() == reply["answer"]
     # Each plate is the reply's pick, marked appeared, not, or not attributable.
     plates = doc.select(".bd-slots .bd-slot[data-number]")
     marks = {True: "yes", False: "no", None: "unknown"}

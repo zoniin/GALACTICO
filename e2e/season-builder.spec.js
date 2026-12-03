@@ -581,7 +581,8 @@ test('a disclosure sent empty is asked for once when it opens, and filled', asyn
 // V4-05 (Phase W): on a phone (640 px and below) the first screen is the answer, its buttons
 // and then the board with its pitch; the opponent and the criteria come under the board as two
 // closed summaries ("Opponent: Norte, home · Change", "Criteria: Season use · Change") that
-// open in place, in the keyboard's and a screen reader's order too. Desktop is unchanged.
+// open in place, in the keyboard's and a screen reader's order too. Phase X (X-02) gives wide
+// screens the same order, the summaries beside the board from 1100 px.
 test('V4-05: on a phone the board follows the answer; the opponent and the criteria fold under it', async ({ page }) => {
   const errors = watch(page);
   await warm(page, PATH);
@@ -638,18 +639,24 @@ test('V4-05: on a phone the board follows the answer; the opponent and the crite
   await page.locator('#bd-fold-criteria > summary').click();
   await page.locator('.bd-preset', { hasText: 'Goals' }).click();
   await expect(page.locator('#bd-fold-criteria > summary')).toHaveAccessibleName(/^Criteria: Goals · /);
-  // Desktop is unchanged: the two steps open above the board, no summary drawn.
+  // Re-pinned in Phase X (X-02): a laptop has the phone's order too, the two summaries closed
+  // beside the board (from 1100 px), above "Why he is picked", and the board under the answer.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(PATH);
   await gates.settle(page);
-  await expect(page.locator('#bd-fold-opponent > summary')).toBeHidden();
-  await expect(page.locator('.bd-fixtures')).toBeVisible();
-  await expect(page.locator('.bd-presets')).toBeVisible();
+  await expect(page.locator('#bd-fold-opponent > summary')).toBeVisible();
+  await expect(page.locator('.bd-fixtures')).toBeHidden();
+  await expect(page.locator('.bd-presets')).toBeHidden();
   const top = await page.evaluate(() => ({
-    controls: document.querySelector('.bd-controls').getBoundingClientRect().bottom,
-    board: document.querySelector('.bd-board').getBoundingClientRect().top,
+    answer: document.querySelector('main .page-answer').getBoundingClientRect().bottom,
+    board: document.querySelector('.bd-board').getBoundingClientRect(),
+    controls: document.querySelector('.bd-controls').getBoundingClientRect(),
+    whys: document.querySelector('.bd-whys').getBoundingClientRect().top,
   }));
-  expect(top.controls).toBeLessThan(top.board);
+  expect(top.answer).toBeLessThan(top.board.top);
+  expect(top.controls.left).toBeGreaterThanOrEqual(top.board.right);
+  expect(top.controls.top).toBeLessThan(top.board.top + 8);
+  expect(top.controls.bottom).toBeLessThanOrEqual(top.whys);
   expect(errors).toEqual([]);
 });
 

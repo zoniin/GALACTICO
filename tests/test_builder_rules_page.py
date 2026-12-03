@@ -341,7 +341,7 @@ def test_the_strip_tags_the_shape_the_rule_names_and_the_answer_says_it_is_his(s
             for m in soup(text).select(".bd-mini")}
     assert [k for k, t in tags.items() if t is not None and t.get_text() == copy.MINE_TAG] == (
         named)
-    assert soup(text).select_one(".page-answer").get_text() == reply["answer"]
+    assert soup(text).select_one(".page-answer .bd-answer-text").get_text() == reply["answer"]
     # The rule select shows the reader's rule as chosen, its value the link's own rule.
     chosen = soup(text).select_one('.bd-rule-form select[name="rule"] option[selected]')
     assert chosen["value"] == APPLIES and chosen.get_text() == reply["formation"]["rule_label"]

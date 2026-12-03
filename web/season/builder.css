@@ -1289,13 +1289,14 @@
     height: clamp(440px, 40vw, 560px);
   }
 
-  /* X-02: beside Why, on a laptop's short screen, the pitch gives up height so its back line
-     stays on the first screen: its top sits about 430 px down the page, and a back line at
-     71 % of it with its plate fits 100svh when the height is at most 141svh - 700px (560 px
-     from 900 px tall, 518 px at 864; never under 440). */
+  /* X-02: beside Why, on a laptop's short screen, the pitch gives up height so the whole XI,
+     the goalkeeper too, is on the first screen: its top sits about 430 px down the page, and
+     the goalkeeper's plate (its top at 80 % of the pitch, about 91 px tall) ends inside
+     100svh when the height is at most 125svh - 664px (461 px at 900 px tall; never under
+     440, so 864 px keeps the ten outfield plates; 560 from about 980 px). */
   @media (min-width: 1100px) {
     .bd-pitch {
-      height: clamp(440px, min(40vw, 141svh - 700px), 560px);
+      height: clamp(440px, min(40vw, 125svh - 664px), 560px);
     }
   }
 

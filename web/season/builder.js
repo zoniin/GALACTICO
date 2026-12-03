@@ -37,6 +37,9 @@
   if (!main || !window.Kit) return;
 
   var busy = 0;
+  // The query of the view in place: a step through the history that changes only the address's
+  // fragment ("Skip to the XI", #bd-xi) is not a new view, so nothing is loaded for it.
+  var shown = window.location.search;
   var selected = null;
   var swapFrom = null;
   var pending = [];
@@ -114,6 +117,7 @@
         holder.innerHTML = reply.html;
         main.replaceChildren(holder.content);
         main.removeAttribute('aria-busy');
+        shown = landed.search;
         if (opts.push !== false) {
           window.history.pushState({ bd: depth() + 1 }, '', address);
         } else if (opts.replace) {
@@ -807,6 +811,7 @@
   });
 
   window.addEventListener('popstate', function () {
+    if (window.location.search === shown) return;
     load(window.location.href, { push: false, slot: selected });
   });
 
